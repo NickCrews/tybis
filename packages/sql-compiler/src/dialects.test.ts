@@ -146,6 +146,53 @@ describe('starts_with() — per-dialect functions', () => {
   })
 })
 
+describe('ends_with() — per-dialect functions', () => {
+  const q = t.filter(r => r.name.endsWith('ce'))
+  it('DuckDB → ends_with()', () => {
+    expect(q.compile(new DuckDbSqlCompiler())).toMatchInlineSnapshot(`
+      {
+        "params": [
+          "ce",
+        ],
+        "sql": "SELECT * FROM "users" WHERE ends_with("name", $1)",
+      }
+    `)
+  })
+  it('Postgres → right/length form', () => {
+    expect(q.compile(new PostgresSqlCompiler())).toMatchInlineSnapshot(`
+      {
+        "params": [
+          "ce",
+          "ce",
+        ],
+        "sql": "SELECT * FROM "users" WHERE right("name", length($1)) = $2",
+      }
+    `)
+  })
+  it('MySQL → RIGHT/CHAR_LENGTH form', () => {
+    expect(q.compile(new MySqlSqlCompiler())).toMatchInlineSnapshot(`
+      {
+        "params": [
+          "ce",
+          "ce",
+        ],
+        "sql": "SELECT * FROM \`users\` WHERE RIGHT(\`name\`, CHAR_LENGTH(?)) = ?",
+      }
+    `)
+  })
+  it('SQLite → substr/length form', () => {
+    expect(q.compile(new SqliteSqlCompiler())).toMatchInlineSnapshot(`
+      {
+        "params": [
+          "ce",
+          "ce",
+        ],
+        "sql": "SELECT * FROM "users" WHERE substr("name", length("name") - length(?) + 1) = ?",
+      }
+    `)
+  })
+})
+
 describe('temporal_to_string() — per-dialect functions', () => {
   const q = t.derive(r => ({ d: r.created.toString('%Y-%m-%d') }))
   it('DuckDB → strftime()', () => {

@@ -16,6 +16,10 @@ export class PostgresSqlCompiler extends SqlCompiler {
         starts_with(op) {
             return f`starts_with(${this.compileVOp(op.operand as SqlVOp)}, ${this.compileVOp(op.prefix as SqlVOp)})`
         },
+        ends_with(op) {
+            const suffix = this.compileVOp(op.suffix as SqlVOp)
+            return f`right(${this.compileVOp(op.operand as SqlVOp)}, length(${suffix})) = ${suffix}`
+        },
         temporal_to_string(op) {
             return f`to_char(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
         },

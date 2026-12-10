@@ -18,6 +18,11 @@ export class MySqlSqlCompiler extends SqlCompiler {
             const prefix = this.compileVOp(op.prefix as SqlVOp)
             return f`LEFT(${operand}, CHAR_LENGTH(${prefix})) = ${prefix}`
         },
+        ends_with(op) {
+            const operand = this.compileVOp(op.operand as SqlVOp)
+            const suffix = this.compileVOp(op.suffix as SqlVOp)
+            return f`RIGHT(${operand}, CHAR_LENGTH(${suffix})) = ${suffix}`
+        },
         temporal_to_string(op) {
             return f`DATE_FORMAT(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
         },

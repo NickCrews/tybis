@@ -18,6 +18,11 @@ export class SqliteSqlCompiler extends SqlCompiler {
             const prefix = this.compileVOp(op.prefix as SqlVOp)
             return f`substr(${operand}, 1, length(${prefix})) = ${prefix}`
         },
+        ends_with(op) {
+            const operand = this.compileVOp(op.operand as SqlVOp)
+            const suffix = this.compileVOp(op.suffix as SqlVOp)
+            return f`substr(${operand}, length(${operand}) - length(${suffix}) + 1) = ${suffix}`
+        },
         temporal_to_string(op) {
             return f`strftime(${[param(op.format)]}, ${this.compileVOp(op.operand as SqlVOp)})`
         },
