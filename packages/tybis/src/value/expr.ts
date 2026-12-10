@@ -147,6 +147,10 @@ export class StringExpr<DS extends DataShape = DataShape> extends GenericVExpr<d
         const op = intoValueOfType(prefix, dt.DTString())
         return vOpToVExpr(new ops.StartsWithOp(this.toOp(), op))
     }
+    endsWith<O extends IntoValueOfType<'string', any>>(suffix: O) {
+        const op = intoValueOfType(suffix, dt.DTString())
+        return vOpToVExpr(new ops.EndsWithOp(this.toOp(), op))
+    }
 }
 type IntoValueOfType<DT extends dt.IntoDtype, DS extends DataShape = DataShape> =
     | AcceptableJsVal<DT>

@@ -16,6 +16,9 @@ export class DuckDbSqlCompiler extends SqlCompiler {
         starts_with(op) {
             return f`starts_with(${this.compileVOp(op.operand as SqlVOp)}, ${this.compileVOp(op.prefix as SqlVOp)})`
         },
+        ends_with(op) {
+            return f`ends_with(${this.compileVOp(op.operand as SqlVOp)}, ${this.compileVOp(op.suffix as SqlVOp)})`
+        },
         temporal_to_string(op) {
             return f`strftime(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
         },

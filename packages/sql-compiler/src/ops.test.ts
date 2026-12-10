@@ -297,6 +297,17 @@ describe('String ops - DuckDB', () => {
           }
         `)
   })
+  it('ends_with (DuckDB function form)', () => {
+    const q = t.filter(r => r.s.endsWith('suf'))
+    expect(compileR(q)).toMatchInlineSnapshot(`
+      {
+        "params": [
+          "suf",
+        ],
+        "sql": "SELECT * FROM "t" WHERE ends_with("s", $1)",
+      }
+    `)
+  })
 })
 
 describe('Temporal toString - DuckDB', () => {

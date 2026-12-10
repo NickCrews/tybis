@@ -461,6 +461,12 @@ declare class StartsWithOp<DS1 extends DataShape = DataShape, DS2 extends DataSh
     readonly kind: "starts_with";
     constructor(operand: IVOp<DTString, DS1>, prefix: IVOp<DTString, DS2>);
 }
+declare class EndsWithOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<DTBoolean, HighestDataShape<[DS1, DS2]>> {
+    readonly operand: IVOp<DTString, DS1>;
+    readonly suffix: IVOp<DTString, DS2>;
+    readonly kind: "ends_with";
+    constructor(operand: IVOp<DTString, DS1>, suffix: IVOp<DTString, DS2>);
+}
 type TemporalDataType = {
     typecode: 'date';
     nullable: boolean;
@@ -484,7 +490,7 @@ declare class SortSpec {
     readonly nulls?: NullsOrder | undefined;
     constructor(op: IVOp<any, any>, direction: 'asc' | 'desc', nulls?: NullsOrder | undefined);
 }
-type BuiltinVOp = IntLiteralOp | FloatLiteralOp | StringLiteralOp | BooleanLiteralOp | NullLiteralOp | DatetimeLiteralOp | DateLiteralOp | TimeLiteralOp | IntervalLiteralOp | UuidLiteralOp | ColRefOp | IsNotNullOp | IsNullOp | CountOp | EqOp | GtOp | GeOp | LtOp | LeOp | MinOp | MaxOp | LogicalNotOp | LogicalAndOp | LogicalOrOp | AddOp | SubOp | MulOp | DivOp | SumOp | MeanOp | UpperOp | LowerOp | ContainsOp | StartsWithOp | TemporalToStringOp;
+type BuiltinVOp = IntLiteralOp | FloatLiteralOp | StringLiteralOp | BooleanLiteralOp | NullLiteralOp | DatetimeLiteralOp | DateLiteralOp | TimeLiteralOp | IntervalLiteralOp | UuidLiteralOp | ColRefOp | IsNotNullOp | IsNullOp | CountOp | EqOp | GtOp | GeOp | LtOp | LeOp | MinOp | MaxOp | LogicalNotOp | LogicalAndOp | LogicalOrOp | AddOp | SubOp | MulOp | DivOp | SumOp | MeanOp | UpperOp | LowerOp | ContainsOp | StartsWithOp | EndsWithOp | TemporalToStringOp;
 
 declare abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<S, K> {
     [IsROpSymbol]: true;
@@ -619,6 +625,7 @@ declare class StringExpr<DS extends DataShape = DataShape> extends GenericVExpr<
     lower(): StringExpr<DS>;
     contains<O extends IntoValueOfType<'string', any>>(pattern: O): BooleanExpr<"columnar" extends DS | InferDataShape<O> ? (DS | InferDataShape<O>) & "columnar" : "scalar">;
     startsWith<O extends IntoValueOfType<'string', any>>(prefix: O): BooleanExpr<"columnar" extends DS | InferDataShape<O> ? (DS | InferDataShape<O>) & "columnar" : "scalar">;
+    endsWith<O extends IntoValueOfType<'string', any>>(suffix: O): BooleanExpr<"columnar" extends DS | InferDataShape<O> ? (DS | InferDataShape<O>) & "columnar" : "scalar">;
 }
 type IntoValueOfType<DT extends IntoDtype, DS extends DataShape = DataShape> = AcceptableJsVal<DT> | IVExpr<InferDtype<DT>, DS> | IVOp<InferDtype<DT>, DS, any>;
 declare class BooleanExpr<DS extends DataShape = DataShape> extends GenericVExpr<DTBoolean, DS> {

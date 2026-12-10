@@ -157,6 +157,11 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
         const prefix = this.compileVOp(op.prefix as SqlVOp)
         return f`SUBSTRING(${operand} FROM 1 FOR LENGTH(${prefix})) = ${prefix}`
     },
+    ends_with(op) {
+        const operand = this.compileVOp(op.operand as SqlVOp)
+        const suffix = this.compileVOp(op.suffix as SqlVOp)
+        return f`SUBSTRING(${operand} FROM LENGTH(${operand}) - LENGTH(${suffix}) + 1) = ${suffix}`
+    },
 
     // ---- Temporal ----
     temporal_to_string(op) {

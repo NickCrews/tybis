@@ -476,6 +476,14 @@ describe('PrqlCompiler — string ops', () => {
         `)
   })
 
+  it('endsWith', () => {
+    const q = table.filter(r => r.name.endsWith('Jr.'))
+    expect(toPrql(q)).toMatchInlineSnapshot(`
+      "from users
+      filter ends_with name "Jr.""
+    `)
+  })
+
   it('chained string operations', () => {
     const q = table.derive(r => ({
       normalized: r.name.lower().upper()

@@ -42,6 +42,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'lower': return `lower ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'contains': return `contains ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.pattern as SupportedPrqlVops)}`
             case 'starts_with': return `starts_with ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.prefix as SupportedPrqlVops)}`
+            case 'ends_with': return `ends_with ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.suffix as SupportedPrqlVops)}`
 
             // invoice_date | date.to_text "%d/%m/%Y"
             case 'temporal_to_string': return `date.to_text "${op.format}" ${this.compileVOp(op.operand as SupportedPrqlVops)}`
