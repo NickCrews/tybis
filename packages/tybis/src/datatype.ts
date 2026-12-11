@@ -14,8 +14,9 @@ export interface DTDate { typecode: 'date', nullable: boolean }
 export function DTDate(opts?: { nullable?: boolean }): DTDate { return { typecode: 'date', nullable: opts?.nullable ?? true } }
 export interface DTTime { typecode: 'time', nullable: boolean }
 export function DTTime(opts?: { nullable?: boolean }): DTTime { return { typecode: 'time', nullable: opts?.nullable ?? true } }
-export interface DTDateTime { typecode: 'datetime', nullable: boolean }
-export function DTDateTime(opts?: { nullable?: boolean }): DTDateTime { return { typecode: 'datetime', nullable: opts?.nullable ?? true } }
+/** An instant in time (like SQL TIMESTAMPTZ), not a wall-clock date and time. */
+export interface DTTimestamp { typecode: 'timestamp', nullable: boolean }
+export function DTTimestamp(opts?: { nullable?: boolean }): DTTimestamp { return { typecode: 'timestamp', nullable: opts?.nullable ?? true } }
 export interface DTInterval { typecode: 'interval', nullable: boolean }
 export function DTInterval(opts?: { nullable?: boolean }): DTInterval { return { typecode: 'interval', nullable: opts?.nullable ?? true } }
 export interface DTUUID { typecode: 'uuid', nullable: boolean }
@@ -33,7 +34,7 @@ export type DataType =
     | DTBoolean
     | DTDate
     | DTTime
-    | DTDateTime
+    | DTTimestamp
     | DTInterval
     | DTUUID
     | DTCustom
@@ -57,7 +58,7 @@ export function isValidDataType(datatype: any): datatype is DataType {
         case 'boolean':
         case 'date':
         case 'time':
-        case 'datetime':
+        case 'timestamp':
         case 'interval':
         case 'uuid':
             return true
@@ -91,7 +92,7 @@ type InferDtypeFromShorthand<S extends DTypeShorthands> =
     : S extends 'boolean' ? DTBoolean
     : S extends 'date' ? DTDate
     : S extends 'time' ? DTTime
-    : S extends 'datetime' ? DTDateTime
+    : S extends 'timestamp' ? DTTimestamp
     : S extends 'interval' ? DTInterval
     : S extends 'uuid' ? DTUUID
     : never
@@ -115,7 +116,7 @@ function dtypeFromShorthand<T extends DTypeShorthands>(typecode: T): InferDtypeF
         case 'boolean': return { typecode: 'boolean', nullable: true } as InferDtypeFromShorthand<T>
         case 'date': return { typecode: 'date', nullable: true } as InferDtypeFromShorthand<T>
         case 'time': return { typecode: 'time', nullable: true } as InferDtypeFromShorthand<T>
-        case 'datetime': return { typecode: 'datetime', nullable: true } as InferDtypeFromShorthand<T>
+        case 'timestamp': return { typecode: 'timestamp', nullable: true } as InferDtypeFromShorthand<T>
         case 'interval': return { typecode: 'interval', nullable: true } as InferDtypeFromShorthand<T>
         case 'uuid': return { typecode: 'uuid', nullable: true } as InferDtypeFromShorthand<T>
         default:
@@ -135,7 +136,7 @@ type NonNullableJSTypeFromDtype<DT extends DataType> =
     : DT extends DTBoolean ? boolean
     : DT extends DTDate ? Date
     : DT extends DTTime ? Date
-    : DT extends DTDateTime ? Date
+    : DT extends DTTimestamp ? Date
     : DT extends DTInterval ? string
     : DT extends DTUUID ? string
     : DT extends DTNull ? null
@@ -149,7 +150,7 @@ export type InferDtypeFromJs<JS extends InferrableJsType> =
     JS extends string ? DTString
     : JS extends number ? DTFloat<64>
     : JS extends boolean ? DTBoolean
-    : JS extends Date ? DTDateTime
+    : JS extends Date ? DTTimestamp
     : JS extends null ? DTNull
     : never
 
@@ -159,7 +160,7 @@ export function inferDtypeFromJs<JS extends InferrableJsType>(value: JS): InferD
     if (typeof value === 'string') return { typecode: 'string', nullable: true } as InferDtypeFromJs<JS>
     if (typeof value === 'boolean') return { typecode: 'boolean', nullable: true } as InferDtypeFromJs<JS>
     if (typeof value === 'number') return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromJs<JS>
-    if (value instanceof Date) return { typecode: 'datetime', nullable: true } as InferDtypeFromJs<JS>
+    if (value instanceof Date) return { typecode: 'timestamp', nullable: true } as InferDtypeFromJs<JS>
     throw new Error(`Cannot infer dtype for value: ${value}`)
 }
 

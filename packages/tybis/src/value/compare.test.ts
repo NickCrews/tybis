@@ -8,7 +8,7 @@ describe('isComparable()', () => {
         expect(isComparable({ typecode: 'boolean', nullable: true }, { typecode: 'boolean', nullable: true })).toBe(true)
         expect(isComparable({ typecode: 'date', nullable: true }, { typecode: 'date', nullable: true })).toBe(true)
         expect(isComparable({ typecode: 'time', nullable: true }, { typecode: 'time', nullable: true })).toBe(true)
-        expect(isComparable({ typecode: 'datetime', nullable: true }, { typecode: 'datetime', nullable: true })).toBe(true)
+        expect(isComparable({ typecode: 'timestamp', nullable: true }, { typecode: 'timestamp', nullable: true })).toBe(true)
         expect(isComparable({ typecode: 'uuid', nullable: true }, { typecode: 'uuid', nullable: true })).toBe(true)
         expect(isComparable({ typecode: 'interval', nullable: true }, { typecode: 'interval', nullable: true })).toBe(true)
         expect(isComparable({ typecode: 'int', size: 32, nullable: true }, { typecode: 'int', size: 32, nullable: true })).toBe(true)
@@ -24,7 +24,7 @@ describe('isComparable()', () => {
     it('returns false for incompatible types', () => {
         expect(isComparable({ typecode: 'string', nullable: true }, { typecode: 'boolean', nullable: true })).toBe(false)
         expect(isComparable({ typecode: 'string', nullable: true }, { typecode: 'int', size: 64, nullable: true })).toBe(false)
-        expect(isComparable({ typecode: 'date', nullable: true }, { typecode: 'datetime', nullable: true })).toBe(false)
+        expect(isComparable({ typecode: 'date', nullable: true }, { typecode: 'timestamp', nullable: true })).toBe(false)
         expect(isComparable({ typecode: 'int', size: 32, nullable: true }, { typecode: 'string', nullable: true })).toBe(false)
     })
 })

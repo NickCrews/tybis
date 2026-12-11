@@ -28,9 +28,9 @@ describe('inferDtype', () => {
         expect(inferDtypeFromJs(-1)).toEqual({ typecode: 'float', size: 64, nullable: true })
     })
 
-    it('infers Dates as datetime', () => {
-        expect(inferDtypeFromJs(new Date())).toEqual({ typecode: 'datetime', nullable: true })
-        expect(inferDtypeFromJs(new Date('2024-01-01'))).toEqual({ typecode: 'datetime', nullable: true })
+    it('infers Dates as timestamp', () => {
+        expect(inferDtypeFromJs(new Date())).toEqual({ typecode: 'timestamp', nullable: true })
+        expect(inferDtypeFromJs(new Date('2024-01-01'))).toEqual({ typecode: 'timestamp', nullable: true })
     })
 
     it('infers nulls and undefined as null', () => {
@@ -56,7 +56,7 @@ describe('isValidDataType()', () => {
         expect(isValidDataType({ typecode: 'boolean', nullable: true })).toBe(true)
         expect(isValidDataType({ typecode: 'date', nullable: true })).toBe(true)
         expect(isValidDataType({ typecode: 'time', nullable: true })).toBe(true)
-        expect(isValidDataType({ typecode: 'datetime', nullable: true })).toBe(true)
+        expect(isValidDataType({ typecode: 'timestamp', nullable: true })).toBe(true)
         expect(isValidDataType({ typecode: 'interval', nullable: true })).toBe(true)
         expect(isValidDataType({ typecode: 'uuid', nullable: true })).toBe(true)
     })
@@ -195,8 +195,8 @@ describe('dtype()', () => {
         expectTypeOf(dtype('date')).toEqualTypeOf<{ typecode: 'date', nullable: boolean }>()
         expect(dtype('time')).toEqual({ typecode: 'time', nullable: true })
         expectTypeOf(dtype('time')).toEqualTypeOf<{ typecode: 'time', nullable: boolean }>()
-        expect(dtype('datetime')).toEqual({ typecode: 'datetime', nullable: true })
-        expectTypeOf(dtype('datetime')).toEqualTypeOf<{ typecode: 'datetime', nullable: boolean }>()
+        expect(dtype('timestamp')).toEqual({ typecode: 'timestamp', nullable: true })
+        expectTypeOf(dtype('timestamp')).toEqualTypeOf<{ typecode: 'timestamp', nullable: boolean }>()
         expect(dtype('interval')).toEqual({ typecode: 'interval', nullable: true })
         expectTypeOf(dtype('interval')).toEqualTypeOf<{ typecode: 'interval', nullable: boolean }>()
         expect(dtype('uuid')).toEqual({ typecode: 'uuid', nullable: true })

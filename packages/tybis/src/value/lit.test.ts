@@ -149,8 +149,8 @@ describe('lit()', () => {
     describe('Date', () => {
         it("lit(new Date('2024-01-15T12:34:56.000Z'))", () => {
             const e = ty.lit(new Date('2024-01-15T12:34:56.000Z'))
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTDateTime, 'scalar'>>()
-            expect(e.dtype()).toEqual({ typecode: 'datetime', nullable: true })
+            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTimestamp, 'scalar'>>()
+            expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
@@ -168,10 +168,10 @@ describe('lit()', () => {
             expect(e.dshape()).toBe('scalar')
         })
 
-        it("lit('2024-01-15T12:34:56.000Z', 'datetime')", () => {
-            const e = ty.lit('2024-01-15T12:34:56.000Z', 'datetime')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTDateTime, 'scalar'>>()
-            expect(e.dtype()).toEqual({ typecode: 'datetime', nullable: true })
+        it("lit('2024-01-15T12:34:56.000Z', 'timestamp')", () => {
+            const e = ty.lit('2024-01-15T12:34:56.000Z', 'timestamp')
+            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTimestamp, 'scalar'>>()
+            expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
@@ -179,8 +179,8 @@ describe('lit()', () => {
             expect(() => ty.lit('bogus', 'date')).toThrow('Invalid date string: bogus')
         })
 
-        it("lit('bogus', 'datetime')", () => {
-            expect(() => ty.lit('bogus', 'datetime')).toThrow('Invalid date string: bogus')
+        it("lit('bogus', 'timestamp')", () => {
+            expect(() => ty.lit('bogus', 'timestamp')).toThrow('Invalid date string: bogus')
         })
     })
 

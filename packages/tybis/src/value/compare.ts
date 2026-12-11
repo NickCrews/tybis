@@ -10,7 +10,7 @@ export type DtypesComparableTo<DT extends dt.DataType> =
     DT extends dt.DTBoolean ? dt.DTBoolean :
     DT extends dt.DTDate ? dt.DTDate :
     DT extends dt.DTTime ? dt.DTTime :
-    DT extends dt.DTDateTime ? dt.DTDateTime :
+    DT extends dt.DTTimestamp ? dt.DTTimestamp :
     DT extends dt.DTUUID ? dt.DTUUID :
     DT extends dt.DTInterval ? dt.DTInterval :
     never

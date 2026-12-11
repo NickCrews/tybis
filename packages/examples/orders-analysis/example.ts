@@ -4,7 +4,7 @@ const orders = ty.table('orders', {
   order_id: 'int64',
   customer_id: 'int64',
   amount: 'float64',
-  placed_at: 'datetime',
+  placed_at: 'timestamp',
   is_paid: 'boolean',
 })
 
