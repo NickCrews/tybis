@@ -132,45 +132,66 @@ export class TimestampLiteralOp extends BaseVOp<dt.DTTimestamp, 'scalar'> {
 }
 
 type IntoDateLiteralValue = Date | string
-function ensureDateLiteralValue(value: IntoDateLiteralValue): Date {
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+/**
+ * Normalize to an ISO 8601 calendar date, `YYYY-MM-DD`.
+ *
+ * A string must already be in that form. A `Date` is read in UTC.
+ */
+function ensureDateLiteralValue(value: IntoDateLiteralValue): string {
     if (value instanceof Date) {
-        return value
-    } else if (typeof value === 'string') {
-        const date = new Date(value)
-        if (isNaN(date.getTime())) {
-            throw new Error(`Invalid date string: ${value}`)
+        if (isNaN(value.getTime())) {
+            throw new Error(`Invalid Date: ${value}`)
         }
-        return date
+        return value.toISOString().slice(0, 10)
+    } else if (typeof value === 'string') {
+        const m = DATE_RE.exec(value)
+        if (m) {
+            const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+            const probe = new Date(Date.UTC(y, mo - 1, d))
+            probe.setUTCFullYear(y)
+            if (probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d) {
+                return value
+            }
+        }
+        throw new Error(`Invalid date string: ${value}. Expected YYYY-MM-DD`)
     } else {
         throw new Error(`Cannot convert ${typeof value} '${value}' to date literal`)
     }
 }
 export class DateLiteralOp extends BaseVOp<dt.DTDate, 'scalar'> {
     readonly kind = 'date_literal' as const
-    readonly value: Date
+    /** ISO 8601 calendar date, `YYYY-MM-DD`. */
+    readonly value: string
     constructor(readonly raw: IntoDateLiteralValue) {
         super(dt.DTDate(), 'scalar')
         this.value = ensureDateLiteralValue(raw)
     }
 }
 
-type IntoTimeLiteralValue = Date | string
-function ensureTimeLiteralValue(value: IntoTimeLiteralValue): Date {
-    if (value instanceof Date) {
-        return value
-    } else if (typeof value === 'string') {
-        const date = new Date(`1970-01-01T${value}Z`)
-        if (isNaN(date.getTime())) {
-            throw new Error(`Invalid time string: ${value}`)
+type IntoTimeLiteralValue = string
+const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(\.\d{1,9})?)?$/
+/**
+ * Normalize to an ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone.
+ *
+ * Accepts `HH:MM`, `HH:MM:SS`, or `HH:MM:SS.f` with 1-9 fractional digits.
+ * Missing seconds become `:00`; the fractional part is kept as given.
+ */
+function ensureTimeLiteralValue(value: IntoTimeLiteralValue): string {
+    if (typeof value === 'string') {
+        const m = TIME_RE.exec(value)
+        if (m) {
+            return `${m[1]}:${m[2]}:${m[3] ?? '00'}${m[4] ?? ''}`
         }
-        return date
+        throw new Error(`Invalid time string: ${value}. Expected HH:MM[:SS[.fff]]`)
     } else {
         throw new Error(`Cannot convert ${typeof value} '${value}' to time literal`)
     }
 }
 export class TimeLiteralOp extends BaseVOp<dt.DTTime, 'scalar'> {
     readonly kind = 'time_literal' as const
-    readonly value: Date
+    /** ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone. */
+    readonly value: string
     constructor(readonly raw: IntoTimeLiteralValue) {
         super(dt.DTTime(), 'scalar')
         this.value = ensureTimeLiteralValue(raw)

@@ -100,9 +100,9 @@ These are designed to closely mirror the apache arrow datatypes.
 - `string`
 - `boolean`
 - `uuid`
-- `date`
-- `time`
-- `timestamp` (an instant in time, not a wall-clock date and time)
+- `date` (JS value: ISO 8601 string, `YYYY-MM-DD`)
+- `time` (JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no timezone)
+- `timestamp` (an instant in time, not a wall-clock date and time; JS value: `Date`)
 - `interval`
 - `null`
 - `custom` (for holding raw opaque types from the specific backend)

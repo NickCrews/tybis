@@ -3,6 +3,10 @@ import { expectTypeOf } from 'expect-type'
 import * as ty from '../index.js'
 import * as dt from '../datatype.js'
 
+function litValue(e: ty.IVExpr): unknown {
+    return (e.toOp() as unknown as { value: unknown }).value
+}
+
 describe('lit()', () => {
     describe('null', () => {
         it("lit(null)", () => {
@@ -175,12 +179,58 @@ describe('lit()', () => {
             expect(e.dshape()).toBe('scalar')
         })
 
+        it('date values are stored as YYYY-MM-DD strings', () => {
+            expect(litValue(ty.lit('2024-01-15', 'date'))).toBe('2024-01-15')
+            expect(litValue(ty.lit('0099-03-01', 'date'))).toBe('0099-03-01')
+            expect(litValue(ty.lit('2024-02-29', 'date'))).toBe('2024-02-29')
+        })
+
+        it('a Date is read as a UTC calendar date', () => {
+            expect(litValue(ty.lit(new Date('2024-01-15T23:59:59.999Z'), 'date'))).toBe('2024-01-15')
+            expect(litValue(ty.lit(new Date('2024-01-15T00:00:00.000-08:00'), 'date'))).toBe('2024-01-15')
+            expect(litValue(ty.lit(new Date('2024-01-15T00:00:00.000+08:00'), 'date'))).toBe('2024-01-14')
+        })
+
         it("lit('bogus', 'date')", () => {
             expect(() => ty.lit('bogus', 'date')).toThrow('Invalid date string: bogus')
         })
 
+        it('rejects malformed or impossible dates', () => {
+            for (const s of ['2024-1-15', '2024-01-15T00:00:00Z', '2023-02-29', '2024-13-01', '2024-04-31', '2024-00-10']) {
+                expect(() => ty.lit(s, 'date'), s).toThrow('Invalid date string')
+            }
+            expect(() => ty.lit(new Date('bogus'), 'date')).toThrow('Invalid Date')
+        })
+
         it("lit('bogus', 'timestamp')", () => {
             expect(() => ty.lit('bogus', 'timestamp')).toThrow('Invalid date string: bogus')
+        })
+    })
+
+    describe('time', () => {
+        it("lit('12:34:56', 'time')", () => {
+            const e = ty.lit('12:34:56', 'time')
+            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTime, 'scalar'>>()
+            expect(e.dtype()).toEqual({ typecode: 'time', nullable: true })
+            expect(e.dshape()).toBe('scalar')
+            expect(litValue(e)).toBe('12:34:56')
+        })
+
+        it('normalizes to HH:MM:SS, keeping fractional seconds as given', () => {
+            expect(litValue(ty.lit('12:34', 'time'))).toBe('12:34:00')
+            expect(litValue(ty.lit('00:00:00.5', 'time'))).toBe('00:00:00.5')
+            expect(litValue(ty.lit('23:59:59.123456789', 'time'))).toBe('23:59:59.123456789')
+        })
+
+        it('rejects malformed times and timezones', () => {
+            for (const s of ['bogus', '24:00:00', '12:60:00', '12:00:60', '1:00', '12:00:00Z', '12:00:00+01:00', '12:00:00.', '12:00:00.1234567890']) {
+                expect(() => ty.lit(s, 'time'), s).toThrow('Invalid time string')
+            }
+        })
+
+        it('rejects a Date', () => {
+            // @ts-expect-error - a Date has no unambiguous wall-clock time
+            expect(() => ty.lit(new Date(), 'time')).toThrow('Cannot convert object')
         })
     })
 

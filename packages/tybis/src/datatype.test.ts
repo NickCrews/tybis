@@ -216,6 +216,12 @@ describe('DTCustom', () => {
 })
 
 describe('JSTypeFromDtype', () => {
+    it('date and time are ISO strings, timestamp is a Date', () => {
+        expectTypeOf<JSTypeFromDtype<{ typecode: 'date', nullable: false }>>().toEqualTypeOf<string>()
+        expectTypeOf<JSTypeFromDtype<{ typecode: 'time', nullable: false }>>().toEqualTypeOf<string>()
+        expectTypeOf<JSTypeFromDtype<{ typecode: 'timestamp', nullable: false }>>().toEqualTypeOf<Date>()
+    })
+
     it('nullable: true on string resolves to string | null', () => {
         expectTypeOf<JSTypeFromDtype<{ typecode: 'string', nullable: true }>>().toEqualTypeOf<string | null>()
     })
