@@ -30,7 +30,7 @@ export {
     type DTBoolean,
     type DTDate,
     type DTTime,
-    type DTDateTime,
+    type DTTimestamp,
     type DTInterval,
     type DTUUID,
     type JSTypeFromDtype,

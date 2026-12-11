@@ -25,7 +25,7 @@ const t = ty.table('t', {
   f: 'float64',
   b: 'boolean',
   d: 'date',
-  dt: 'datetime',
+  dt: 'timestamp',
   tm: 'time',
   u: 'uuid',
 })
@@ -84,8 +84,8 @@ describe('VOp output - literals', () => {
           }
         `)
   })
-  it('datetime -> param', () => {
-    expect(finalizeVal(ty.lit('2024-01-15T12:34:56.000Z', 'datetime')))
+  it('timestamp -> param', () => {
+    expect(finalizeVal(ty.lit('2024-01-15T12:34:56.000Z', 'timestamp')))
       .toMatchInlineSnapshot(`
               {
                 "params": [

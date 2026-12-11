@@ -29,7 +29,7 @@
 
 export { }
 
-type DataType = 'string' | 'int' | 'float' | 'boolean' | 'datetime'
+type DataType = 'string' | 'int' | 'float' | 'boolean' | 'timestamp'
 type DataShape = 'scalar' | 'columnar'
 
 interface IVOp<Kind extends string = string> {
@@ -39,7 +39,7 @@ interface IVOp<Kind extends string = string> {
 }
 
 type ValueOf<DT extends DataType> =
-    DT extends 'string' | 'datetime' ? string :
+    DT extends 'string' | 'timestamp' ? string :
     DT extends 'boolean' ? boolean :
     number
 
@@ -214,8 +214,8 @@ const STRESS_RULES = [
         handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'sqlite3'>): op is Lit<Exclude<DataType, 'datetime'>> =>
-            op.kind === 'lit' && t.dialect === 'sqlite3' && op.dtype() !== 'datetime',
+        canHandle: (op: IVOp, t: WideTarget<'sqlite3'>): op is Lit<Exclude<DataType, 'timestamp'>> =>
+            op.kind === 'lit' && t.dialect === 'sqlite3' && op.dtype() !== 'timestamp',
         handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
     },
     {
@@ -299,14 +299,14 @@ void canHandle(STRESS_RULES, deep, { dialect: 'mysql8', version: 8, flags: { str
 void canHandle(STRESS_RULES, deep, { dialect: 'spark', version: 3, flags: { strict: true, ansi: true, experimental: false } })
 
 // =============================================================================
-// AMPLIFIER 6: error path. A buried datetime on sqlite forces `UnhandledOps`
+// AMPLIFIER 6: error path. A buried timestamp on sqlite forces `UnhandledOps`
 // to walk the tree, collect the offender(s), and format them into the
 // `MissingError` template literal. Cost of this call in isolation was not
 // measured separately; it's included in the +6.4s total for the 10 calls.
 // =============================================================================
-const dtLeaf = new Lit('2026-01-01T00:00:00Z', 'datetime')
+const dtLeaf = new Lit('2026-01-01T00:00:00Z', 'timestamp')
 const dtO1 = new Octo(leaf, leaf, leaf, leaf, leaf, leaf, leaf, dtLeaf)
 const dtO2 = new Octo(o1, o1, o1, o1, o1, o1, o1, dtO1)
 const dtDeep = new Add(new Add(new Add(o3, dtO2), o3), o3)
-// @ts-expect-error — sqlite rejects datetime; MissingError names it
+// @ts-expect-error — sqlite rejects timestamp; MissingError names it
 compile(dtDeep, { dialect: 'sqlite3', version: 3, flags: { strict: true, ansi: true, experimental: false } }, STRESS_RULES)

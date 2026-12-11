@@ -16,7 +16,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'string_literal': return `"${op.value}"`
             case 'boolean_literal': return String(op.value)
             case 'null_literal': return 'null'
-            case 'datetime_literal': return `@${op.value.toISOString()}`
+            case 'timestamp_literal': return `@${op.value.toISOString()}`
             case 'date_literal': return `@${op.value.toISOString().split('T')[0]}`
             case 'time_literal': return `@${op.value.toISOString().split('T')[1]}`
             case 'uuid_literal': return `s"${op.value}"`

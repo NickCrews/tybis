@@ -19,7 +19,7 @@ export type VExpr<DT extends DataType = DataType, DS extends DataShape = DataSha
     DT extends { typecode: 'boolean' } ? BooleanExpr<DS> :
     DT extends { typecode: 'date' } ? DateExpr<DS> :
     DT extends { typecode: 'time' } ? TimeExpr<DS> :
-    DT extends { typecode: 'datetime' } ? DateTimeExpr<DS> :
+    DT extends { typecode: 'timestamp' } ? TimestampExpr<DS> :
     DT extends { typecode: 'uuid' } ? UUIDExpr<DS> :
     DT extends { typecode: 'interval' } ? IntervalExpr<DS> :
     never
@@ -33,7 +33,7 @@ export function vOpToVExpr<DT extends DataType, DS extends DataShape>(op: IVOp<D
     if (d.typecode === 'boolean') return new BooleanExpr(op as IVOp<dt.DTBoolean, DS>) as VExpr<DT, DS>
     if (d.typecode === 'date') return new DateExpr(op as IVOp<dt.DTDate, DS>) as VExpr<DT, DS>
     if (d.typecode === 'time') return new TimeExpr(op as IVOp<dt.DTTime, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'datetime') return new DateTimeExpr(op as IVOp<dt.DTDateTime, DS>) as VExpr<DT, DS>
+    if (d.typecode === 'timestamp') return new TimestampExpr(op as IVOp<dt.DTTimestamp, DS>) as VExpr<DT, DS>
     if (d.typecode === 'uuid') return new UUIDExpr(op as IVOp<dt.DTUUID, DS>) as VExpr<DT, DS>
     if (d.typecode === 'interval') return new IntervalExpr(op as IVOp<dt.DTInterval, DS>) as VExpr<DT, DS>
     if (d.typecode === 'custom') return new GenericVExpr(op) as VExpr<DT, DS>
@@ -211,7 +211,7 @@ export class TimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.
     }
 }
 
-export class DateTimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTDateTime, DS> {
+export class TimestampExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTTimestamp, DS> {
     toString(format: string) {
         return vOpToVExpr(new ops.TemporalToStringOp(this.toOp(), format))
     }

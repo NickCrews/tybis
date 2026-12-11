@@ -5,7 +5,7 @@ const events = ty.table('events', {
   id: 'int64',
   user_id: 'int64',
   event_name: 'string',
-  occurred_at: 'datetime',
+  occurred_at: 'timestamp',
 })
 
 const withExtract = events

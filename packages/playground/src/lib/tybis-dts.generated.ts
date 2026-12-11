@@ -117,13 +117,14 @@ interface DTTime {
 declare function DTTime(opts?: {
     nullable?: boolean;
 }): DTTime;
-interface DTDateTime {
-    typecode: 'datetime';
+/** An instant in time (like SQL TIMESTAMPTZ), not a wall-clock date and time. */
+interface DTTimestamp {
+    typecode: 'timestamp';
     nullable: boolean;
 }
-declare function DTDateTime(opts?: {
+declare function DTTimestamp(opts?: {
     nullable?: boolean;
-}): DTDateTime;
+}): DTTimestamp;
 interface DTInterval {
     typecode: 'interval';
     nullable: boolean;
@@ -147,16 +148,16 @@ declare function DTCustom(meta: unknown, opts?: {
     nullable?: boolean;
 }): DTCustom;
 type NumericDataType = DTInt | DTFloat;
-type DataType = DTNull | DTString | DTInt | DTFloat | DTBoolean | DTDate | DTTime | DTDateTime | DTInterval | DTUUID | DTCustom;
+type DataType = DTNull | DTString | DTInt | DTFloat | DTBoolean | DTDate | DTTime | DTTimestamp | DTInterval | DTUUID | DTCustom;
 type DTypeShorthands = Exclude<DataType['typecode'], 'custom'> | 'int8' | 'int16' | 'int32' | 'int64' | 'float8' | 'float16' | 'float32' | 'float64';
-type InferDtypeFromShorthand<S extends DTypeShorthands> = S extends 'null' ? DTNull : S extends 'string' ? DTString : S extends 'int' ? DTInt<64> : S extends 'int8' ? DTInt<8> : S extends 'int16' ? DTInt<16> : S extends 'int32' ? DTInt<32> : S extends 'int64' ? DTInt<64> : S extends 'float' ? DTFloat<64> : S extends 'float8' ? DTFloat<8> : S extends 'float16' ? DTFloat<16> : S extends 'float32' ? DTFloat<32> : S extends 'float64' ? DTFloat<64> : S extends 'boolean' ? DTBoolean : S extends 'date' ? DTDate : S extends 'time' ? DTTime : S extends 'datetime' ? DTDateTime : S extends 'interval' ? DTInterval : S extends 'uuid' ? DTUUID : never;
+type InferDtypeFromShorthand<S extends DTypeShorthands> = S extends 'null' ? DTNull : S extends 'string' ? DTString : S extends 'int' ? DTInt<64> : S extends 'int8' ? DTInt<8> : S extends 'int16' ? DTInt<16> : S extends 'int32' ? DTInt<32> : S extends 'int64' ? DTInt<64> : S extends 'float' ? DTFloat<64> : S extends 'float8' ? DTFloat<8> : S extends 'float16' ? DTFloat<16> : S extends 'float32' ? DTFloat<32> : S extends 'float64' ? DTFloat<64> : S extends 'boolean' ? DTBoolean : S extends 'date' ? DTDate : S extends 'time' ? DTTime : S extends 'timestamp' ? DTTimestamp : S extends 'interval' ? DTInterval : S extends 'uuid' ? DTUUID : never;
 type JSTypeFromDtype<DT extends DataType> = DT extends {
     nullable: false;
 } ? NonNullableJSTypeFromDtype<DT> : NonNullableJSTypeFromDtype<DT> | null;
-type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString ? string : DT extends DTInt ? number : DT extends DTFloat ? number : DT extends DTBoolean ? boolean : DT extends DTDate ? Date : DT extends DTTime ? Date : DT extends DTDateTime ? Date : DT extends DTInterval ? string : DT extends DTUUID ? string : DT extends DTNull ? null : DT extends DTCustom ? unknown : never;
+type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString ? string : DT extends DTInt ? number : DT extends DTFloat ? number : DT extends DTBoolean ? boolean : DT extends DTDate ? Date : DT extends DTTime ? Date : DT extends DTTimestamp ? Date : DT extends DTInterval ? string : DT extends DTUUID ? string : DT extends DTNull ? null : DT extends DTCustom ? unknown : never;
 type InferrableJsType = string | number | boolean | Date | null;
 /** Given a JS type, what DataType will be inferred? */
-type InferDtypeFromJs<JS extends InferrableJsType> = JS extends string ? DTString : JS extends number ? DTFloat<64> : JS extends boolean ? DTBoolean : JS extends Date ? DTDateTime : JS extends null ? DTNull : never;
+type InferDtypeFromJs<JS extends InferrableJsType> = JS extends string ? DTString : JS extends number ? DTFloat<64> : JS extends boolean ? DTBoolean : JS extends Date ? DTTimestamp : JS extends null ? DTNull : never;
 type IntoDtype = DataType | DTypeShorthands | IVExpr<DataType, any> | IVOp<DataType, any, any>;
 type InferDtype<DT extends IntoDtype> = DT extends DataType ? DT : DT extends DTypeShorthands ? InferDtypeFromShorthand<DT> : DT extends IVExpr<infer D, any> ? D : DT extends IVOp<infer D, any, any> ? D : never;
 declare function dtype<T extends IntoDtype>(thing: T): InferDtype<T>;
@@ -289,12 +290,12 @@ declare class NullLiteralOp extends BaseVOp<DTNull, 'scalar'> {
     readonly kind: "null_literal";
     constructor();
 }
-type IntoDatetimeLiteralValue = Date | string;
-declare class DatetimeLiteralOp extends BaseVOp<DTDateTime, 'scalar'> {
-    readonly raw: IntoDatetimeLiteralValue;
-    readonly kind: "datetime_literal";
+type IntoTimestampLiteralValue = Date | string;
+declare class TimestampLiteralOp extends BaseVOp<DTTimestamp, 'scalar'> {
+    readonly raw: IntoTimestampLiteralValue;
+    readonly kind: "timestamp_literal";
     readonly value: Date;
-    constructor(raw: IntoDatetimeLiteralValue);
+    constructor(raw: IntoTimestampLiteralValue);
 }
 type IntoDateLiteralValue = Date | string;
 declare class DateLiteralOp extends BaseVOp<DTDate, 'scalar'> {
@@ -324,7 +325,7 @@ declare class UuidLiteralOp extends BaseVOp<DTUUID, 'scalar'> {
     readonly value: string;
     constructor(raw: IntoUuidLiteralValue);
 }
-type LiteralValueCoercibleTo<DT extends DataType> = DT extends DTInt ? IntoIntLiteralValue : DT extends DTFloat ? IntoFloatLiteralValue : DT extends DTString ? IntoStringLiteralValue : DT extends DTBoolean ? IntoBooleanLiteralValue : DT extends DTDateTime ? IntoDatetimeLiteralValue : DT extends DTDate ? IntoDateLiteralValue : DT extends DTTime ? IntoTimeLiteralValue : DT extends DTInterval ? IntoIntervalLiteralValue : DT extends DTUUID ? IntoUuidLiteralValue : never;
+type LiteralValueCoercibleTo<DT extends DataType> = DT extends DTInt ? IntoIntLiteralValue : DT extends DTFloat ? IntoFloatLiteralValue : DT extends DTString ? IntoStringLiteralValue : DT extends DTBoolean ? IntoBooleanLiteralValue : DT extends DTTimestamp ? IntoTimestampLiteralValue : DT extends DTDate ? IntoDateLiteralValue : DT extends DTTime ? IntoTimeLiteralValue : DT extends DTInterval ? IntoIntervalLiteralValue : DT extends DTUUID ? IntoUuidLiteralValue : never;
 type AcceptableJsVal<DT extends IntoDtype | undefined = undefined> = DT extends IntoDtype ? LiteralValueCoercibleTo<InferDtype<DT>> : InferrableJsType;
 type ExplicitOrInferredDtype<JS extends InferrableJsType, DT extends IntoDtype | undefined> = DT extends IntoDtype ? InferDtype<DT> : InferDtypeFromJs<JS>;
 
@@ -474,7 +475,7 @@ type TemporalDataType = {
     typecode: 'time';
     nullable: boolean;
 } | {
-    typecode: 'datetime';
+    typecode: 'timestamp';
     nullable: boolean;
 };
 declare class TemporalToStringOp<DS extends DataShape = DataShape> extends BaseVOp<DTString, DS> {
@@ -490,7 +491,7 @@ declare class SortSpec {
     readonly nulls?: NullsOrder | undefined;
     constructor(op: IVOp<any, any>, direction: 'asc' | 'desc', nulls?: NullsOrder | undefined);
 }
-type BuiltinVOp = IntLiteralOp | FloatLiteralOp | StringLiteralOp | BooleanLiteralOp | NullLiteralOp | DatetimeLiteralOp | DateLiteralOp | TimeLiteralOp | IntervalLiteralOp | UuidLiteralOp | ColRefOp | IsNotNullOp | IsNullOp | CountOp | EqOp | GtOp | GeOp | LtOp | LeOp | MinOp | MaxOp | LogicalNotOp | LogicalAndOp | LogicalOrOp | AddOp | SubOp | MulOp | DivOp | SumOp | MeanOp | UpperOp | LowerOp | ContainsOp | StartsWithOp | EndsWithOp | TemporalToStringOp;
+type BuiltinVOp = IntLiteralOp | FloatLiteralOp | StringLiteralOp | BooleanLiteralOp | NullLiteralOp | TimestampLiteralOp | DateLiteralOp | TimeLiteralOp | IntervalLiteralOp | UuidLiteralOp | ColRefOp | IsNotNullOp | IsNullOp | CountOp | EqOp | GtOp | GeOp | LtOp | LeOp | MinOp | MaxOp | LogicalNotOp | LogicalAndOp | LogicalOrOp | AddOp | SubOp | MulOp | DivOp | SumOp | MeanOp | UpperOp | LowerOp | ContainsOp | StartsWithOp | EndsWithOp | TemporalToStringOp;
 
 declare abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<S, K> {
     [IsROpSymbol]: true;
@@ -564,7 +565,7 @@ interface Compiler<VResult, RResult, VAccepts extends IVOp = IVOp, RAccepts exte
 }
 
 /** Given a datatype, what are the datatypes that are comparable to it eg with .eq() */
-type DtypesComparableTo<DT extends DataType> = DT extends DTString ? DTString : DT extends NumericDataType ? NumericDataType : DT extends DTBoolean ? DTBoolean : DT extends DTDate ? DTDate : DT extends DTTime ? DTTime : DT extends DTDateTime ? DTDateTime : DT extends DTUUID ? DTUUID : DT extends DTInterval ? DTInterval : never;
+type DtypesComparableTo<DT extends DataType> = DT extends DTString ? DTString : DT extends NumericDataType ? NumericDataType : DT extends DTBoolean ? DTBoolean : DT extends DTDate ? DTDate : DT extends DTTime ? DTTime : DT extends DTTimestamp ? DTTimestamp : DT extends DTUUID ? DTUUID : DT extends DTInterval ? DTInterval : never;
 type IntoValueComparableTo<TargetDT extends DataType> = LiteralValueCoercibleTo<TargetDT> | IVExpr<DtypesComparableTo<TargetDT>, any> | IVOp<DtypesComparableTo<TargetDT>, any>;
 
 type VExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> = DT extends {
@@ -578,8 +579,8 @@ type VExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> = D
 } ? DateExpr<DS> : DT extends {
     typecode: 'time';
 } ? TimeExpr<DS> : DT extends {
-    typecode: 'datetime';
-} ? DateTimeExpr<DS> : DT extends {
+    typecode: 'timestamp';
+} ? TimestampExpr<DS> : DT extends {
     typecode: 'uuid';
 } ? UUIDExpr<DS> : DT extends {
     typecode: 'interval';
@@ -639,7 +640,7 @@ declare class DateExpr<DS extends DataShape = DataShape> extends GenericVExpr<DT
 declare class TimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<DTTime, DS> {
     toString(format: string): StringExpr<DS>;
 }
-declare class DateTimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<DTDateTime, DS> {
+declare class TimestampExpr<DS extends DataShape = DataShape> extends GenericVExpr<DTTimestamp, DS> {
     toString(format: string): StringExpr<DS>;
 }
 declare class IntervalExpr<DS extends DataShape = DataShape> extends GenericVExpr<DTInterval, DS> {
@@ -854,7 +855,7 @@ declare class GroupedRelation<S extends Schema, KS extends Schema> {
  */
 declare function table<S extends IntoSchema>(name: string, sch: S): Relation<InferSchema<S>, FromOp<InferSchema<S>>>;
 
-export { BaseVOp, type BuiltinROp, type BuiltinVOp, type Compiler, DTBoolean, DTCustom, DTDate, DTDateTime, DTFloat, DTInt, DTInterval, DTNull, DTString, DTTime, DTUUID, type DataShape, type DataType, type IROp, type IVExpr, type IVOp, type InferSchema, type JSTypeFromDtype, Relation, type Schema, type VExpr, col, count, dtype, lit, schema, table, vOpToVExpr };
+export { BaseVOp, type BuiltinROp, type BuiltinVOp, type Compiler, DTBoolean, DTCustom, DTDate, DTFloat, DTInt, DTInterval, DTNull, DTString, DTTime, DTTimestamp, DTUUID, type DataShape, type DataType, type IROp, type IVExpr, type IVOp, type InferSchema, type JSTypeFromDtype, Relation, type Schema, type VExpr, col, count, dtype, lit, schema, table, vOpToVExpr };
  }`
 
 export const TYBIS_SQL_COMPILER_DTS = /* ts */ `declare module "tybis-sql-compiler" { import * as tybis from 'tybis';

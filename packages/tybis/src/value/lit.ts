@@ -108,8 +108,8 @@ export class NullLiteralOp extends BaseVOp<dt.DTNull, 'scalar'> {
     constructor() { super(dt.DTNull(), 'scalar') }
 }
 
-type IntoDatetimeLiteralValue = Date | string
-function ensureDatetimeLiteralValue(value: IntoDatetimeLiteralValue): Date {
+type IntoTimestampLiteralValue = Date | string
+function ensureTimestampLiteralValue(value: IntoTimestampLiteralValue): Date {
     if (value instanceof Date) {
         return value
     } else if (typeof value === 'string') {
@@ -119,15 +119,15 @@ function ensureDatetimeLiteralValue(value: IntoDatetimeLiteralValue): Date {
         }
         return date
     } else {
-        throw new Error(`Cannot convert ${typeof value} '${value}' to datetime literal`)
+        throw new Error(`Cannot convert ${typeof value} '${value}' to timestamp literal`)
     }
 }
-export class DatetimeLiteralOp extends BaseVOp<dt.DTDateTime, 'scalar'> {
-    readonly kind = 'datetime_literal' as const
+export class TimestampLiteralOp extends BaseVOp<dt.DTTimestamp, 'scalar'> {
+    readonly kind = 'timestamp_literal' as const
     readonly value: Date
-    constructor(readonly raw: IntoDatetimeLiteralValue) {
-        super(dt.DTDateTime(), 'scalar')
-        this.value = ensureDatetimeLiteralValue(raw)
+    constructor(readonly raw: IntoTimestampLiteralValue) {
+        super(dt.DTTimestamp(), 'scalar')
+        this.value = ensureTimestampLiteralValue(raw)
     }
 }
 
@@ -220,7 +220,7 @@ export type LiteralValueCoercibleTo<DT extends DataType> =
     DT extends dt.DTFloat ? IntoFloatLiteralValue :
     DT extends dt.DTString ? IntoStringLiteralValue :
     DT extends dt.DTBoolean ? IntoBooleanLiteralValue :
-    DT extends dt.DTDateTime ? IntoDatetimeLiteralValue :
+    DT extends dt.DTTimestamp ? IntoTimestampLiteralValue :
     DT extends dt.DTDate ? IntoDateLiteralValue :
     DT extends dt.DTTime ? IntoTimeLiteralValue :
     DT extends dt.DTInterval ? IntoIntervalLiteralValue :
@@ -246,8 +246,8 @@ export function litOp<JS extends AcceptableJsVal<DT>, DT extends dt.IntoDtype | 
             return new IntLiteralOp(value as IntoIntLiteralValue, finalDtype) as unknown as R
         case 'float':
             return new FloatLiteralOp(value as IntoFloatLiteralValue, finalDtype) as unknown as R
-        case 'datetime':
-            return new DatetimeLiteralOp(value as IntoDatetimeLiteralValue) as unknown as R
+        case 'timestamp':
+            return new TimestampLiteralOp(value as IntoTimestampLiteralValue) as unknown as R
         case 'date':
             return new DateLiteralOp(value as IntoDateLiteralValue) as unknown as R
         case 'time':

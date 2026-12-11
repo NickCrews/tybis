@@ -42,13 +42,13 @@ describe('PrqlCompiler value ops', () => {
       expect(compile(ty.lit(null, 'boolean'))).toBe('false')
     })
 
-    it('date / datetime', () => {
+    it('date / timestamp', () => {
       expect(compile(ty.lit(new Date('2024-01-15T12:34:56.000Z'))))
         .toBe('@2024-01-15T12:34:56.000Z')
       expect(compile(ty.lit(new Date('2024-01-15T12:34:56.000Z'), 'date')))
         .toBe('@2024-01-15')
       expect(compile(ty.lit('2024-01-15', 'date'))).toBe('@2024-01-15')
-      expect(compile(ty.lit('2024-01-15T12:34:56.000Z', 'datetime')))
+      expect(compile(ty.lit('2024-01-15T12:34:56.000Z', 'timestamp')))
         .toBe('@2024-01-15T12:34:56.000Z')
     })
   })
@@ -625,7 +625,7 @@ describe('PrqlCompiler — lit usage in queries', () => {
   })
 })
 
-describe('PrqlCompiler — date / datetime / time toString', () => {
+describe('PrqlCompiler — date / timestamp / time toString', () => {
   it('date toString in derive', () => {
     const events = ty.table('events', {
       id: 'int32',
@@ -643,19 +643,19 @@ describe('PrqlCompiler — date / datetime / time toString', () => {
         `)
   })
 
-  it('datetime toString in derive', () => {
+  it('timestamp toString in derive', () => {
     const events = ty.table('events', {
       id: 'int32',
-      event_datetime: 'datetime',
+      event_timestamp: 'timestamp',
       description: 'string',
     })
     const q = events.derive(r => ({
-      formatted_date: r.event_datetime.toString('%Y-%m-%d'),
+      formatted_date: r.event_timestamp.toString('%Y-%m-%d'),
     }))
     expect(toPrql(q)).toMatchInlineSnapshot(`
           "from events
           derive {
-            formatted_date = date.to_text "%Y-%m-%d" event_datetime
+            formatted_date = date.to_text "%Y-%m-%d" event_timestamp
           }"
         `)
   })
@@ -713,39 +713,39 @@ describe('PrqlCompiler — date / datetime / time toString', () => {
         `)
   })
 
-  it('datetime eq comparison filter', () => {
+  it('timestamp eq comparison filter', () => {
     const events = ty.table('events', {
       id: 'int32',
-      event_datetime: 'datetime',
+      event_timestamp: 'timestamp',
     })
-    const q = events.filter(r => r.event_datetime.eq(r.event_datetime))
+    const q = events.filter(r => r.event_timestamp.eq(r.event_timestamp))
     expect(toPrql(q)).toMatchInlineSnapshot(`
           "from events
-          filter event_datetime == event_datetime"
+          filter event_timestamp == event_timestamp"
         `)
   })
 
-  it('datetime isNotNull filter', () => {
+  it('timestamp isNotNull filter', () => {
     const events = ty.table('events', {
       id: 'int32',
-      event_datetime: 'datetime',
+      event_timestamp: 'timestamp',
     })
-    const q = events.filter(r => r.event_datetime.isNotNull())
+    const q = events.filter(r => r.event_timestamp.isNotNull())
     expect(toPrql(q)).toMatchInlineSnapshot(`
           "from events
-          filter event_datetime != null"
+          filter event_timestamp != null"
         `)
   })
 
-  it('datetime sort desc', () => {
+  it('timestamp sort desc', () => {
     const events = ty.table('events', {
       id: 'int32',
-      event_datetime: 'datetime',
+      event_timestamp: 'timestamp',
     })
-    const q = events.sort(r => r.event_datetime.desc())
+    const q = events.sort(r => r.event_timestamp.desc())
     expect(toPrql(q)).toMatchInlineSnapshot(`
           "from events
-          sort {-event_datetime}"
+          sort {-event_timestamp}"
         `)
   })
 

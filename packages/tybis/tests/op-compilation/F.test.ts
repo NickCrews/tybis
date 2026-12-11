@@ -60,14 +60,14 @@ import { expectTypeOf } from 'expect-type'
 //
 // Then we have two different 3rd party libraries:
 // - a stats library that provides a covariance op, and defines how to compile that to the core targets, eg to the ReprTarget and how to evaluate.
-// - a sql target that defines how to compile the core ops to SQL, but they don't know about the covariance op, so they don't define how to compile that. The sql target should take a dialect parameter. But sqlite has no way to represent datetimes, so if it encounters a datetime literal, it should throw an error.
+// - a sql target that defines how to compile the core ops to SQL, but they don't know about the covariance op, so they don't define how to compile that. The sql target should take a dialect parameter. But sqlite has no way to represent timestamps, so if it encounters a timestamp literal, it should throw an error.
 //
 // Finally, a user wants to be able to COMBINE these,
 // and define how to compile the covariance op to SQL without needing to modify the core library or the stats library.
 
 // --- CORE PACKAGE ------------------------------------------------------------
 
-type DataType = 'string' | 'int' | 'float' | 'boolean' | 'datetime'
+type DataType = 'string' | 'int' | 'float' | 'boolean' | 'timestamp'
 type DataShape = 'scalar' | 'columnar'
 
 // statically typed info that can be known at expression construction time,
@@ -86,7 +86,7 @@ interface IVOp<Kind extends string = string> {
 // Map a DataType to the JS value used by Lit. Lets handlers see
 // `op.value` as `string` for a string literal, `number` for an int, etc.
 type ValueOf<DT extends DataType> =
-    DT extends 'string' | 'datetime' | 'uuid' ? string :
+    DT extends 'string' | 'timestamp' | 'uuid' ? string :
     DT extends 'boolean' ? boolean :
     number
 
@@ -125,7 +125,7 @@ class Add<L extends IVOp, R extends IVOp> implements IVOp<'add'> {
 // ---- Registry / compiler machinery ----
 //
 // Each rule's `canHandle` is a type predicate over `IVOp` itself, so
-// `handle` receives the typed op (e.g. `Lit<'datetime'>`) with no casts.
+// `handle` receives the typed op (e.g. `Lit<'timestamp'>`) with no casts.
 
 // Direct child ops of `O`: every property whose type is itself an IVOp
 // (e.g. Add's `left` and `right`). Derives the tree structure from the
@@ -152,7 +152,7 @@ type CanHandleChild = (child: IVOp) => boolean
 type OpFor<S extends IVOp> = string extends S['kind'] ? never : S
 
 // R20: template-literal error names the offending op(s) in plain text.
-// Surfaces kind + dtype + dshape so e.g. "lit<datetime, scalar>" makes
+// Surfaces kind + dtype + dshape so e.g. "lit<timestamp, scalar>" makes
 // it obvious which combination isn't supported.
 type OpDesc<O extends IVOp> = O extends IVOp
     ? `${O['kind']}<${ReturnType<O['dtype']>}, ${ReturnType<O['dshape']>}>`
@@ -162,7 +162,7 @@ type MissingError<Missing extends IVOp> =
     `No compilation rule for op(s): ${OpDesc<Missing> & string}`
 
 // `Supported` is a full IVOp — not just the kind string — so rules can
-// advertise restrictions on the FULL op, e.g. `Lit<'datetime'>` can be
+// advertise restrictions on the FULL op, e.g. `Lit<'timestamp'>` can be
 // excluded for sqlite while `Lit<'int'>` is fine.
 type CompilationRule<Target, Out, Supported extends IVOp = IVOp> = {
     name?: string;
@@ -181,7 +181,7 @@ type AnyArgs = any[]
 // `canHandle` accepts. This is what lets dialect-specific siblings coexist
 // in one list: the postgres/duckdb `lit` rule accepts `SqlTarget<'postgres'
 // | 'duckdb'>`, so it drops out when `T` is `SqlTarget<'sqlite'>`, while the
-// sqlite `lit` rule (which excludes `Lit<'datetime'>`) is the only one left.
+// sqlite `lit` rule (which excludes `Lit<'timestamp'>`) is the only one left.
 // Rules built with `makeIsKind` accept `unknown`, so they apply to every
 // target. The default `T = never` reproduces the old target-agnostic union
 // (`never` is assignable to every target), so callers that don't care about
@@ -213,7 +213,7 @@ type OutOf<R> = R extends readonly unknown[] ? {
 // runtime answers can't drift.
 //
 // `T` is the compilation target: only rules that accept it count as handlers
-// (see `OpsHandledBy`), so `lit<datetime>` is handleable when `T` is a
+// (see `OpsHandledBy`), so `lit<timestamp>` is handleable when `T` is a
 // postgres target but not when it's a sqlite one — even though both `lit`
 // rules live in the same list.
 //
@@ -232,7 +232,7 @@ type UnhandledOps<R, O extends IVOp, T = never, Depth extends number = 16> =
 // so the `_proof` check below filters the rules to just those that apply to
 // this target. That's what makes `compile(dt, { dialect: 'sqlite' }, RULES)`
 // a compile-time error even though `RULES` also contains a postgres `lit`
-// rule that would happily handle the datetime.
+// rule that would happily handle the timestamp.
 function compile<O extends IVOp, R extends readonly unknown[], const T extends TargetOf<R>>(
     op: O,
     target: T,
@@ -240,7 +240,7 @@ function compile<O extends IVOp, R extends readonly unknown[], const T extends T
     // typing black magic: if the op tree contains any op that no rule can
     // handle FOR THIS TARGET (the same rule-driven recursion as `canHandle`),
     // error with a message listing the offenders. This is what gives us
-    // "lit<datetime> on sqlite is rejected at compile time".
+    // "lit<timestamp> on sqlite is rejected at compile time".
     ..._proof: [UnhandledOps<R, O, T>] extends [never]
         ? []
         : [missing: MissingError<UnhandledOps<R, O, T>>]
@@ -425,12 +425,12 @@ const covEvaluateCompilationRules = [
 //
 // The literal compiler comes in two SIBLING rules that live side by side in
 // the same list and discriminate on `target.dialect`:
-//   - one for postgres/duckdb, which supports every dtype including datetime;
-//   - one for sqlite, which excludes `Lit<'datetime'>` because sqlite has no
-//     datetime literal.
+//   - one for postgres/duckdb, which supports every dtype including timestamp;
+//   - one for sqlite, which excludes `Lit<'timestamp'>` because sqlite has no
+//     timestamp literal.
 // At runtime, `compile` picks the matching sibling via each rule's dialect
 // check. At compile time, the target type flows through `UnhandledOps`, so a
-// datetime literal is rejected on sqlite (the postgres rule's target type
+// timestamp literal is rejected on sqlite (the postgres rule's target type
 // doesn't accept a sqlite target, so it drops out of the handler set) while
 // still compiling fine on postgres/duckdb — a COMPILE-TIME error in addition
 // to a runtime one.
@@ -446,7 +446,7 @@ interface SqlOut {
     readonly params: readonly unknown[]
 }
 
-type NonDatetime = Exclude<DataType, 'datetime'>
+type NonTimestamp = Exclude<DataType, 'timestamp'>
 
 // One combined list. Each rule annotates its `canHandle`/`handle` target with
 // the dialects it serves; that annotation is the discriminator the type
@@ -456,7 +456,7 @@ type NonDatetime = Exclude<DataType, 'datetime'>
 // do the shape-checking instead.
 const SQL_COMPILATION_RULES = [
     // Postgres / DuckDB literal — every dtype becomes a `?` placeholder and its
-    // value is pushed into params. Datetime additionally wraps the placeholder
+    // value is pushed into params. Timestamp additionally wraps the placeholder
     // in a dialect-specific cast.
     {
         name: 'lit (postgres/duckdb)',
@@ -471,7 +471,7 @@ const SQL_COMPILATION_RULES = [
                 case 'int':
                 case 'float':
                     return { sql: '?', params: [value] }
-                case 'datetime':
+                case 'timestamp':
                     return target.dialect === 'postgres'
                         ? { sql: '?::timestamptz', params: [value] }
                         : { sql: 'CAST(? AS TIMESTAMP)', params: [value] }
@@ -481,13 +481,13 @@ const SQL_COMPILATION_RULES = [
         },
     },
     // SQLite literal — sibling of the rule above, selected when the dialect is
-    // sqlite. Its `Supported` union omits `Lit<'datetime'>`, so a datetime
+    // sqlite. Its `Supported` union omits `Lit<'timestamp'>`, so a timestamp
     // literal anywhere in the tree is rejected at compile time on sqlite.
     {
         name: 'lit (sqlite)',
-        canHandle: (op: IVOp, target: SqlTarget<'sqlite'>): op is Lit<NonDatetime> =>
-            op.kind === 'lit' && target.dialect === 'sqlite' && op.dtype() !== 'datetime',
-        handle: (op: Lit<NonDatetime>, _target: SqlTarget<'sqlite'>): SqlOut => {
+        canHandle: (op: IVOp, target: SqlTarget<'sqlite'>): op is Lit<NonTimestamp> =>
+            op.kind === 'lit' && target.dialect === 'sqlite' && op.dtype() !== 'timestamp',
+        handle: (op: Lit<NonTimestamp>, _target: SqlTarget<'sqlite'>): SqlOut => {
             const { value } = op
             const dt = op.dtype()
             switch (dt) {
@@ -589,7 +589,7 @@ const numCov = new Cov(
     new Lit([2, 4, 6, 8] as never, 'float'),
 )
 
-const dt = new Lit('2026-01-01T00:00:00Z', 'datetime')
+const dt = new Lit('2026-01-01T00:00:00Z', 'timestamp')
 
 describe('core ops, core compilation rules', () => {
     it('stringifies an int+int sum', () => {
@@ -659,41 +659,41 @@ describe('SQL compilation rules', () => {
         })
     })
 
-    it('emits datetime literal on postgres', () => {
+    it('emits timestamp literal on postgres', () => {
         expect(compile(dt, { dialect: 'postgres' }, SQL_COMPILATION_RULES)).toEqual({
             sql: '?::timestamptz',
             params: ['2026-01-01T00:00:00Z'],
         })
     })
 
-    it('emits datetime literal on duckdb', () => {
+    it('emits timestamp literal on duckdb', () => {
         expect(compile(dt, { dialect: 'duckdb' }, SQL_COMPILATION_RULES)).toEqual({
             sql: 'CAST(? AS TIMESTAMP)',
             params: ['2026-01-01T00:00:00Z'],
         })
     })
 
-    it('rejects datetime literal on sqlite at both compile and run time', () => {
+    it('rejects timestamp literal on sqlite at both compile and run time', () => {
         // Same combined list as postgres/duckdb above — but the sqlite target
         // drops the postgres `lit` rule from the handler set, leaving only the
-        // sqlite `lit` rule, which excludes datetime. So this is rejected.
+        // sqlite `lit` rule, which excludes timestamp. So this is rejected.
         expect(() => {
-            // @ts-expect-error — compilation rules don't support op(s): lit<datetime, scalar>
+            // @ts-expect-error — compilation rules don't support op(s): lit<timestamp, scalar>
             compile(dt, { dialect: 'sqlite' }, SQL_COMPILATION_RULES)
         }).toThrow(/No compilation rule handles op: lit/)
     })
 
-    it('rejects nested datetime on sqlite at both compile and run time', () => {
+    it('rejects nested timestamp on sqlite at both compile and run time', () => {
         // The static check recurses the whole tree (via `DirectChildren`),
-        // so an Add over a datetime descendant is statically rejected too —
-        // the compile-time error still names `lit<datetime, scalar>`. At
+        // so an Add over a timestamp descendant is statically rejected too —
+        // the compile-time error still names `lit<timestamp, scalar>`. At
         // runtime, dispatch recurses via `canHandleChild`: the `add` rule
         // refuses as soon as
-        // a child (the datetime lit) is unhandleable, so no rule matches
+        // a child (the timestamp lit) is unhandleable, so no rule matches
         // the `add` and the throw names the subtree root.
         const dtPlus = new Add(dt, new Lit(1, 'int'))
         expect(() => {
-            // @ts-expect-error — compilation rules don't support op(s): lit<datetime, scalar>
+            // @ts-expect-error — compilation rules don't support op(s): lit<timestamp, scalar>
             compile(dtPlus, { dialect: 'sqlite' }, SQL_COMPILATION_RULES)
         }).toThrow(/No compilation rule handles op: add/)
     })
@@ -751,7 +751,7 @@ describe('R22 introspection', () => {
         expectTypeOf(b).toEqualTypeOf<true>()
         expect(b).toBe(true)
 
-        // Same combined SQL list, asked about the same datetime literal, but a
+        // Same combined SQL list, asked about the same timestamp literal, but a
         // different target flips the answer: handleable on postgres, not on
         // sqlite. The target type drives both the static and runtime answers.
         expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof dt, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
@@ -764,9 +764,9 @@ describe('R22 introspection', () => {
         expectTypeOf(d).toEqualTypeOf<true>()
         expect(d).toBe(true)
 
-        // Nested: an Add over a datetime child is unhandleable on sqlite. The
+        // Nested: an Add over a timestamp child is unhandleable on sqlite. The
         // `add` rule recurses into its children via canHandleChild, so it
-        // refuses the moment the datetime lit is rejected — the runtime walk
+        // refuses the moment the timestamp lit is rejected — the runtime walk
         // and the recursive type-level check agree.
         const dtPlus = new Add(dt, new Lit(1, 'int'))
         expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof dtPlus, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()

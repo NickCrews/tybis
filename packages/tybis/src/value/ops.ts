@@ -224,7 +224,7 @@ export class EndsWithOp<
 // Date ops
 // ---------------------------------------------------------------------------
 
-type TemporalDataType = { typecode: 'date', nullable: boolean } | { typecode: 'time', nullable: boolean } | { typecode: 'datetime', nullable: boolean }
+type TemporalDataType = { typecode: 'date', nullable: boolean } | { typecode: 'time', nullable: boolean } | { typecode: 'timestamp', nullable: boolean }
 
 export class TemporalToStringOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTString, DS> {
     readonly kind = 'temporal_to_string' as const
@@ -255,7 +255,7 @@ export type BuiltinVOp =
     | litOps.StringLiteralOp
     | litOps.BooleanLiteralOp
     | litOps.NullLiteralOp
-    | litOps.DatetimeLiteralOp
+    | litOps.TimestampLiteralOp
     | litOps.DateLiteralOp
     | litOps.TimeLiteralOp
     | litOps.IntervalLiteralOp

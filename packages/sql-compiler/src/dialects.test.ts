@@ -9,7 +9,7 @@ const t = ty.table('users', {
   id: 'int32',
   name: 'string',
   bio: 'string',
-  created: 'datetime',
+  created: 'timestamp',
 })
 
 describe('Placeholder style', () => {

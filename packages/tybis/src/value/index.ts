@@ -9,7 +9,7 @@ export {
     BooleanExpr,
     DateExpr,
     TimeExpr,
-    DateTimeExpr,
+    TimestampExpr,
     IntervalExpr,
     UUIDExpr,
     SortExpr,

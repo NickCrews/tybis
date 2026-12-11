@@ -52,7 +52,7 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
     null_literal(_op) {
         return ['NULL']
     },
-    datetime_literal(op) {
+    timestamp_literal(op) {
         return [param(op.value.toISOString())]
     },
     date_literal(op) {

@@ -86,7 +86,7 @@ const orders = ty.table('orders', {
     order_id: 'int64',
     customer_id: 'int64',
     amount: 'float64',
-    placed_at: 'datetime',
+    placed_at: 'timestamp',
     is_paid: 'boolean',
 })
 ```
@@ -102,7 +102,7 @@ These are designed to closely mirror the apache arrow datatypes.
 - `uuid`
 - `date`
 - `time`
-- `datetime`
+- `timestamp` (an instant in time, not a wall-clock date and time)
 - `interval`
 - `null`
 - `custom` (for holding raw opaque types from the specific backend)
