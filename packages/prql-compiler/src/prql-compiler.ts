@@ -13,7 +13,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'col_ref': return op.name
             case 'int_literal': return String(op.value)
             case 'float_literal': return String(op.value)
-            case 'string_literal': return `"${op.value}"`
+            case 'string_literal': return prqlString(op.value)
             case 'boolean_literal': return String(op.value)
             case 'null_literal': return 'null'
             case 'timestamp_literal': return `@${op.value.toISOString()}`
@@ -45,7 +45,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'ends_with': return `ends_with ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.suffix as SupportedPrqlVops)}`
 
             // invoice_date | date.to_text "%d/%m/%Y"
-            case 'temporal_to_string': return `date.to_text "${op.format}" ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+            case 'temporal_to_string': return `date.to_text ${prqlString(op.format)} ${this.compileVOp(op.operand as SupportedPrqlVops)}`
 
             case 'mean': return `average ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'sum': return `sum ${this.compileVOp(op.operand as SupportedPrqlVops)}`
@@ -109,4 +109,22 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
 /** Backtick-quote an identifier unless PRQL accepts it bare. */
 function prqlIdent(name: string): string {
     return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `\`${name}\``
+}
+
+/**
+ * Quote a value as a PRQL string literal. Backslash, double quote, and control
+ * characters are escaped, so the literal holds exactly `value`.
+ */
+function prqlString(value: string): string {
+    const escaped = value.replace(/[\\"\u0000-\u001f\u007f]/g, ch => {
+        switch (ch) {
+            case '\\': return '\\\\'
+            case '"': return '\\"'
+            case '\n': return '\\n'
+            case '\r': return '\\r'
+            case '\t': return '\\t'
+            default: return `\\u{${ch.charCodeAt(0).toString(16)}}`
+        }
+    })
+    return `"${escaped}"`
 }

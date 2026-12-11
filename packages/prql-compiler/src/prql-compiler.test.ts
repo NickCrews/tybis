@@ -22,6 +22,14 @@ describe('PrqlCompiler value ops', () => {
         .toBe('"2024-01-15T00:00:00.000Z"')
     })
 
+    it('string escapes backslash, double quote, and control characters', () => {
+      expect(compile(ty.lit('say "hi"'))).toBe(String.raw`"say \"hi\""`)
+      expect(compile(ty.lit('C:\\temp'))).toBe(String.raw`"C:\\temp"`)
+      expect(compile(ty.lit('a\nb\rc\td'))).toBe(String.raw`"a\nb\rc\td"`)
+      expect(compile(ty.lit('bell\u0007'))).toBe(String.raw`"bell\u{7}"`)
+      expect(compile(ty.lit("o'k {braces}"))).toBe(`"o'k {braces}"`)
+    })
+
     it('int', () => {
       expect(compile(ty.lit(42))).toBe('42')
       expect(compile(ty.lit(42, 'int32'))).toBe('42')
