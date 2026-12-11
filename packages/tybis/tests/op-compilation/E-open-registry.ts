@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-empty-object-type -- empty interfaces and `{}` are open registries filled by declaration merging */
 // =============================================================================
 // Approach E — Open op-shape registry via declaration merging
 //

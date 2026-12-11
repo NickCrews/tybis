@@ -14,7 +14,6 @@
     }
   },
   "scripts": {
-    "lint": "eslint .",
     "build": "tsup",
     "test": "vitest --run",
     "typecheck": "tsc --noEmit"
@@ -31,13 +30,9 @@
     "tybis-sql-compiler": "workspace:*"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
     "@types/node": "^20.19.39",
-    "eslint": "^10.2.1",
-    "globals": "^17.5.0",
     "tsup": "^8.0.2",
     "typescript": "^5.3.3",
-    "typescript-eslint": "^8",
     "vitest": "^1.2.2"
   }
 }
