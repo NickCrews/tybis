@@ -150,6 +150,7 @@ describe('join nullability', () => {
             .join(shipments, 'order_id', { how: 'left' })
             .derive(r => ({ total: r.amount.add(r.amount_right) }))
         expect(q.schema.total).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expectTypeOf(q.schema.total).toMatchTypeOf<dt.DTFloat<64>>()
     })
 })
 
