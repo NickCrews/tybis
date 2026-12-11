@@ -134,8 +134,8 @@ type NonNullableJSTypeFromDtype<DT extends DataType> =
     : DT extends DTInt ? number
     : DT extends DTFloat ? number
     : DT extends DTBoolean ? boolean
-    : DT extends DTDate ? Date
-    : DT extends DTTime ? Date
+    : DT extends DTDate ? string // ISO 8601 `YYYY-MM-DD`
+    : DT extends DTTime ? string // ISO 8601 `HH:MM:SS[.fffffffff]`, no timezone
     : DT extends DTTimestamp ? Date
     : DT extends DTInterval ? string
     : DT extends DTUUID ? string

@@ -154,7 +154,7 @@ type InferDtypeFromShorthand<S extends DTypeShorthands> = S extends 'null' ? DTN
 type JSTypeFromDtype<DT extends DataType> = DT extends {
     nullable: false;
 } ? NonNullableJSTypeFromDtype<DT> : NonNullableJSTypeFromDtype<DT> | null;
-type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString ? string : DT extends DTInt ? number : DT extends DTFloat ? number : DT extends DTBoolean ? boolean : DT extends DTDate ? Date : DT extends DTTime ? Date : DT extends DTTimestamp ? Date : DT extends DTInterval ? string : DT extends DTUUID ? string : DT extends DTNull ? null : DT extends DTCustom ? unknown : never;
+type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString ? string : DT extends DTInt ? number : DT extends DTFloat ? number : DT extends DTBoolean ? boolean : DT extends DTDate ? string : DT extends DTTime ? string : DT extends DTTimestamp ? Date : DT extends DTInterval ? string : DT extends DTUUID ? string : DT extends DTNull ? null : DT extends DTCustom ? unknown : never;
 type InferrableJsType = string | number | boolean | Date | null;
 /** Given a JS type, what DataType will be inferred? */
 type InferDtypeFromJs<JS extends InferrableJsType> = JS extends string ? DTString : JS extends number ? DTFloat<64> : JS extends boolean ? DTBoolean : JS extends Date ? DTTimestamp : JS extends null ? DTNull : never;
@@ -301,14 +301,16 @@ type IntoDateLiteralValue = Date | string;
 declare class DateLiteralOp extends BaseVOp<DTDate, 'scalar'> {
     readonly raw: IntoDateLiteralValue;
     readonly kind: "date_literal";
-    readonly value: Date;
+    /** ISO 8601 calendar date, \`YYYY-MM-DD\`. */
+    readonly value: string;
     constructor(raw: IntoDateLiteralValue);
 }
-type IntoTimeLiteralValue = Date | string;
+type IntoTimeLiteralValue = string;
 declare class TimeLiteralOp extends BaseVOp<DTTime, 'scalar'> {
     readonly raw: IntoTimeLiteralValue;
     readonly kind: "time_literal";
-    readonly value: Date;
+    /** ISO 8601 wall-clock time, \`HH:MM:SS[.fffffffff]\`, with no timezone. */
+    readonly value: string;
     constructor(raw: IntoTimeLiteralValue);
 }
 type IntoIntervalLiteralValue = number;

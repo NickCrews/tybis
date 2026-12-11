@@ -56,12 +56,10 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
         return [param(op.value.toISOString())]
     },
     date_literal(op) {
-        return [param(op.value.toISOString().split('T')[0])]
+        return [param(op.value)]
     },
     time_literal(op) {
-        const iso = op.value.toISOString()
-        const t = iso.split('T')[1]?.replace(/Z$/, '') ?? ''
-        return [param(t)]
+        return [param(op.value)]
     },
     interval_literal(op) {
         return [param(op.value)]
