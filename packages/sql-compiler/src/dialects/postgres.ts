@@ -1,10 +1,11 @@
 import {
     type ROpPlanHandlers,
+    type SourceHandlers,
     type SqlVOp,
     type VOpHandlers,
     SqlCompiler,
 } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import { ANSI_R_HANDLERS, ANSI_SOURCE_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
 import { f, param } from '../types.js'
 
 export class PostgresSqlCompiler extends SqlCompiler {
@@ -25,4 +26,5 @@ export class PostgresSqlCompiler extends SqlCompiler {
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
+    readonly sourceHandlers: SourceHandlers<SqlCompiler> = ANSI_SOURCE_HANDLERS
 }

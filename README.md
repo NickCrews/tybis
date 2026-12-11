@@ -109,6 +109,67 @@ These are designed to closely mirror the apache arrow datatypes.
 
 In the future I plan to add arrays, structs, and maps.
 
+### Sources
+
+`table()` is one of several sources a relation can start from.
+Every operation below works the same whatever the source,
+because operations only depend on the schema.
+Building an expression never does IO, so every source is given its schema up front.
+
+| Source | Rows come from | Compiles to |
+|---|---|---|
+| `table(name, schema)` | A table or view in the backend's catalog | All SQL dialects, PRQL |
+| `relation(schema, { name? })` | Nowhere yet: a placeholder for `.bind()` | Whatever it is bound to |
+| `memTable(data, schema?)` | JS values in memory | All SQL dialects, PRQL |
+| `csvFile(path, schema, options?)` | A CSV file, read when the query runs | DuckDB SQL, PRQL targeting DuckDB |
+
+#### `relation(schema, { name? })` and `.bind(placeholder, source)`
+
+A relation with a schema and no storage. Build a pipeline on it once,
+then bind it to a concrete source for each place the pipeline runs.
+
+```typescript
+const people = ty.relation({ name: 'string', age: 'int32' })
+const adults = people.filter(r => r.age.ge(18)).select({ name: true })
+
+toSql(adults.bind(people, ty.table(['hr', 'people'], people.schema)))
+toSql(adults.bind(people, ty.memTable([{ name: 'Ann', age: 30 }], people.schema)))
+```
+
+The source must have the same column names and dtypes as the placeholder.
+Compiling a placeholder that was never bound reads it as the table `[name]`
+if it has a name, and throws otherwise.
+
+#### `memTable(data, schema?)`
+
+Rows held in memory, as an array of row objects or an object of column arrays.
+Each value is `null` or the JS value for its column's dtype (see the list above).
+
+```typescript
+ty.memTable([{ species: 'Adelie', year: 2007 }], { species: 'string', year: 'int32' })
+ty.memTable({ species: ['Adelie', 'Gentoo'], year: [2007, 2008] }, { species: 'string', year: 'int32' })
+ty.memTable([{ species: 'Adelie', bill_length_mm: 39.1 }])  // inferred: { species: string, bill_length_mm: float64 }
+```
+
+Without a schema, dtypes are inferred with the same rules as `lit()`
+(`number` becomes `float64`, `Date` becomes `timestamp`), and inference throws
+for empty data, all-null columns, and columns that mix JS types.
+SQL compilers inline the rows as `SELECT ... UNION ALL SELECT ...`, so the backend
+assigns each column the type of its SQL literals: eg dates arrive as strings.
+
+#### `csvFile(path, schema, options?)`
+
+A CSV file that the backend reads when the query runs.
+The schema doubles as a contract: the backend parses each column as the declared dtype,
+and fails if the file does not match.
+`options` sets `delimiter`, `header`, and `nullString`; unset options use the backend's defaults.
+
+```typescript
+const penguins = ty.csvFile('data/penguins.csv', { species: 'string', year: 'int32' }, { nullString: 'NA' })
+toSql(penguins, 'duckdb')
+// SELECT * FROM read_csv('data/penguins.csv', columns = {'species': 'VARCHAR', 'year': 'INTEGER'}, nullstr = 'NA') AS _src
+```
+
 ### `.select(selections)`
 
 Analogous to sql SELECT.

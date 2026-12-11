@@ -952,3 +952,47 @@ describe('Relation.compile() with explicit PrqlCompiler', () => {
         `)
   })
 })
+
+describe('PrqlCompiler sources', () => {
+  const penguinSchema = { species: 'string', year: 'int32' } as const
+
+  it('relation() bound to a table', () => {
+    const penguins = ty.relation(penguinSchema)
+    const q = penguins.filter(r => r.year.gt(2007))
+    expect(toPrql(q.bind(penguins, ty.table(['zoo', 'penguins'], penguinSchema)))).toMatchInlineSnapshot(`
+      "from zoo.penguins
+      filter year > 2007"
+    `)
+  })
+
+  it('relation() unbound with a name reads it as a table', () => {
+    expect(toPrql(ty.relation(penguinSchema, { name: 'penguins' }))).toMatchInlineSnapshot(`"from penguins"`)
+  })
+
+  it('relation() unbound with no name throws', () => {
+    expect(() => toPrql(ty.relation(penguinSchema))).toThrow(/never bound/)
+  })
+
+  it('memTable() as an inline array of tuples', () => {
+    const t = ty.memTable([
+      { species: 'Adelie', year: 2007, seen: '2007-11-10' },
+      { species: 'Gentoo', year: null, seen: '2008-01-02' },
+    ], { species: 'string', year: 'int32', seen: 'date' })
+    expect(toPrql(t.filter(r => r.year.gt(2000)))).toMatchInlineSnapshot(`
+      "from [
+        {species = "Adelie", year = 2007, seen = @2007-11-10},
+        {species = "Gentoo", year = null, seen = @2008-01-02}
+      ]
+      filter year > 2000"
+    `)
+  })
+
+  it('empty memTable() throws', () => {
+    expect(() => toPrql(ty.memTable([], penguinSchema))).toThrow(/no rows/)
+  })
+
+  it('csvFile() calls DuckDB read_csv through an s-string', () => {
+    const t = ty.csvFile('data/penguins.csv', penguinSchema, { header: true, nullString: 'NA' })
+    expect(toPrql(t)).toMatchInlineSnapshot(`"from s"SELECT * FROM read_csv('data/penguins.csv', columns = {{'species': 'VARCHAR', 'year': 'INTEGER'}}, header = true, nullstr = 'NA')""`)
+  })
+})

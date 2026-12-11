@@ -1,7 +1,9 @@
 import { type DataType } from '../datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'
 import type { IROp } from './irop.js'
-import { FilterOp, GroupOp, DeriveOp, SelectOp, SortOp, TakeOp, FromOp, type TablePath } from './rops.js'
+import { FilterOp, GroupOp, DeriveOp, SelectOp, SortOp, TakeOp, FromOp, UnboundOp, type TablePath } from './rops.js'
+import { isROp } from './irop.js'
+import { eq as dtypeEq } from '../datatype.js'
 import type { RCompiler } from '../compilers/base.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
 import { SortSpec, type NullsOrder } from '../value/ops.js'
@@ -314,6 +316,49 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         return new Relation(new TakeOp(this._op, n))
     }
 
+    /**
+     * Replace a placeholder made by {@link relation} with a relation that says where the rows come from.
+     *
+     * The source must have the same column names and dtypes as the placeholder.
+     * Returns a new Relation; this one is unchanged. Call it once per placeholder.
+     * @example
+     * const people = relation({ name: 'string', age: 'int32' })
+     * const adults = people.filter(r => r.age.ge(18))
+     * adults.bind(people, table(['hr', 'people'], people.schema))
+     * adults.bind(people, memTable([{ name: 'Ann', age: 30 }], people.schema))
+     */
+    bind<PS extends Schema>(placeholder: Relation<PS, UnboundOp<PS>>, source: Relation<PS>): Relation<S, O> {
+        const target = placeholder._op
+        if (!(target instanceof UnboundOp)) {
+            throw new Error(`bind() placeholder must be made by relation(), got an op of kind '${(target as IROp).kind}'`)
+        }
+        checkSameSchema(target.schema(), source.schema)
+        let found = false
+        const replace = (op: IROp): IROp => {
+            if (op === target) {
+                found = true
+                return source._op
+            }
+            const upstream = (op as { source?: unknown }).source
+            if (!isROp(upstream)) {
+                return op
+            }
+            const newUpstream = replace(upstream)
+            if (newUpstream === upstream) {
+                return op
+            }
+            // Copy the op with its new source. The schema is cached per instance, so clear it.
+            const copy = Object.create(Object.getPrototypeOf(op))
+            Object.assign(copy, op, { source: newUpstream, _schema: undefined })
+            return copy
+        }
+        const newOp = replace(this._op)
+        if (!found) {
+            throw new Error('bind() placeholder is not used in this relation')
+        }
+        return new Relation(newOp as O)
+    }
+
     compile<R>(compiler: RCompiler<R, O>): R {
         return compiler.compileROp(this._op)
     }
@@ -420,4 +465,15 @@ function toTablePath(name: string | TablePath): TablePath {
         )
     }
     return [name]
+}
+
+function checkSameSchema(expected: Schema, actual: Schema): void {
+    const describe = (sch: Schema) => Object.entries(sch).map(([k, v]) => `${k}: ${v.typecode}${'size' in v ? v.size : ''}`).join(', ')
+    const expectedNames = Object.keys(expected)
+    const actualNames = Object.keys(actual)
+    const same = expectedNames.length === actualNames.length
+        && expectedNames.every(name => name in actual && dtypeEq(expected[name]!, actual[name]!))
+    if (!same) {
+        throw new Error(`bind() source schema {${describe(actual)}} does not match placeholder schema {${describe(expected)}}`)
+    }
 }

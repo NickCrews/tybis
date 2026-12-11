@@ -1,10 +1,19 @@
+import { type Schema } from 'tybis'
 import {
     type ROpPlanHandlers,
+    type SourceHandlers,
     type SqlVOp,
     type VOpHandlers,
     SqlCompiler,
 } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import {
+    ANSI_R_HANDLERS,
+    ANSI_SOURCE_HANDLERS,
+    ANSI_V_HANDLERS,
+    SOURCE_ALIAS,
+    duckDbTypeName,
+    sqlStringLiteral,
+} from '../ansi-handlers.js'
 import { f, param } from '../types.js'
 
 export class DuckDbSqlCompiler extends SqlCompiler {
@@ -24,4 +33,18 @@ export class DuckDbSqlCompiler extends SqlCompiler {
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
+    readonly sourceHandlers: SourceHandlers<SqlCompiler> = {
+        ...ANSI_SOURCE_HANDLERS,
+        csv_file(op) {
+            const sch: Schema = op.schema()
+            const columns = Object.entries(sch)
+                .map(([name, dtype]) => `${sqlStringLiteral(name)}: ${sqlStringLiteral(duckDbTypeName(dtype))}`)
+                .join(', ')
+            const args = [sqlStringLiteral(op.path), `columns = {${columns}}`]
+            if (op.options.header !== undefined) args.push(`header = ${op.options.header}`)
+            if (op.options.delimiter !== undefined) args.push(`delim = ${sqlStringLiteral(op.options.delimiter)}`)
+            if (op.options.nullString !== undefined) args.push(`nullstr = ${sqlStringLiteral(op.options.nullString)}`)
+            return { kind: 'expr', sql: [`read_csv(${args.join(', ')})`], alias: SOURCE_ALIAS }
+        },
+    }
 }

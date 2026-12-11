@@ -18,6 +18,8 @@ export {
     type SqlVOp,
     type VOpHandlers,
     type ROpPlanHandlers,
+    type SourceHandlers,
+    type TransformROp,
     type PlannerCtx,
     type QueryLevel,
     type LevelSource,
@@ -25,7 +27,14 @@ export {
     closeLevel,
 } from './compiler.js'
 
-export { ANSI_V_HANDLERS, ANSI_R_HANDLERS } from './ansi-handlers.js'
+export {
+    ANSI_V_HANDLERS,
+    ANSI_R_HANDLERS,
+    ANSI_SOURCE_HANDLERS,
+    SOURCE_ALIAS,
+    duckDbTypeName,
+    sqlStringLiteral,
+} from './ansi-handlers.js'
 
 export { DuckDbSqlCompiler } from './dialects/duckdb.js'
 export { PostgresSqlCompiler } from './dialects/postgres.js'
