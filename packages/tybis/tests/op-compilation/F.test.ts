@@ -230,7 +230,7 @@ type UnhandledOps<R, O extends IVOp, T = never, Depth extends number = 16> =
 // `T` captures the ACTUAL target passed at the call site (e.g.
 // `SqlTarget<'sqlite'>`, not the rule set's full `SqlTarget<SqlDialect>`),
 // so the `_proof` check below filters the rules to just those that apply to
-// this target. That's what makes `compile(dt, { dialect: 'sqlite' }, RULES)`
+// this target. That's what makes `compile(tsLit, { dialect: 'sqlite' }, RULES)`
 // a compile-time error even though `RULES` also contains a postgres `lit`
 // rule that would happily handle the timestamp.
 function compile<O extends IVOp, R extends readonly unknown[], const T extends TargetOf<R>>(
@@ -589,7 +589,7 @@ const numCov = new Cov(
     new Lit([2, 4, 6, 8] as never, 'float'),
 )
 
-const dt = new Lit('2026-01-01T00:00:00Z', 'timestamp')
+const tsLit = new Lit('2026-01-01T00:00:00Z', 'timestamp')
 
 describe('core ops, core compilation rules', () => {
     it('stringifies an int+int sum', () => {
@@ -660,14 +660,14 @@ describe('SQL compilation rules', () => {
     })
 
     it('emits timestamp literal on postgres', () => {
-        expect(compile(dt, { dialect: 'postgres' }, SQL_COMPILATION_RULES)).toEqual({
+        expect(compile(tsLit, { dialect: 'postgres' }, SQL_COMPILATION_RULES)).toEqual({
             sql: '?::timestamptz',
             params: ['2026-01-01T00:00:00Z'],
         })
     })
 
     it('emits timestamp literal on duckdb', () => {
-        expect(compile(dt, { dialect: 'duckdb' }, SQL_COMPILATION_RULES)).toEqual({
+        expect(compile(tsLit, { dialect: 'duckdb' }, SQL_COMPILATION_RULES)).toEqual({
             sql: 'CAST(? AS TIMESTAMP)',
             params: ['2026-01-01T00:00:00Z'],
         })
@@ -679,7 +679,7 @@ describe('SQL compilation rules', () => {
         // sqlite `lit` rule, which excludes timestamp. So this is rejected.
         expect(() => {
             // @ts-expect-error — compilation rules don't support op(s): lit<timestamp, scalar>
-            compile(dt, { dialect: 'sqlite' }, SQL_COMPILATION_RULES)
+            compile(tsLit, { dialect: 'sqlite' }, SQL_COMPILATION_RULES)
         }).toThrow(/No compilation rule handles op: lit/)
     })
 
@@ -691,10 +691,10 @@ describe('SQL compilation rules', () => {
         // refuses as soon as
         // a child (the timestamp lit) is unhandleable, so no rule matches
         // the `add` and the throw names the subtree root.
-        const dtPlus = new Add(dt, new Lit(1, 'int'))
+        const tsPlus = new Add(tsLit, new Lit(1, 'int'))
         expect(() => {
             // @ts-expect-error — compilation rules don't support op(s): lit<timestamp, scalar>
-            compile(dtPlus, { dialect: 'sqlite' }, SQL_COMPILATION_RULES)
+            compile(tsPlus, { dialect: 'sqlite' }, SQL_COMPILATION_RULES)
         }).toThrow(/No compilation rule handles op: add/)
     })
 })
@@ -754,13 +754,13 @@ describe('R22 introspection', () => {
         // Same combined SQL list, asked about the same timestamp literal, but a
         // different target flips the answer: handleable on postgres, not on
         // sqlite. The target type drives both the static and runtime answers.
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof dt, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
-        const c = canHandle(SQL_COMPILATION_RULES, dt, { dialect: 'sqlite' })
+        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof tsLit, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
+        const c = canHandle(SQL_COMPILATION_RULES, tsLit, { dialect: 'sqlite' })
         expectTypeOf(c).toEqualTypeOf<false>()
         expect(c).toBe(false)
 
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof dt, SqlTarget<'postgres'>>>().toEqualTypeOf<true>()
-        const d = canHandle(SQL_COMPILATION_RULES, dt, { dialect: 'postgres' })
+        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof tsLit, SqlTarget<'postgres'>>>().toEqualTypeOf<true>()
+        const d = canHandle(SQL_COMPILATION_RULES, tsLit, { dialect: 'postgres' })
         expectTypeOf(d).toEqualTypeOf<true>()
         expect(d).toBe(true)
 
@@ -768,9 +768,9 @@ describe('R22 introspection', () => {
         // `add` rule recurses into its children via canHandleChild, so it
         // refuses the moment the timestamp lit is rejected — the runtime walk
         // and the recursive type-level check agree.
-        const dtPlus = new Add(dt, new Lit(1, 'int'))
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof dtPlus, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
-        const e = canHandle(SQL_COMPILATION_RULES, dtPlus, { dialect: 'sqlite' })
+        const tsPlus = new Add(tsLit, new Lit(1, 'int'))
+        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof tsPlus, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
+        const e = canHandle(SQL_COMPILATION_RULES, tsPlus, { dialect: 'sqlite' })
         expectTypeOf(e).toEqualTypeOf<false>()
         expect(e).toBe(false)
 

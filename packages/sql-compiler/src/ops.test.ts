@@ -25,7 +25,7 @@ const t = ty.table('t', {
   f: 'float64',
   b: 'boolean',
   d: 'date',
-  dt: 'timestamp',
+  ts: 'timestamp',
   tm: 'time',
   u: 'uuid',
 })
