@@ -116,6 +116,8 @@ function prqlIdent(name: string): string {
  * characters are escaped, so the literal holds exactly `value`.
  */
 function prqlString(value: string): string {
+    // Matching control characters is the point of this regex.
+    // eslint-disable-next-line no-control-regex
     const escaped = value.replace(/[\\"\u0000-\u001f\u007f]/g, ch => {
         switch (ch) {
             case '\\': return '\\\\'
