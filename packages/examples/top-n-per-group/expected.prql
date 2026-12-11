@@ -1,0 +1,4 @@
+from orders
+group {customer_id} (sort {-amount} | derive {rn = row_number this})
+group {customer_id} (sort {placed_at} | window range:..0 (derive {running_total = sum amount}))
+filter rn <= 2

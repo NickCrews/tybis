@@ -1,0 +1,16 @@
+from l = customers
+join side:left r = orders (l.id == r.customer_id)
+select {
+  l.id,
+  l.name,
+  r.order_id,
+  r.customer_id,
+  r.amount
+}
+group {id, name} (
+  aggregate {
+    largest_order = max amount,
+    total_spent = sum amount
+  }
+)
+sort {-total_spent}
