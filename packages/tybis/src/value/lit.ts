@@ -175,13 +175,15 @@ const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(\.\d{1,9})?)?$/
  * Normalize to an ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone.
  *
  * Accepts `HH:MM`, `HH:MM:SS`, or `HH:MM:SS.f` with 1-9 fractional digits.
- * Missing seconds become `:00`; the fractional part is kept as given.
+ * Missing seconds become `:00`. Trailing zeros in the fractional part are removed,
+ * along with the `.` if no digits remain, so each time has exactly one representation.
  */
 function ensureTimeLiteralValue(value: IntoTimeLiteralValue): string {
     if (typeof value === 'string') {
         const m = TIME_RE.exec(value)
         if (m) {
-            return `${m[1]}:${m[2]}:${m[3] ?? '00'}${m[4] ?? ''}`
+            const frac = (m[4] ?? '').replace(/\.?0+$/, '')
+            return `${m[1]}:${m[2]}:${m[3] ?? '00'}${frac}`
         }
         throw new Error(`Invalid time string: ${value}. Expected HH:MM[:SS[.fff]]`)
     } else {
@@ -190,7 +192,7 @@ function ensureTimeLiteralValue(value: IntoTimeLiteralValue): string {
 }
 export class TimeLiteralOp extends BaseVOp<dt.DTTime, 'scalar'> {
     readonly kind = 'time_literal' as const
-    /** ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone. */
+    /** ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone and no trailing zeros in the fraction. */
     readonly value: string
     constructor(readonly raw: IntoTimeLiteralValue) {
         super(dt.DTTime(), 'scalar')

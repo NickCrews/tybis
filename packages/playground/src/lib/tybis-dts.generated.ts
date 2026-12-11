@@ -309,7 +309,7 @@ type IntoTimeLiteralValue = string;
 declare class TimeLiteralOp extends BaseVOp<DTTime, 'scalar'> {
     readonly raw: IntoTimeLiteralValue;
     readonly kind: "time_literal";
-    /** ISO 8601 wall-clock time, \`HH:MM:SS[.fffffffff]\`, with no timezone. */
+    /** ISO 8601 wall-clock time, \`HH:MM:SS[.fffffffff]\`, with no timezone and no trailing zeros in the fraction. */
     readonly value: string;
     constructor(raw: IntoTimeLiteralValue);
 }
