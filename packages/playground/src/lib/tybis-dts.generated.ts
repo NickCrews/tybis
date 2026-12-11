@@ -662,6 +662,26 @@ declare class SortExpr {
  */
 declare function count(): NumericExpr<DTInt<64>, "scalar">;
 /**
+ * Sums a numeric expression. Analogous to SQL's SUM(x). Equivalent to \`expr.sum()\`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+declare function sum<DT extends NumericDataType>(expr: IVExpr<DT>): VExpr<DT, "scalar">;
+/**
+ * Averages a numeric expression. Analogous to SQL's AVG(x). Equivalent to \`expr.mean()\`.
+ * Returns a float64 scalar expression.
+ */
+declare function mean(expr: IVExpr<NumericDataType>): NumericExpr<DTFloat<64>, "scalar">;
+/**
+ * The minimum value of an expression. Analogous to SQL's MIN(x). Equivalent to \`expr.min()\`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+declare function min<DT extends DataType>(expr: IVExpr<DT>): VExpr<DT, "scalar">;
+/**
+ * The maximum value of an expression. Analogous to SQL's MAX(x). Equivalent to \`expr.max()\`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+declare function max<DT extends DataType>(expr: IVExpr<DT>): VExpr<DT, "scalar">;
+/**
  * Create a scalar value expression that represents a single literal value, eg \`ty.lit(42)\` or \`ty.lit("hello")\`.
  *
  * The dtype can be inferred from the value, or explicitly provided if needed.
@@ -857,7 +877,7 @@ declare class GroupedRelation<S extends Schema, KS extends Schema> {
  */
 declare function table<S extends IntoSchema>(name: string, sch: S): Relation<InferSchema<S>, FromOp<InferSchema<S>>>;
 
-export { BaseVOp, type BuiltinROp, type BuiltinVOp, type Compiler, DTBoolean, DTCustom, DTDate, DTFloat, DTInt, DTInterval, DTNull, DTString, DTTime, DTTimestamp, DTUUID, type DataShape, type DataType, type IROp, type IVExpr, type IVOp, type InferSchema, type JSTypeFromDtype, Relation, type Schema, type VExpr, col, count, dtype, lit, schema, table, vOpToVExpr };
+export { BaseVOp, type BuiltinROp, type BuiltinVOp, type Compiler, DTBoolean, DTCustom, DTDate, DTFloat, DTInt, DTInterval, DTNull, DTString, DTTime, DTTimestamp, DTUUID, type DataShape, type DataType, type IROp, type IVExpr, type IVOp, type InferSchema, type JSTypeFromDtype, Relation, type Schema, type VExpr, col, count, dtype, lit, max, mean, min, schema, sum, table, vOpToVExpr };
  }`
 
 export const TYBIS_SQL_COMPILER_DTS = /* ts */ `declare module "tybis-sql-compiler" { import * as tybis from 'tybis';

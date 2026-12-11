@@ -261,6 +261,38 @@ export function count() {
 }
 
 /**
+ * Sums a numeric expression. Analogous to SQL's SUM(x). Equivalent to `expr.sum()`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>) {
+    return vOpToVExpr(new ops.SumOp(expr.toOp()))
+}
+
+/**
+ * Averages a numeric expression. Analogous to SQL's AVG(x). Equivalent to `expr.mean()`.
+ * Returns a float64 scalar expression.
+ */
+export function mean(expr: IVExpr<dt.NumericDataType>) {
+    return vOpToVExpr(new ops.MeanOp(expr.toOp()))
+}
+
+/**
+ * The minimum value of an expression. Analogous to SQL's MIN(x). Equivalent to `expr.min()`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+export function min<DT extends DataType>(expr: IVExpr<DT>) {
+    return vOpToVExpr(new ops.MinOp(expr.toOp()))
+}
+
+/**
+ * The maximum value of an expression. Analogous to SQL's MAX(x). Equivalent to `expr.max()`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+export function max<DT extends DataType>(expr: IVExpr<DT>) {
+    return vOpToVExpr(new ops.MaxOp(expr.toOp()))
+}
+
+/**
  * Create a scalar value expression that represents a single literal value, eg `ty.lit(42)` or `ty.lit("hello")`.
  * 
  * The dtype can be inferred from the value, or explicitly provided if needed.

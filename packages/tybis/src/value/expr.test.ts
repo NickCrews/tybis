@@ -101,6 +101,71 @@ describe('count() factory function', () => {
     })
 })
 
+describe('standalone aggregate functions', () => {
+    const table = ty.table('data', { score: 'float64', n: 'int32', name: 'string' })
+
+    it('sum() matches the sum() method and keeps the dtype', () => {
+        const e = ty.sum(table.cols.n)
+        expect(e.toOp()).toEqual(table.cols.n.sum().toOp())
+        expect(e.dtype()).toEqual({ typecode: 'int', size: 32, nullable: true })
+        expect(e.dshape()).toBe('scalar')
+        expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTInt<32>>()
+        expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
+    })
+
+    it('mean() matches the mean() method and returns float64', () => {
+        const e = ty.mean(table.cols.n)
+        expect(e.toOp()).toEqual(table.cols.n.mean().toOp())
+        expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expect(e.dshape()).toBe('scalar')
+        expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTFloat<64>>()
+        expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
+    })
+
+    it('min() matches the min() method and keeps the dtype', () => {
+        const e = ty.min(table.cols.name)
+        expect(e.toOp()).toEqual(table.cols.name.min().toOp())
+        expect(e.dtype()).toEqual({ typecode: 'string', nullable: true })
+        expect(e.dshape()).toBe('scalar')
+        expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTString>()
+        expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
+    })
+
+    it('max() matches the max() method and keeps the dtype', () => {
+        const e = ty.max(table.cols.score)
+        expect(e.toOp()).toEqual(table.cols.score.max().toOp())
+        expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expect(e.dshape()).toBe('scalar')
+        expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTFloat<64>>()
+        expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
+    })
+
+    it('sum() and mean() reject non-numeric expressions', () => {
+        // @ts-expect-error - string is not numeric
+        ty.sum(table.cols.name)
+        // @ts-expect-error - string is not numeric
+        ty.mean(table.cols.name)
+    })
+
+    it('can be used in agg()', () => {
+        const result = table.groupBy({ name: true }).agg(r => ({
+            total: ty.sum(r.n),
+            avg: ty.mean(r.score),
+            lo: ty.min(r.score),
+            hi: ty.max(r.score),
+        }))
+        const expectedSchema = ty.schema({
+            name: 'string',
+            total: 'int32',
+            avg: 'float64',
+            lo: 'float64',
+            hi: 'float64',
+        })
+        expectTypeOf(result.schema).toMatchTypeOf(expectedSchema)
+        expect(result.schema).toEqual(expectedSchema)
+    })
+})
+
 describe('opToExpr()', () => {
     it('wraps a NullLiteralOp in a NullExpr', () => {
         const op = new NullLiteralOp()
