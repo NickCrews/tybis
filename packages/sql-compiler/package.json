@@ -2,6 +2,12 @@
   "name": "tybis-sql-compiler",
   "version": "0.1.0",
   "description": "Pure-TypeScript SQL compiler for tybis (DuckDB, Postgres, MySQL, SQLite)",
+  "keywords": [
+    "sql",
+    "tybis"
+  ],
+  "license": "MIT",
+  "author": "",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -23,12 +29,6 @@
     "test": "vitest --run",
     "typecheck": "tsc --noEmit"
   },
-  "keywords": [
-    "tybis",
-    "sql"
-  ],
-  "author": "",
-  "license": "MIT",
   "dependencies": {
     "tybis": "workspace:*"
   },

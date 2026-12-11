@@ -1,10 +1,4 @@
-import {
-    type BuiltinROp,
-    type BuiltinVOp,
-    type Compiler,
-    type Schema,
-    type IROp,
-} from 'tybis'
+import { type BuiltinROp, type BuiltinVOp, type Compiler, type Schema, type IROp } from 'tybis'
 
 import { RawSqlOp } from './ops.js'
 
@@ -22,13 +16,7 @@ interface SortSpecLike {
  */
 export type SqlVOp = BuiltinVOp | RawSqlOp
 
-import {
-    type CompiledQuery,
-    type Param,
-    type Sql,
-    f,
-    joinSql,
-} from './types.js'
+import { type CompiledQuery, type Param, type Sql, f, joinSql } from './types.js'
 
 // ---------------------------------------------------------------------------
 // Handler record types
@@ -53,7 +41,11 @@ export type VOpHandlers<Self> = {
  * current {@link QueryLevel} or closing the level and opening a new one.
  */
 export type ROpPlanHandlers<Self> = {
-    [K in BuiltinROp['kind']]: (this: Self, op: Extract<BuiltinROp, { kind: K }>, ctx: PlannerCtx) => void
+    [K in BuiltinROp['kind']]: (
+        this: Self,
+        op: Extract<BuiltinROp, { kind: K }>,
+        ctx: PlannerCtx,
+    ) => void
 }
 
 // ---------------------------------------------------------------------------
@@ -61,9 +53,7 @@ export type ROpPlanHandlers<Self> = {
 // ---------------------------------------------------------------------------
 
 /** What a level selects from: a user table, or the CTE of the previous level. */
-export type LevelSource =
-    | { kind: 'table'; path: readonly string[] }
-    | { kind: 'cte'; name: string }
+export type LevelSource = { kind: 'table'; path: readonly string[] } | { kind: 'cte'; name: string }
 
 export interface QueryLevel {
     from: LevelSource
@@ -150,7 +140,11 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
         for (let i = 1; i < chain.length; i++) {
             const op = chain[i]!
-            const handler = this.rHandlers[op.kind] as (this: this, op: BuiltinROp, ctx: PlannerCtx) => void
+            const handler = this.rHandlers[op.kind] as (
+                this: this,
+                op: BuiltinROp,
+                ctx: PlannerCtx,
+            ) => void
             if (!handler) throw new Error(`No handler for ROp kind: ${op.kind}`)
             handler.call(this, op, ctx)
         }
@@ -174,7 +168,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
             projection = joinSql(items, ', ')
         } else if (level.select) {
             const items: Sql[] = level.select.map(([name, op]) =>
-                this.aliasIfNeeded(this.compileVOp(op as SqlVOp), name)
+                this.aliasIfNeeded(this.compileVOp(op as SqlVOp), name),
             )
             projection = joinSql(items, ', ')
         } else if (level.derives.length > 0) {
@@ -215,9 +209,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
 
         if (level.group) {
-            const keyExprs: Sql[] = level.group.keys.map(([_, op]) =>
-                this.compileVOp(op as SqlVOp)
-            )
+            const keyExprs: Sql[] = level.group.keys.map(([_, op]) => this.compileVOp(op as SqlVOp))
             parts.push(f` GROUP BY `)
             parts.push(joinSql(keyExprs, ', '))
         }
@@ -266,7 +258,11 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
      * bare reference to that same identifier. Avoids redundant `name AS name`.
      */
     protected aliasIfNeeded(expr: Sql, alias: string): Sql {
-        if (expr.length === 1 && typeof expr[0] === 'string' && expr[0] === this.quoteIdent(alias)) {
+        if (
+            expr.length === 1 &&
+            typeof expr[0] === 'string' &&
+            expr[0] === this.quoteIdent(alias)
+        ) {
             return expr
         }
         return f`${expr} AS ${[this.quoteIdent(alias)]}`

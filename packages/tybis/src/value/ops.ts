@@ -7,11 +7,15 @@ import { IVExpr, IVOp, isVExpr, isVOp } from './core.js'
 import * as litOps from './lit.js'
 import { BaseVOp } from './base-op.js'
 
-
-
-type DT<T extends InferrableJsType | dt.IntoDtype> = T extends InferrableJsType ? dt.InferDtypeFromJs<T> : T extends dt.IntoDtype ? InferDtype<T> : never
+type DT<T extends InferrableJsType | dt.IntoDtype> = T extends InferrableJsType
+    ? dt.InferDtypeFromJs<T>
+    : T extends dt.IntoDtype
+      ? InferDtype<T>
+      : never
 /** Convert an expression, op, or JS value to an Op. */
-export function toOpValue<T extends IVExpr | IVOp | InferrableJsType>(exprOrJs: T): IVOp<DT<T>, InferDataShape<T>> {
+export function toOpValue<T extends IVExpr | IVOp | InferrableJsType>(
+    exprOrJs: T,
+): IVOp<DT<T>, InferDataShape<T>> {
     if (isVOp(exprOrJs)) {
         return exprOrJs as any
     } else if (isVExpr(exprOrJs)) {
@@ -21,15 +25,24 @@ export function toOpValue<T extends IVExpr | IVOp | InferrableJsType>(exprOrJs: 
     }
 }
 
-
 // ---------------------------------------------------------------------------
 // Column reference
 // ---------------------------------------------------------------------------
 
-export class ColRefOp<N extends string = string, DT extends dt.IntoDtype = DataType> extends BaseVOp<dt.InferDtype<DT>, 'columnar'> {
+export class ColRefOp<
+    N extends string = string,
+    DT extends dt.IntoDtype = DataType,
+> extends BaseVOp<dt.InferDtype<DT>, 'columnar'> {
     readonly kind = 'col_ref' as const
-    constructor(readonly name: N, dtype: DT) { super(dt.dtype(dtype), 'columnar') }
-    getName(): string { return this.name }
+    constructor(
+        readonly name: N,
+        dtype: DT,
+    ) {
+        super(dt.dtype(dtype), 'columnar')
+    }
+    getName(): string {
+        return this.name
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -38,65 +51,130 @@ export class ColRefOp<N extends string = string, DT extends dt.IntoDtype = DataT
 
 export class IsNotNullOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, DS> {
     readonly kind = 'is_not_null' as const
-    constructor(readonly operand: IVOp<DataType, DS>) { super(dt.DTBoolean(), operand.dshape()) }
+    constructor(readonly operand: IVOp<DataType, DS>) {
+        super(dt.DTBoolean(), operand.dshape())
+    }
 }
 
 export class IsNullOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, DS> {
     readonly kind = 'is_null' as const
-    constructor(readonly operand: IVOp<DataType, DS>) { super(dt.DTBoolean(), operand.dshape()) }
+    constructor(readonly operand: IVOp<DataType, DS>) {
+        super(dt.DTBoolean(), operand.dshape())
+    }
 }
 
 /** Counts rows, like SQL's COUNT(*). */
 export class CountStarOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
     readonly kind = 'count_star' as const
-    constructor() { super(dt.DTInt(64), 'scalar') }
+    constructor() {
+        super(dt.DTInt(64), 'scalar')
+    }
 }
 
 /** Counts the non-null values of `operand`, like SQL's COUNT(x). */
 export class CountOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
     readonly kind = 'count' as const
-    constructor(readonly operand: IVOp<DataType, any>) { super(dt.DTInt(64), 'scalar') }
+    constructor(readonly operand: IVOp<DataType, any>) {
+        super(dt.DTInt(64), 'scalar')
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Comparison ops
 // ---------------------------------------------------------------------------
 
-export class EqOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class EqOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'eq' as const
-    constructor(readonly left: IVOp<DataType, DS1>, readonly right: IVOp<DataType, DS2>) {
-        super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>)
+    constructor(
+        readonly left: IVOp<DataType, DS1>,
+        readonly right: IVOp<DataType, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
     }
 }
 
-export class GtOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class GtOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'gt' as const
-    constructor(readonly left: IVOp<DataType, DS1>, readonly right: IVOp<DataType, DS2>) { super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>) }
+    constructor(
+        readonly left: IVOp<DataType, DS1>,
+        readonly right: IVOp<DataType, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
+    }
 }
 
-export class GeOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class GeOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'ge' as const
-    constructor(readonly left: IVOp<DataType, DS1>, readonly right: IVOp<DataType, DS2>) { super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>) }
+    constructor(
+        readonly left: IVOp<DataType, DS1>,
+        readonly right: IVOp<DataType, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
+    }
 }
 
-export class LtOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class LtOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'lt' as const
-    constructor(readonly left: IVOp<DataType, DS1>, readonly right: IVOp<DataType, DS2>) { super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>) }
+    constructor(
+        readonly left: IVOp<DataType, DS1>,
+        readonly right: IVOp<DataType, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
+    }
 }
 
-export class LeOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class LeOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'le' as const
-    constructor(readonly left: IVOp<DataType, DS1>, readonly right: IVOp<DataType, DS2>) { super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>) }
+    constructor(
+        readonly left: IVOp<DataType, DS1>,
+        readonly right: IVOp<DataType, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
+    }
 }
 
 export class MinOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'> {
     readonly kind = 'min' as const
-    constructor(readonly operand: IVOp<DT, any>) { super(operand.dtype(), 'scalar') }
+    constructor(readonly operand: IVOp<DT, any>) {
+        super(operand.dtype(), 'scalar')
+    }
 }
 
 export class MaxOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'> {
     readonly kind = 'max' as const
-    constructor(readonly operand: IVOp<DT, any>) { super(operand.dtype(), 'scalar') }
+    constructor(readonly operand: IVOp<DT, any>) {
+        super(operand.dtype(), 'scalar')
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -105,17 +183,41 @@ export class MaxOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'>
 
 export class LogicalNotOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, DS> {
     readonly kind = 'not' as const
-    constructor(readonly operand: IVOp<dt.DTBoolean, DS>) { super(dt.DTBoolean(), operand.dshape()) }
+    constructor(readonly operand: IVOp<dt.DTBoolean, DS>) {
+        super(dt.DTBoolean(), operand.dshape())
+    }
 }
 
-export class LogicalAndOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class LogicalAndOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'and' as const
-    constructor(readonly left: IVOp<dt.DTBoolean, DS1>, readonly right: IVOp<dt.DTBoolean, DS2>) { super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>) }
+    constructor(
+        readonly left: IVOp<dt.DTBoolean, DS1>,
+        readonly right: IVOp<dt.DTBoolean, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
+    }
 }
 
-export class LogicalOrOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class LogicalOrOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'or' as const
-    constructor(readonly left: IVOp<dt.DTBoolean, DS1>, readonly right: IVOp<dt.DTBoolean, DS2>) { super(dt.DTBoolean(), highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>) }
+    constructor(
+        readonly left: IVOp<dt.DTBoolean, DS1>,
+        readonly right: IVOp<dt.DTBoolean, DS2>,
+    ) {
+        super(
+            dt.DTBoolean(),
+            highestDataShape(left.dshape(), right.dshape()) as HighestDataShape<[DS1, DS2]>,
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +231,10 @@ export class AddOp<
     DT2 extends DataType = DataType,
 > extends BaseVOp<dt.HighestDataType<[DT1, DT2]>, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'add' as const
-    constructor(readonly left: IVOp<DT1, DS1>, readonly right: IVOp<DT2, DS2>) {
+    constructor(
+        readonly left: IVOp<DT1, DS1>,
+        readonly right: IVOp<DT2, DS2>,
+    ) {
         super(
             dt.highestDataType(left.dtype(), right.dtype()),
             highestDataShape(left.dshape(), right.dshape()),
@@ -144,7 +249,10 @@ export class SubOp<
     DT2 extends DataType = DataType,
 > extends BaseVOp<dt.HighestDataType<[DT1, DT2]>, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'sub' as const
-    constructor(readonly left: IVOp<DT1, DS1>, readonly right: IVOp<DT2, DS2>) {
+    constructor(
+        readonly left: IVOp<DT1, DS1>,
+        readonly right: IVOp<DT2, DS2>,
+    ) {
         super(
             dt.highestDataType(left.dtype(), right.dtype()),
             highestDataShape(left.dshape(), right.dshape()),
@@ -159,7 +267,10 @@ export class MulOp<
     DT2 extends DataType = DataType,
 > extends BaseVOp<dt.HighestDataType<[DT1, DT2]>, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'mul' as const
-    constructor(readonly left: IVOp<DT1, DS1>, readonly right: IVOp<DT2, DS2>) {
+    constructor(
+        readonly left: IVOp<DT1, DS1>,
+        readonly right: IVOp<DT2, DS2>,
+    ) {
         super(
             dt.highestDataType(left.dtype(), right.dtype()),
             highestDataShape(left.dshape(), right.dshape()),
@@ -174,7 +285,10 @@ export class DivOp<
     DT2 extends DataType = DataType,
 > extends BaseVOp<dt.HighestDataType<[DT1, DT2]>, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'div' as const
-    constructor(readonly left: IVOp<DT1, DS1>, readonly right: IVOp<DT2, DS2>) {
+    constructor(
+        readonly left: IVOp<DT1, DS1>,
+        readonly right: IVOp<DT2, DS2>,
+    ) {
         super(
             dt.highestDataType(left.dtype(), right.dtype()),
             highestDataShape(left.dshape(), right.dshape()),
@@ -183,14 +297,17 @@ export class DivOp<
 }
 export class SumOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'> {
     readonly kind = 'sum' as const
-    constructor(readonly operand: IVOp<DT, any>) { super(operand.dtype(), 'scalar') }
+    constructor(readonly operand: IVOp<DT, any>) {
+        super(operand.dtype(), 'scalar')
+    }
 }
 
 export class MeanOp extends BaseVOp<dt.DTFloat<64>, 'scalar'> {
     readonly kind = 'mean' as const
-    constructor(readonly operand: IVOp<any, any>) { super(dt.DTFloat(64), 'scalar') }
+    constructor(readonly operand: IVOp<any, any>) {
+        super(dt.DTFloat(64), 'scalar')
+    }
 }
-
 
 // ---------------------------------------------------------------------------
 // String ops
@@ -198,44 +315,74 @@ export class MeanOp extends BaseVOp<dt.DTFloat<64>, 'scalar'> {
 
 export class UpperOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTString, DS> {
     readonly kind = 'upper' as const
-    constructor(readonly operand: IVOp<dt.DTString, DS>) { super(dt.DTString(), operand.dshape()) }
+    constructor(readonly operand: IVOp<dt.DTString, DS>) {
+        super(dt.DTString(), operand.dshape())
+    }
 }
 
 export class LowerOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTString, DS> {
     readonly kind = 'lower' as const
-    constructor(readonly operand: IVOp<dt.DTString, DS>) { super(dt.DTString(), operand.dshape()) }
+    constructor(readonly operand: IVOp<dt.DTString, DS>) {
+        super(dt.DTString(), operand.dshape())
+    }
 }
 
-export class ContainsOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
+export class ContainsOp<
+    DS1 extends DataShape = DataShape,
+    DS2 extends DataShape = DataShape,
+> extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'contains' as const
-    constructor(readonly operand: IVOp<dt.DTString, DS1>, readonly pattern: IVOp<dt.DTString, DS2>) { super(dt.DTBoolean(), highestDataShape(operand.dshape(), pattern.dshape())) }
+    constructor(
+        readonly operand: IVOp<dt.DTString, DS1>,
+        readonly pattern: IVOp<dt.DTString, DS2>,
+    ) {
+        super(dt.DTBoolean(), highestDataShape(operand.dshape(), pattern.dshape()))
+    }
 }
 
 export class StartsWithOp<
     DS1 extends DataShape = DataShape,
-    DS2 extends DataShape = DataShape
+    DS2 extends DataShape = DataShape,
 > extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'starts_with' as const
-    constructor(readonly operand: IVOp<dt.DTString, DS1>, readonly prefix: IVOp<dt.DTString, DS2>) { super(dt.DTBoolean(), highestDataShape(operand.dshape(), prefix.dshape())) }
+    constructor(
+        readonly operand: IVOp<dt.DTString, DS1>,
+        readonly prefix: IVOp<dt.DTString, DS2>,
+    ) {
+        super(dt.DTBoolean(), highestDataShape(operand.dshape(), prefix.dshape()))
+    }
 }
 
 export class EndsWithOp<
     DS1 extends DataShape = DataShape,
-    DS2 extends DataShape = DataShape
+    DS2 extends DataShape = DataShape,
 > extends BaseVOp<dt.DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly kind = 'ends_with' as const
-    constructor(readonly operand: IVOp<dt.DTString, DS1>, readonly suffix: IVOp<dt.DTString, DS2>) { super(dt.DTBoolean(), highestDataShape(operand.dshape(), suffix.dshape())) }
+    constructor(
+        readonly operand: IVOp<dt.DTString, DS1>,
+        readonly suffix: IVOp<dt.DTString, DS2>,
+    ) {
+        super(dt.DTBoolean(), highestDataShape(operand.dshape(), suffix.dshape()))
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Date ops
 // ---------------------------------------------------------------------------
 
-type TemporalDataType = { typecode: 'date', nullable: boolean } | { typecode: 'time', nullable: boolean } | { typecode: 'timestamp', nullable: boolean }
+type TemporalDataType =
+    | { typecode: 'date'; nullable: boolean }
+    | { typecode: 'time'; nullable: boolean }
+    | { typecode: 'timestamp'; nullable: boolean }
 
 export class TemporalToStringOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTString, DS> {
     readonly kind = 'temporal_to_string' as const
-    constructor(readonly operand: IVOp<TemporalDataType, DS>, readonly format: string) { super(dt.DTString(), operand.dshape()) }
+    constructor(
+        readonly operand: IVOp<TemporalDataType, DS>,
+        readonly format: string,
+    ) {
+        super(dt.DTString(), operand.dshape())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +396,7 @@ export class SortSpec {
         readonly op: IVOp<any, any>,
         readonly direction: 'asc' | 'desc',
         readonly nulls?: NullsOrder,
-    ) { }
+    ) {}
 }
 
 // ---------------------------------------------------------------------------

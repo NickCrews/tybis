@@ -12,7 +12,12 @@ describe('isOp()', () => {
         })
 
         it('returns false for objects with IsOpSymbol = false', () => {
-            const fakeOp = { [IsVOpSymbol]: false, kind: 'fake', dtype: () => ({ typecode: 'float', size: 64, nullable: true }), dshape: () => 'scalar' }
+            const fakeOp = {
+                [IsVOpSymbol]: false,
+                kind: 'fake',
+                dtype: () => ({ typecode: 'float', size: 64, nullable: true }),
+                dshape: () => 'scalar',
+            }
             expect(isVOp(fakeOp)).toBe(false)
         })
     })

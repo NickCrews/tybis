@@ -28,7 +28,7 @@
 
 interface IVOp<Kinds extends string = string> {
     readonly kind: string
-    readonly __kinds?: Kinds   // phantom, never set at runtime
+    readonly __kinds?: Kinds // phantom, never set at runtime
 }
 
 // R21 op-metadata: a structured metadata bag every op class can declare
@@ -36,7 +36,7 @@ interface IVOp<Kinds extends string = string> {
 interface OpMeta {
     readonly description?: string
     readonly since?: string
-    readonly deprecated?: string  // explanation/replacement
+    readonly deprecated?: string // explanation/replacement
     readonly examples?: readonly string[]
     readonly references?: readonly string[]
 }
@@ -50,24 +50,35 @@ interface OpDef<K extends string> {
 }
 
 class LitInt implements IVOp<'lit_int'> {
-    static readonly def = { kind: 'lit_int', wireVersion: 1, meta: {
-        description: 'Integer literal',
-        since: '0.1.0',
-        examples: ['new LitInt(42)'],
-    } } as const satisfies OpDef<'lit_int'>
+    static readonly def = {
+        kind: 'lit_int',
+        wireVersion: 1,
+        meta: {
+            description: 'Integer literal',
+            since: '0.1.0',
+            examples: ['new LitInt(42)'],
+        },
+    } as const satisfies OpDef<'lit_int'>
     readonly kind = LitInt.def.kind
     declare readonly __kinds: 'lit_int'
-    constructor(readonly value: number) { }
+    constructor(readonly value: number) {}
 }
 
 class Add<L extends string, R extends string> implements IVOp<'add' | L | R> {
-    static readonly def = { kind: 'add', wireVersion: 1, meta: {
-        description: 'Binary addition',
-        since: '0.1.0',
-    } } as const satisfies OpDef<'add'>
+    static readonly def = {
+        kind: 'add',
+        wireVersion: 1,
+        meta: {
+            description: 'Binary addition',
+            since: '0.1.0',
+        },
+    } as const satisfies OpDef<'add'>
     readonly kind = Add.def.kind
     declare readonly __kinds: 'add' | L | R
-    constructor(readonly l: IVOp<L>, readonly r: IVOp<R>) { }
+    constructor(
+        readonly l: IVOp<L>,
+        readonly r: IVOp<R>,
+    ) {}
 }
 
 // R18 typed-handler-payload: we want handler bodies to see the CONCRETE
@@ -106,11 +117,12 @@ type Handler<K extends string> = (op: OpFor<K>, rec: (sub: IVOp<any>) => string)
 type MissingKindError<Missing extends string> = {
     readonly __tybis_error: `Compiler is missing handler(s) for kind(s): ${Missing}`
 }
-type CompileArg<K extends string, Supported extends string> =
-    [K] extends [Supported] ? IVOp<K> : MissingKindError<Exclude<K, Supported>>
+type CompileArg<K extends string, Supported extends string> = [K] extends [Supported]
+    ? IVOp<K>
+    : MissingKindError<Exclude<K, Supported>>
 
 class Compiler<Supported extends string> {
-    constructor(readonly handlers: { [K in Supported]: Handler<K> }) { }
+    constructor(readonly handlers: { [K in Supported]: Handler<K> }) {}
 
     compile<K extends string>(op: CompileArg<K, Supported>): string {
         const o = op as unknown as IVOp<any>
@@ -128,9 +140,7 @@ class Compiler<Supported extends string> {
     //
     // R14 fallback: `extend` can also OVERRIDE an existing kind by
     // re-supplying it. The new value's handler dict wins.
-    extend<New extends string>(
-        more: { [K in New]: Handler<K> },
-    ): Compiler<Supported | New> {
+    extend<New extends string>(more: { [K in New]: Handler<K> }): Compiler<Supported | New> {
         return new Compiler({ ...this.handlers, ...more } as any)
     }
 }
@@ -174,10 +184,7 @@ function collectKinds(x: unknown, out: Record<string, true>): void {
     }
 }
 
-function parseOp<Allowed extends string>(
-    json: string,
-    allowed: readonly Allowed[],
-): IVOp<Allowed> {
+function parseOp<Allowed extends string>(json: string, allowed: readonly Allowed[]): IVOp<Allowed> {
     const parsed: unknown = JSON.parse(json)
     if (!isWireOp(parsed)) throw new Error('parseOp: not an op')
     const found: Record<string, true> = {}
@@ -233,29 +240,31 @@ class CustomOp implements IVOp<Scoped<'me/custom', 'custom_op'>> {
     } as const satisfies OpDef<Scoped<'me/custom', 'custom_op'>>
     readonly kind = CustomOp.def.kind
     declare readonly __kinds: Scoped<'me/custom', 'custom_op'>
-    constructor(readonly x: number) { }
+    constructor(readonly x: number) {}
 }
 
 // Demonstrate R7: a SECOND package picks the same short name
 // `cluster_id` — no collision, because the scopes differ.
 class AcmeClusterId implements IVOp<Scoped<'acme/ml', 'cluster_id'>> {
     static readonly def = {
-        kind: '@acme/ml/cluster_id', wireVersion: 1,
+        kind: '@acme/ml/cluster_id',
+        wireVersion: 1,
         meta: { description: 'K-means cluster id', since: '1.0.0' },
     } as const satisfies OpDef<Scoped<'acme/ml', 'cluster_id'>>
     readonly kind = AcmeClusterId.def.kind
     declare readonly __kinds: Scoped<'acme/ml', 'cluster_id'>
-    constructor(readonly point: IVOp<any>) { }
+    constructor(readonly point: IVOp<any>) {}
 }
 
 class BetaClusterId implements IVOp<Scoped<'beta/geo', 'cluster_id'>> {
     static readonly def = {
-        kind: '@beta/geo/cluster_id', wireVersion: 1,
+        kind: '@beta/geo/cluster_id',
+        wireVersion: 1,
         meta: { description: 'Geo cluster id', since: '0.3.0' },
     } as const satisfies OpDef<Scoped<'beta/geo', 'cluster_id'>>
     readonly kind = BetaClusterId.def.kind
     declare readonly __kinds: Scoped<'beta/geo', 'cluster_id'>
-    constructor(readonly point: IVOp<any>) { }
+    constructor(readonly point: IVOp<any>) {}
 }
 
 // R18: 3rd-party packages teach the KindMap about their op so handlers
@@ -319,14 +328,15 @@ acmeCompiler.compile(beta)
 
 // R5 demo: deserialize JSON with a declared allowed-kind set.
 const wire = JSON.stringify({
-    kind: 'add', wireVersion: 1,
+    kind: 'add',
+    wireVersion: 1,
     l: { kind: 'lit_int', wireVersion: 1, value: 1 },
     r: { kind: 'lit_int', wireVersion: 1, value: 2 },
 })
 const parsed = parseOp(wire, ['add', 'lit_int'] as const)
 //    ^? IVOp<'add' | 'lit_int'>
 duckdb.compile(parsed)
-duckdbWithCustom.compile(parsed)  // also fine — kinds are a subset
+duckdbWithCustom.compile(parsed) // also fine — kinds are a subset
 
 // R5 in action: declaring a tighter allowed set means the static type
 // rejects compiling against a compiler that doesn't cover it.
@@ -352,8 +362,8 @@ type DuckdbKinds = KindsHandledBy<typeof duckdb>
 //    ^? 'lit_int' | 'add'
 const _kinds: DuckdbKinds[] = ['lit_int', 'add']
 void _kinds
-void duckdb.supports('lit_int')   // true
-void duckdb.supports('nope')      // false
+void duckdb.supports('lit_int') // true
+void duckdb.supports('nope') // false
 
 // =============================================================================
 // HOW IT SCORES AGAINST THE PRD (after this revision)

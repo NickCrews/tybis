@@ -1,28 +1,92 @@
-import { type IVExpr, type IVOp, isVExpr, isVOp } from "./value/core"
+import { type IVExpr, type IVOp, isVExpr, isVOp } from './value/core'
 
-export interface DTNull { typecode: 'null', nullable: boolean }
-export function DTNull(opts?: { nullable?: boolean }): DTNull { return { typecode: 'null', nullable: opts?.nullable ?? true } }
-export interface DTString { typecode: 'string', nullable: boolean }
-export function DTString(opts?: { nullable?: boolean }): DTString { return { typecode: 'string', nullable: opts?.nullable ?? true } }
-export interface DTInt<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64> { typecode: 'int', size: S, nullable: boolean }
-export function DTInt<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64>(size: S, opts?: { nullable?: boolean }): DTInt<S> { return { typecode: 'int', size, nullable: opts?.nullable ?? true } }
-export interface DTFloat<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64> { typecode: 'float', size: S, nullable: boolean }
-export function DTFloat<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64>(size: S, opts?: { nullable?: boolean }): DTFloat<S> { return { typecode: 'float', size, nullable: opts?.nullable ?? true } }
-export interface DTBoolean { typecode: 'boolean', nullable: boolean }
-export function DTBoolean(opts?: { nullable?: boolean }): DTBoolean { return { typecode: 'boolean', nullable: opts?.nullable ?? true } }
-export interface DTDate { typecode: 'date', nullable: boolean }
-export function DTDate(opts?: { nullable?: boolean }): DTDate { return { typecode: 'date', nullable: opts?.nullable ?? true } }
-export interface DTTime { typecode: 'time', nullable: boolean }
-export function DTTime(opts?: { nullable?: boolean }): DTTime { return { typecode: 'time', nullable: opts?.nullable ?? true } }
+export interface DTNull {
+    typecode: 'null'
+    nullable: boolean
+}
+export function DTNull(opts?: { nullable?: boolean }): DTNull {
+    return { typecode: 'null', nullable: opts?.nullable ?? true }
+}
+export interface DTString {
+    typecode: 'string'
+    nullable: boolean
+}
+export function DTString(opts?: { nullable?: boolean }): DTString {
+    return { typecode: 'string', nullable: opts?.nullable ?? true }
+}
+export interface DTInt<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64> {
+    typecode: 'int'
+    size: S
+    nullable: boolean
+}
+export function DTInt<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64>(
+    size: S,
+    opts?: { nullable?: boolean },
+): DTInt<S> {
+    return { typecode: 'int', size, nullable: opts?.nullable ?? true }
+}
+export interface DTFloat<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64> {
+    typecode: 'float'
+    size: S
+    nullable: boolean
+}
+export function DTFloat<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64>(
+    size: S,
+    opts?: { nullable?: boolean },
+): DTFloat<S> {
+    return { typecode: 'float', size, nullable: opts?.nullable ?? true }
+}
+export interface DTBoolean {
+    typecode: 'boolean'
+    nullable: boolean
+}
+export function DTBoolean(opts?: { nullable?: boolean }): DTBoolean {
+    return { typecode: 'boolean', nullable: opts?.nullable ?? true }
+}
+export interface DTDate {
+    typecode: 'date'
+    nullable: boolean
+}
+export function DTDate(opts?: { nullable?: boolean }): DTDate {
+    return { typecode: 'date', nullable: opts?.nullable ?? true }
+}
+export interface DTTime {
+    typecode: 'time'
+    nullable: boolean
+}
+export function DTTime(opts?: { nullable?: boolean }): DTTime {
+    return { typecode: 'time', nullable: opts?.nullable ?? true }
+}
 /** An instant in time (like SQL TIMESTAMPTZ), not a wall-clock date and time. */
-export interface DTTimestamp { typecode: 'timestamp', nullable: boolean }
-export function DTTimestamp(opts?: { nullable?: boolean }): DTTimestamp { return { typecode: 'timestamp', nullable: opts?.nullable ?? true } }
-export interface DTInterval { typecode: 'interval', nullable: boolean }
-export function DTInterval(opts?: { nullable?: boolean }): DTInterval { return { typecode: 'interval', nullable: opts?.nullable ?? true } }
-export interface DTUUID { typecode: 'uuid', nullable: boolean }
-export function DTUUID(opts?: { nullable?: boolean }): DTUUID { return { typecode: 'uuid', nullable: opts?.nullable ?? true } }
-export interface DTCustom { typecode: 'custom', meta: unknown, nullable: boolean }
-export function DTCustom(meta: unknown, opts?: { nullable?: boolean }): DTCustom { return { typecode: 'custom', meta, nullable: opts?.nullable ?? true } }
+export interface DTTimestamp {
+    typecode: 'timestamp'
+    nullable: boolean
+}
+export function DTTimestamp(opts?: { nullable?: boolean }): DTTimestamp {
+    return { typecode: 'timestamp', nullable: opts?.nullable ?? true }
+}
+export interface DTInterval {
+    typecode: 'interval'
+    nullable: boolean
+}
+export function DTInterval(opts?: { nullable?: boolean }): DTInterval {
+    return { typecode: 'interval', nullable: opts?.nullable ?? true }
+}
+export interface DTUUID {
+    typecode: 'uuid'
+    nullable: boolean
+}
+export function DTUUID(opts?: { nullable?: boolean }): DTUUID {
+    return { typecode: 'uuid', nullable: opts?.nullable ?? true }
+}
+export interface DTCustom {
+    typecode: 'custom'
+    meta: unknown
+    nullable: boolean
+}
+export function DTCustom(meta: unknown, opts?: { nullable?: boolean }): DTCustom {
+    return { typecode: 'custom', meta, nullable: opts?.nullable ?? true }
+}
 
 export type NumericDataType = DTInt | DTFloat
 
@@ -41,8 +105,14 @@ export type DataType =
 
 type DTypeShorthands =
     | Exclude<DataType['typecode'], 'custom'>
-    | 'int8' | 'int16' | 'int32' | 'int64'
-    | 'float8' | 'float16' | 'float32' | 'float64'
+    | 'int8'
+    | 'int16'
+    | 'int32'
+    | 'int64'
+    | 'float8'
+    | 'float16'
+    | 'float32'
+    | 'float64'
 
 /**
  * Check if a value is a valid DataType, eg {typecode: 'string'}, {typecode: 'int', size: 32}, etc.
@@ -63,9 +133,19 @@ export function isValidDataType(datatype: any): datatype is DataType {
         case 'uuid':
             return true
         case 'int':
-            return datatype.size === 8 || datatype.size === 16 || datatype.size === 32 || datatype.size === 64
+            return (
+                datatype.size === 8 ||
+                datatype.size === 16 ||
+                datatype.size === 32 ||
+                datatype.size === 64
+            )
         case 'float':
-            return datatype.size === 8 || datatype.size === 16 || datatype.size === 32 || datatype.size === 64
+            return (
+                datatype.size === 8 ||
+                datatype.size === 16 ||
+                datatype.size === 32 ||
+                datatype.size === 64
+            )
         case 'custom':
             return 'meta' in datatype
         default: {
@@ -75,109 +155,170 @@ export function isValidDataType(datatype: any): datatype is DataType {
     }
 }
 
-
-type InferDtypeFromShorthand<S extends DTypeShorthands> =
-    S extends 'null' ? DTNull
-    : S extends 'string' ? DTString
-    : S extends 'int' ? DTInt<64>
-    : S extends 'int8' ? DTInt<8>
-    : S extends 'int16' ? DTInt<16>
-    : S extends 'int32' ? DTInt<32>
-    : S extends 'int64' ? DTInt<64>
-    : S extends 'float' ? DTFloat<64>
-    : S extends 'float8' ? DTFloat<8>
-    : S extends 'float16' ? DTFloat<16>
-    : S extends 'float32' ? DTFloat<32>
-    : S extends 'float64' ? DTFloat<64>
-    : S extends 'boolean' ? DTBoolean
-    : S extends 'date' ? DTDate
-    : S extends 'time' ? DTTime
-    : S extends 'timestamp' ? DTTimestamp
-    : S extends 'interval' ? DTInterval
-    : S extends 'uuid' ? DTUUID
-    : never
+type InferDtypeFromShorthand<S extends DTypeShorthands> = S extends 'null'
+    ? DTNull
+    : S extends 'string'
+      ? DTString
+      : S extends 'int'
+        ? DTInt<64>
+        : S extends 'int8'
+          ? DTInt<8>
+          : S extends 'int16'
+            ? DTInt<16>
+            : S extends 'int32'
+              ? DTInt<32>
+              : S extends 'int64'
+                ? DTInt<64>
+                : S extends 'float'
+                  ? DTFloat<64>
+                  : S extends 'float8'
+                    ? DTFloat<8>
+                    : S extends 'float16'
+                      ? DTFloat<16>
+                      : S extends 'float32'
+                        ? DTFloat<32>
+                        : S extends 'float64'
+                          ? DTFloat<64>
+                          : S extends 'boolean'
+                            ? DTBoolean
+                            : S extends 'date'
+                              ? DTDate
+                              : S extends 'time'
+                                ? DTTime
+                                : S extends 'timestamp'
+                                  ? DTTimestamp
+                                  : S extends 'interval'
+                                    ? DTInterval
+                                    : S extends 'uuid'
+                                      ? DTUUID
+                                      : never
 
 function dtypeFromShorthand<T extends DTypeShorthands>(typecode: T): InferDtypeFromShorthand<T> {
     switch (typecode) {
-        case 'int': return { typecode: 'int', size: 64, nullable: true } as InferDtypeFromShorthand<T>
-        case 'int8': return { typecode: 'int', size: 8, nullable: true } as InferDtypeFromShorthand<T>
-        case 'int16': return { typecode: 'int', size: 16, nullable: true } as InferDtypeFromShorthand<T>
-        case 'int32': return { typecode: 'int', size: 32, nullable: true } as InferDtypeFromShorthand<T>
-        case 'int64': return { typecode: 'int', size: 64, nullable: true } as InferDtypeFromShorthand<T>
+        case 'int':
+            return { typecode: 'int', size: 64, nullable: true } as InferDtypeFromShorthand<T>
+        case 'int8':
+            return { typecode: 'int', size: 8, nullable: true } as InferDtypeFromShorthand<T>
+        case 'int16':
+            return { typecode: 'int', size: 16, nullable: true } as InferDtypeFromShorthand<T>
+        case 'int32':
+            return { typecode: 'int', size: 32, nullable: true } as InferDtypeFromShorthand<T>
+        case 'int64':
+            return { typecode: 'int', size: 64, nullable: true } as InferDtypeFromShorthand<T>
 
-        case 'float': return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromShorthand<T>
-        case 'float8': return { typecode: 'float', size: 8, nullable: true } as InferDtypeFromShorthand<T>
-        case 'float16': return { typecode: 'float', size: 16, nullable: true } as InferDtypeFromShorthand<T>
-        case 'float32': return { typecode: 'float', size: 32, nullable: true } as InferDtypeFromShorthand<T>
-        case 'float64': return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromShorthand<T>
+        case 'float':
+            return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromShorthand<T>
+        case 'float8':
+            return { typecode: 'float', size: 8, nullable: true } as InferDtypeFromShorthand<T>
+        case 'float16':
+            return { typecode: 'float', size: 16, nullable: true } as InferDtypeFromShorthand<T>
+        case 'float32':
+            return { typecode: 'float', size: 32, nullable: true } as InferDtypeFromShorthand<T>
+        case 'float64':
+            return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromShorthand<T>
 
-        case 'null': return { typecode: 'null', nullable: true } as InferDtypeFromShorthand<T>
-        case 'string': return { typecode: 'string', nullable: true } as InferDtypeFromShorthand<T>
-        case 'boolean': return { typecode: 'boolean', nullable: true } as InferDtypeFromShorthand<T>
-        case 'date': return { typecode: 'date', nullable: true } as InferDtypeFromShorthand<T>
-        case 'time': return { typecode: 'time', nullable: true } as InferDtypeFromShorthand<T>
-        case 'timestamp': return { typecode: 'timestamp', nullable: true } as InferDtypeFromShorthand<T>
-        case 'interval': return { typecode: 'interval', nullable: true } as InferDtypeFromShorthand<T>
-        case 'uuid': return { typecode: 'uuid', nullable: true } as InferDtypeFromShorthand<T>
+        case 'null':
+            return { typecode: 'null', nullable: true } as InferDtypeFromShorthand<T>
+        case 'string':
+            return { typecode: 'string', nullable: true } as InferDtypeFromShorthand<T>
+        case 'boolean':
+            return { typecode: 'boolean', nullable: true } as InferDtypeFromShorthand<T>
+        case 'date':
+            return { typecode: 'date', nullable: true } as InferDtypeFromShorthand<T>
+        case 'time':
+            return { typecode: 'time', nullable: true } as InferDtypeFromShorthand<T>
+        case 'timestamp':
+            return { typecode: 'timestamp', nullable: true } as InferDtypeFromShorthand<T>
+        case 'interval':
+            return { typecode: 'interval', nullable: true } as InferDtypeFromShorthand<T>
+        case 'uuid':
+            return { typecode: 'uuid', nullable: true } as InferDtypeFromShorthand<T>
         default:
-            throw new Error(`Unsupported typecode in dtypeFromShorthand: ${typecode satisfies never}`)
+            throw new Error(
+                `Unsupported typecode in dtypeFromShorthand: ${typecode satisfies never}`,
+            )
     }
 }
 
-export type JSTypeFromDtype<DT extends DataType> =
-    DT extends { nullable: false }
+export type JSTypeFromDtype<DT extends DataType> = DT extends { nullable: false }
     ? NonNullableJSTypeFromDtype<DT>
     : NonNullableJSTypeFromDtype<DT> | null
 
-type NonNullableJSTypeFromDtype<DT extends DataType> =
-    DT extends DTString ? string
-    : DT extends DTInt ? number
-    : DT extends DTFloat ? number
-    : DT extends DTBoolean ? boolean
-    : DT extends DTDate ? string // ISO 8601 `YYYY-MM-DD`
-    : DT extends DTTime ? string // ISO 8601 `HH:MM:SS[.fffffffff]`, no timezone
-    : DT extends DTTimestamp ? Date
-    : DT extends DTInterval ? string
-    : DT extends DTUUID ? string
-    : DT extends DTNull ? null
-    : DT extends DTCustom ? unknown
-    : never
+type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString
+    ? string
+    : DT extends DTInt
+      ? number
+      : DT extends DTFloat
+        ? number
+        : DT extends DTBoolean
+          ? boolean
+          : DT extends DTDate
+            ? string // ISO 8601 `YYYY-MM-DD`
+            : DT extends DTTime
+              ? string // ISO 8601 `HH:MM:SS[.fffffffff]`, no timezone
+              : DT extends DTTimestamp
+                ? Date
+                : DT extends DTInterval
+                  ? string
+                  : DT extends DTUUID
+                    ? string
+                    : DT extends DTNull
+                      ? null
+                      : DT extends DTCustom
+                        ? unknown
+                        : never
 
 export type InferrableJsType = string | number | boolean | Date | null
 
 /** Given a JS type, what DataType will be inferred? */
-export type InferDtypeFromJs<JS extends InferrableJsType> =
-    JS extends string ? DTString
-    : JS extends number ? DTFloat<64>
-    : JS extends boolean ? DTBoolean
-    : JS extends Date ? DTTimestamp
-    : JS extends null ? DTNull
-    : never
+export type InferDtypeFromJs<JS extends InferrableJsType> = JS extends string
+    ? DTString
+    : JS extends number
+      ? DTFloat<64>
+      : JS extends boolean
+        ? DTBoolean
+        : JS extends Date
+          ? DTTimestamp
+          : JS extends null
+            ? DTNull
+            : never
 
 /** Given a JS value, infer the DataType of it */
 export function inferDtypeFromJs<JS extends InferrableJsType>(value: JS): InferDtypeFromJs<JS> {
     if (value === null) return { typecode: 'null', nullable: true } as InferDtypeFromJs<JS>
-    if (typeof value === 'string') return { typecode: 'string', nullable: true } as InferDtypeFromJs<JS>
-    if (typeof value === 'boolean') return { typecode: 'boolean', nullable: true } as InferDtypeFromJs<JS>
-    if (typeof value === 'number') return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromJs<JS>
-    if (value instanceof Date) return { typecode: 'timestamp', nullable: true } as InferDtypeFromJs<JS>
+    if (typeof value === 'string')
+        return { typecode: 'string', nullable: true } as InferDtypeFromJs<JS>
+    if (typeof value === 'boolean')
+        return { typecode: 'boolean', nullable: true } as InferDtypeFromJs<JS>
+    if (typeof value === 'number')
+        return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromJs<JS>
+    if (value instanceof Date)
+        return { typecode: 'timestamp', nullable: true } as InferDtypeFromJs<JS>
     throw new Error(`Cannot infer dtype for value: ${value}`)
 }
 
-export type IntoDtype = DataType | DTypeShorthands | IVExpr<DataType, any> | IVOp<DataType, any, any>
-export type InferDtype<DT extends IntoDtype> =
-    DT extends DataType ? DT :
-    DT extends DTypeShorthands ? InferDtypeFromShorthand<DT> :
-    DT extends IVExpr<infer D, any> ? D :
-    DT extends IVOp<infer D, any, any> ? D :
-    never
+export type IntoDtype =
+    | DataType
+    | DTypeShorthands
+    | IVExpr<DataType, any>
+    | IVOp<DataType, any, any>
+export type InferDtype<DT extends IntoDtype> = DT extends DataType
+    ? DT
+    : DT extends DTypeShorthands
+      ? InferDtypeFromShorthand<DT>
+      : DT extends IVExpr<infer D, any>
+        ? D
+        : DT extends IVOp<infer D, any, any>
+          ? D
+          : never
 
 export function dtype<T extends IntoDtype>(thing: T): InferDtype<T> {
     if (isValidDataType(thing)) {
         if ('nullable' in thing) return thing as InferDtype<T>
         return Object.assign({}, thing as object, { nullable: true }) as InferDtype<T>
     }
-    if (typeof thing === 'string') return dtypeFromShorthand(thing as DTypeShorthands) as InferDtype<T>
+    if (typeof thing === 'string')
+        return dtypeFromShorthand(thing as DTypeShorthands) as InferDtype<T>
     if (typeof thing === 'object' && thing !== null) {
         if (isVExpr(thing)) return thing.dtype() as InferDtype<T>
         if (isVOp(thing)) return thing.dtype() as InferDtype<T>
@@ -185,20 +326,30 @@ export function dtype<T extends IntoDtype>(thing: T): InferDtype<T> {
     throw new Error(`Cannot determine dtype of: ${thing}`)
 }
 
+export type HighestDataType<DTs extends DataType[]> = DTs extends []
+    ? never
+    : DTFloat<64> extends DTs[number]
+      ? DTFloat<64>
+      : DTFloat<32> extends DTs[number]
+        ? DTFloat<32>
+        : DTFloat<16> extends DTs[number]
+          ? DTFloat<16>
+          : DTFloat<8> extends DTs[number]
+            ? DTFloat<8>
+            : DTInt<64> extends DTs[number]
+              ? DTInt<64>
+              : DTInt<32> extends DTs[number]
+                ? DTInt<32>
+                : DTInt<16> extends DTs[number]
+                  ? DTInt<16>
+                  : DTInt<8> extends DTs[number]
+                    ? DTInt<8>
+                    : never
 
-export type HighestDataType<DTs extends DataType[]> =
-    DTs extends [] ? never :
-    DTFloat<64> extends DTs[number] ? DTFloat<64> :
-    DTFloat<32> extends DTs[number] ? DTFloat<32> :
-    DTFloat<16> extends DTs[number] ? DTFloat<16> :
-    DTFloat<8> extends DTs[number] ? DTFloat<8> :
-    DTInt<64> extends DTs[number] ? DTInt<64> :
-    DTInt<32> extends DTs[number] ? DTInt<32> :
-    DTInt<16> extends DTs[number] ? DTInt<16> :
-    DTInt<8> extends DTs[number] ? DTInt<8> :
-    never
-
-export function highestDataType<First extends DataType, Rest extends DataType[]>(dtype1: First, ...rest: Rest): HighestDataType<[First, ...Rest]> {
+export function highestDataType<First extends DataType, Rest extends DataType[]>(
+    dtype1: First,
+    ...rest: Rest
+): HighestDataType<[First, ...Rest]> {
     if (rest.length === 0) {
         if (isValidDataType(dtype1)) {
             return dtype1 as HighestDataType<[First, ...Rest]>
@@ -206,12 +357,22 @@ export function highestDataType<First extends DataType, Rest extends DataType[]>
             throw new Error(`Invalid DataType: ${dtype1}`)
         }
     }
-    const nonNumeric = [dtype1, ...rest].filter(dt => dt.typecode !== 'int' && dt.typecode !== 'float')
+    const nonNumeric = [dtype1, ...rest].filter(
+        dt => dt.typecode !== 'int' && dt.typecode !== 'float',
+    )
     if (nonNumeric.length > 0) {
-        throw new Error(`Cannot determine highest type for non-numeric types: ${nonNumeric.map(dt => JSON.stringify(dt)).join(', ')}`)
+        throw new Error(
+            `Cannot determine highest type for non-numeric types: ${nonNumeric.map(dt => JSON.stringify(dt)).join(', ')}`,
+        )
     }
-    const floats = [dtype1, ...rest].filter(dt => dt.typecode === 'float') as Extract<DataType, { typecode: 'float' }>[]
-    const ints = [dtype1, ...rest].filter(dt => dt.typecode === 'int') as Extract<DataType, { typecode: 'int' }>[]
+    const floats = [dtype1, ...rest].filter(dt => dt.typecode === 'float') as Extract<
+        DataType,
+        { typecode: 'float' }
+    >[]
+    const ints = [dtype1, ...rest].filter(dt => dt.typecode === 'int') as Extract<
+        DataType,
+        { typecode: 'int' }
+    >[]
     const highestFloatSize = floats.reduce((max, dt) => Math.max(max, dt.size), 0)
     const highestIntSize = ints.reduce((max, dt) => Math.max(max, dt.size), 0)
     const floatsPresent = floats.length > 0

@@ -30,7 +30,10 @@ describe('inferDtype', () => {
 
     it('infers Dates as timestamp', () => {
         expect(inferDtypeFromJs(new Date())).toEqual({ typecode: 'timestamp', nullable: true })
-        expect(inferDtypeFromJs(new Date('2024-01-01'))).toEqual({ typecode: 'timestamp', nullable: true })
+        expect(inferDtypeFromJs(new Date('2024-01-01'))).toEqual({
+            typecode: 'timestamp',
+            nullable: true,
+        })
     })
 
     it('infers nulls and undefined as null', () => {
@@ -112,28 +115,74 @@ describe('isValidDataType()', () => {
 
 describe('highestDataType()', () => {
     it('returns float64 when any float64 is present', () => {
-        expect(highestDataType({ typecode: 'float', size: 64, nullable: true }, { typecode: 'int', size: 32, nullable: true })).toEqual({ typecode: 'float', size: 64, nullable: true })
-        expect(highestDataType({ typecode: 'int', size: 64, nullable: true }, { typecode: 'float', size: 64, nullable: true })).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expect(
+            highestDataType(
+                { typecode: 'float', size: 64, nullable: true },
+                { typecode: 'int', size: 32, nullable: true },
+            ),
+        ).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expect(
+            highestDataType(
+                { typecode: 'int', size: 64, nullable: true },
+                { typecode: 'float', size: 64, nullable: true },
+            ),
+        ).toEqual({ typecode: 'float', size: 64, nullable: true })
     })
 
     it('returns float32 when float32 and int64 are present', () => {
-        expect(highestDataType({ typecode: 'float', size: 32, nullable: true }, { typecode: 'int', size: 64, nullable: true })).toEqual({ typecode: 'float', size: 32, nullable: true })
+        expect(
+            highestDataType(
+                { typecode: 'float', size: 32, nullable: true },
+                { typecode: 'int', size: 64, nullable: true },
+            ),
+        ).toEqual({ typecode: 'float', size: 32, nullable: true })
     })
 
     it('returns highest int when only ints are present', () => {
-        expect(highestDataType({ typecode: 'int', size: 32, nullable: true }, { typecode: 'int', size: 64, nullable: true })).toEqual({ typecode: 'int', size: 64, nullable: true })
-        expect(highestDataType({ typecode: 'int', size: 8, nullable: true }, { typecode: 'int', size: 16, nullable: true })).toEqual({ typecode: 'int', size: 16, nullable: true })
+        expect(
+            highestDataType(
+                { typecode: 'int', size: 32, nullable: true },
+                { typecode: 'int', size: 64, nullable: true },
+            ),
+        ).toEqual({ typecode: 'int', size: 64, nullable: true })
+        expect(
+            highestDataType(
+                { typecode: 'int', size: 8, nullable: true },
+                { typecode: 'int', size: 16, nullable: true },
+            ),
+        ).toEqual({ typecode: 'int', size: 16, nullable: true })
     })
 
     it('returns input type when passed a single one', () => {
-        expect(highestDataType({ typecode: 'float', size: 32, nullable: true })).toEqual({ typecode: 'float', size: 32, nullable: true })
-        expect(highestDataType({ typecode: 'int', size: 64, nullable: true })).toEqual({ typecode: 'int', size: 64, nullable: true })
-        expect(highestDataType({ typecode: 'string', nullable: true })).toEqual({ typecode: 'string', nullable: true })
+        expect(highestDataType({ typecode: 'float', size: 32, nullable: true })).toEqual({
+            typecode: 'float',
+            size: 32,
+            nullable: true,
+        })
+        expect(highestDataType({ typecode: 'int', size: 64, nullable: true })).toEqual({
+            typecode: 'int',
+            size: 64,
+            nullable: true,
+        })
+        expect(highestDataType({ typecode: 'string', nullable: true })).toEqual({
+            typecode: 'string',
+            nullable: true,
+        })
     })
 
     it('throws when a non numeric types provided along with a numeric', () => {
-        expect(() => highestDataType({ typecode: 'string', nullable: true }, { typecode: 'int', size: 32, nullable: true })).toThrow('Cannot determine highest type for non-numeric types')
-        expect(() => highestDataType({ typecode: 'boolean', nullable: true }, { typecode: 'string', nullable: true })).toThrow('Cannot determine highest type')
+        expect(() =>
+            highestDataType(
+                { typecode: 'string', nullable: true },
+                { typecode: 'int', size: 32, nullable: true },
+            ),
+        ).toThrow('Cannot determine highest type for non-numeric types')
+        expect(() =>
+            highestDataType(
+                { typecode: 'boolean', nullable: true },
+                { typecode: 'string', nullable: true },
+            ),
+        ).toThrow('Cannot determine highest type')
     })
 })
 
@@ -141,7 +190,7 @@ describe('dtype()', () => {
     it('accepts a DataType object and returns it', () => {
         const dt = { typecode: 'string', nullable: true } as const
         expect(dtype(dt)).toEqual({ typecode: 'string', nullable: true })
-        expectTypeOf(dt).toEqualTypeOf<{ readonly typecode: 'string', readonly nullable: true }>()
+        expectTypeOf(dt).toEqualTypeOf<{ readonly typecode: 'string'; readonly nullable: true }>()
     })
 
     it('accepts an Expr and returns its dtype', () => {
@@ -160,54 +209,93 @@ describe('dtype()', () => {
 
     it('converts all int shorthands', () => {
         expect(dtype('int')).toEqual({ typecode: 'int', size: 64, nullable: true })
-        expectTypeOf(dtype('int')).toEqualTypeOf<{ typecode: 'int', size: 64, nullable: boolean }>()
+        expectTypeOf(dtype('int')).toEqualTypeOf<{ typecode: 'int'; size: 64; nullable: boolean }>()
         expect(dtype('int8')).toEqual({ typecode: 'int', size: 8, nullable: true })
-        expectTypeOf(dtype('int8')).toEqualTypeOf<{ typecode: 'int', size: 8, nullable: boolean }>()
+        expectTypeOf(dtype('int8')).toEqualTypeOf<{ typecode: 'int'; size: 8; nullable: boolean }>()
         expect(dtype('int16')).toEqual({ typecode: 'int', size: 16, nullable: true })
-        expectTypeOf(dtype('int16')).toEqualTypeOf<{ typecode: 'int', size: 16, nullable: boolean }>()
+        expectTypeOf(dtype('int16')).toEqualTypeOf<{
+            typecode: 'int'
+            size: 16
+            nullable: boolean
+        }>()
         expect(dtype('int32')).toEqual({ typecode: 'int', size: 32, nullable: true })
-        expectTypeOf(dtype('int32')).toEqualTypeOf<{ typecode: 'int', size: 32, nullable: boolean }>()
+        expectTypeOf(dtype('int32')).toEqualTypeOf<{
+            typecode: 'int'
+            size: 32
+            nullable: boolean
+        }>()
         expect(dtype('int64')).toEqual({ typecode: 'int', size: 64, nullable: true })
-        expectTypeOf(dtype('int64')).toEqualTypeOf<{ typecode: 'int', size: 64, nullable: boolean }>()
+        expectTypeOf(dtype('int64')).toEqualTypeOf<{
+            typecode: 'int'
+            size: 64
+            nullable: boolean
+        }>()
     })
 
     it('converts all float shorthands', () => {
         expect(dtype('float')).toEqual({ typecode: 'float', size: 64, nullable: true })
-        expectTypeOf(dtype('float')).toEqualTypeOf<{ typecode: 'float', size: 64, nullable: boolean }>()
+        expectTypeOf(dtype('float')).toEqualTypeOf<{
+            typecode: 'float'
+            size: 64
+            nullable: boolean
+        }>()
         expect(dtype('float8')).toEqual({ typecode: 'float', size: 8, nullable: true })
-        expectTypeOf(dtype('float8')).toEqualTypeOf<{ typecode: 'float', size: 8, nullable: boolean }>()
+        expectTypeOf(dtype('float8')).toEqualTypeOf<{
+            typecode: 'float'
+            size: 8
+            nullable: boolean
+        }>()
         expect(dtype('float16')).toEqual({ typecode: 'float', size: 16, nullable: true })
-        expectTypeOf(dtype('float16')).toEqualTypeOf<{ typecode: 'float', size: 16, nullable: boolean }>()
+        expectTypeOf(dtype('float16')).toEqualTypeOf<{
+            typecode: 'float'
+            size: 16
+            nullable: boolean
+        }>()
         expect(dtype('float32')).toEqual({ typecode: 'float', size: 32, nullable: true })
-        expectTypeOf(dtype('float32')).toEqualTypeOf<{ typecode: 'float', size: 32, nullable: boolean }>()
+        expectTypeOf(dtype('float32')).toEqualTypeOf<{
+            typecode: 'float'
+            size: 32
+            nullable: boolean
+        }>()
         expect(dtype('float64')).toEqual({ typecode: 'float', size: 64, nullable: true })
-        expectTypeOf(dtype('float64')).toEqualTypeOf<{ typecode: 'float', size: 64, nullable: boolean }>()
+        expectTypeOf(dtype('float64')).toEqualTypeOf<{
+            typecode: 'float'
+            size: 64
+            nullable: boolean
+        }>()
     })
 
     it('converts non-numeric shorthands', () => {
         expect(dtype('null')).toEqual({ typecode: 'null', nullable: true })
-        expectTypeOf(dtype('null')).toEqualTypeOf<{ typecode: 'null', nullable: boolean }>()
+        expectTypeOf(dtype('null')).toEqualTypeOf<{ typecode: 'null'; nullable: boolean }>()
         expect(dtype('string')).toEqual({ typecode: 'string', nullable: true })
-        expectTypeOf(dtype('string')).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+        expectTypeOf(dtype('string')).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
         expect(dtype('boolean')).toEqual({ typecode: 'boolean', nullable: true })
-        expectTypeOf(dtype('boolean')).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+        expectTypeOf(dtype('boolean')).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         expect(dtype('date')).toEqual({ typecode: 'date', nullable: true })
-        expectTypeOf(dtype('date')).toEqualTypeOf<{ typecode: 'date', nullable: boolean }>()
+        expectTypeOf(dtype('date')).toEqualTypeOf<{ typecode: 'date'; nullable: boolean }>()
         expect(dtype('time')).toEqual({ typecode: 'time', nullable: true })
-        expectTypeOf(dtype('time')).toEqualTypeOf<{ typecode: 'time', nullable: boolean }>()
+        expectTypeOf(dtype('time')).toEqualTypeOf<{ typecode: 'time'; nullable: boolean }>()
         expect(dtype('timestamp')).toEqual({ typecode: 'timestamp', nullable: true })
-        expectTypeOf(dtype('timestamp')).toEqualTypeOf<{ typecode: 'timestamp', nullable: boolean }>()
+        expectTypeOf(dtype('timestamp')).toEqualTypeOf<{
+            typecode: 'timestamp'
+            nullable: boolean
+        }>()
         expect(dtype('interval')).toEqual({ typecode: 'interval', nullable: true })
-        expectTypeOf(dtype('interval')).toEqualTypeOf<{ typecode: 'interval', nullable: boolean }>()
+        expectTypeOf(dtype('interval')).toEqualTypeOf<{ typecode: 'interval'; nullable: boolean }>()
         expect(dtype('uuid')).toEqual({ typecode: 'uuid', nullable: true })
-        expectTypeOf(dtype('uuid')).toEqualTypeOf<{ typecode: 'uuid', nullable: boolean }>()
+        expectTypeOf(dtype('uuid')).toEqualTypeOf<{ typecode: 'uuid'; nullable: boolean }>()
     })
 })
 
 describe('DTCustom', () => {
     it('creates a custom datatype with arbitrary meta', () => {
         const dt = DTCustom({ precision: 10, scale: 2 })
-        expect(dt).toEqual({ typecode: 'custom', meta: { precision: 10, scale: 2 }, nullable: true })
+        expect(dt).toEqual({
+            typecode: 'custom',
+            meta: { precision: 10, scale: 2 },
+            nullable: true,
+        })
     })
 
     it('is a valid DataType', () => {
@@ -217,32 +305,50 @@ describe('DTCustom', () => {
 
 describe('JSTypeFromDtype', () => {
     it('date and time are ISO strings, timestamp is a Date', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'date', nullable: false }>>().toEqualTypeOf<string>()
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'time', nullable: false }>>().toEqualTypeOf<string>()
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'timestamp', nullable: false }>>().toEqualTypeOf<Date>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'date'; nullable: false }>
+        >().toEqualTypeOf<string>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'time'; nullable: false }>
+        >().toEqualTypeOf<string>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'timestamp'; nullable: false }>
+        >().toEqualTypeOf<Date>()
     })
 
     it('nullable: true on string resolves to string | null', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'string', nullable: true }>>().toEqualTypeOf<string | null>()
+        expectTypeOf<JSTypeFromDtype<{ typecode: 'string'; nullable: true }>>().toEqualTypeOf<
+            string | null
+        >()
     })
 
     it('nullable: false on string resolves to string', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'string', nullable: false }>>().toEqualTypeOf<string>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'string'; nullable: false }>
+        >().toEqualTypeOf<string>()
     })
 
     it('nullable: true on int resolves to number | null', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'int', size: 32, nullable: true }>>().toEqualTypeOf<number | null>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'int'; size: 32; nullable: true }>
+        >().toEqualTypeOf<number | null>()
     })
 
     it('nullable: false on int resolves to number', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'int', size: 32, nullable: false }>>().toEqualTypeOf<number>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'int'; size: 32; nullable: false }>
+        >().toEqualTypeOf<number>()
     })
 
     it('DTCustom with nullable: false resolves to unknown', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'custom', meta: unknown, nullable: false }>>().toEqualTypeOf<unknown>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'custom'; meta: unknown; nullable: false }>
+        >().toEqualTypeOf<unknown>()
     })
 
     it('DTCustom with nullable: true resolves to unknown', () => {
-        expectTypeOf<JSTypeFromDtype<{ typecode: 'custom', meta: unknown, nullable: true }>>().toEqualTypeOf<unknown>()
+        expectTypeOf<
+            JSTypeFromDtype<{ typecode: 'custom'; meta: unknown; nullable: true }>
+        >().toEqualTypeOf<unknown>()
     })
 })

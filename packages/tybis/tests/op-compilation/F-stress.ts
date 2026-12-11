@@ -27,7 +27,7 @@
 //    wide target union — not from hitting any recursion ceiling.
 // =============================================================================
 
-export { }
+export {}
 
 type DataType = 'string' | 'int' | 'float' | 'boolean' | 'timestamp'
 type DataShape = 'scalar' | 'columnar'
@@ -38,31 +38,50 @@ interface IVOp<Kind extends string = string> {
     dshape(): DataShape
 }
 
-type ValueOf<DT extends DataType> =
-    DT extends 'string' | 'timestamp' ? string :
-    DT extends 'boolean' ? boolean :
-    number
+type ValueOf<DT extends DataType> = DT extends 'string' | 'timestamp'
+    ? string
+    : DT extends 'boolean'
+      ? boolean
+      : number
 
 class Lit<DT extends DataType = DataType> implements IVOp<'lit'> {
     readonly kind = 'lit' as const
     readonly #dt: DT
-    constructor(readonly value: ValueOf<DT>, dt: DT) { this.#dt = dt }
-    dtype(): DT { return this.#dt }
-    dshape(): 'scalar' { return 'scalar' }
+    constructor(
+        readonly value: ValueOf<DT>,
+        dt: DT,
+    ) {
+        this.#dt = dt
+    }
+    dtype(): DT {
+        return this.#dt
+    }
+    dshape(): 'scalar' {
+        return 'scalar'
+    }
 }
 
 type HighestDataType<_A extends DataType, _B extends DataType> = 'float'
-function highestDataType<A extends DataType, B extends DataType>(_a: A, _b: B): HighestDataType<A, B> {
+function highestDataType<A extends DataType, B extends DataType>(
+    _a: A,
+    _b: B,
+): HighestDataType<A, B> {
     return 'float'
 }
 type HighestDataShape<_A extends DataShape, _B extends DataShape> = 'columnar'
-function highestDataShape<A extends DataShape, B extends DataShape>(_a: A, _b: B): HighestDataShape<A, B> {
+function highestDataShape<A extends DataShape, B extends DataShape>(
+    _a: A,
+    _b: B,
+): HighestDataShape<A, B> {
     return 'columnar'
 }
 
 class Add<L extends IVOp, R extends IVOp> implements IVOp<'add'> {
     readonly kind = 'add' as const
-    constructor(readonly left: L, readonly right: R) { }
+    constructor(
+        readonly left: L,
+        readonly right: R,
+    ) {}
     dtype(): HighestDataType<ReturnType<L['dtype']>, ReturnType<R['dtype']>> {
         return highestDataType(this.left.dtype(), this.right.dtype()) as any
     }
@@ -91,45 +110,71 @@ type CompilationRule<Target, Out, Supported extends IVOp = IVOp> = {
 }
 
 type AnyArgs = any[]
-type OpsHandledBy<R, T = never> = R extends readonly unknown[] ? {
-    [K in keyof R]: R[K] extends { canHandle: (op: IVOp, target: infer RT, ...rest: AnyArgs) => op is infer O extends IVOp }
-    ? [T] extends [RT] ? O : never
+type OpsHandledBy<R, T = never> = R extends readonly unknown[]
+    ? {
+          [K in keyof R]: R[K] extends {
+              canHandle: (
+                  op: IVOp,
+                  target: infer RT,
+                  ...rest: AnyArgs
+              ) => op is infer O extends IVOp
+          }
+              ? [T] extends [RT]
+                  ? O
+                  : never
+              : never
+      }[number]
     : never
-}[number] : never
-type TargetOf<R> = R extends readonly unknown[] ? {
-    [K in keyof R]: R[K] extends { handle: (op: any, target: infer T, ...rest: AnyArgs) => unknown }
-    ? T : never
-}[number] : never
-type OutOf<R> = R extends readonly unknown[] ? {
-    [K in keyof R]: R[K] extends { handle: (...args: AnyArgs) => infer O } ? O : never
-}[number] : never
+type TargetOf<R> = R extends readonly unknown[]
+    ? {
+          [K in keyof R]: R[K] extends {
+              handle: (op: any, target: infer T, ...rest: AnyArgs) => unknown
+          }
+              ? T
+              : never
+      }[number]
+    : never
+type OutOf<R> = R extends readonly unknown[]
+    ? {
+          [K in keyof R]: R[K] extends { handle: (...args: AnyArgs) => infer O } ? O : never
+      }[number]
+    : never
 
 type Decr = [never, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-type UnhandledOps<R, O extends IVOp, T = never, Depth extends number = 16> =
-    [Depth] extends [never] ? never
+type UnhandledOps<R, O extends IVOp, T = never, Depth extends number = 16> = [Depth] extends [never]
+    ? never
     : O extends IVOp
-    ? O extends OpsHandledBy<R, T>
-    ? UnhandledOps<R, DirectChildren<O>, T, Decr[Depth]>
-    : O
-    : never
+      ? O extends OpsHandledBy<R, T>
+          ? UnhandledOps<R, DirectChildren<O>, T, Decr[Depth]>
+          : O
+      : never
 
 function compile<O extends IVOp, R extends readonly unknown[], const T extends TargetOf<R>>(
-    op: O, target: T, rules: R,
+    op: O,
+    target: T,
+    rules: R,
     ..._proof: [UnhandledOps<R, O, T>] extends [never]
         ? []
         : [missing: MissingError<UnhandledOps<R, O, T>>]
 ): OutOf<R> {
-    void op; void target; void rules
+    void op
+    void target
+    void rules
     return null as OutOf<R>
 }
 
-type CanHandle<R, O extends IVOp, T = never> =
-    [UnhandledOps<R, O, T>] extends [never] ? true : false
+type CanHandle<R, O extends IVOp, T = never> = [UnhandledOps<R, O, T>] extends [never]
+    ? true
+    : false
 
-function canHandle<R extends readonly unknown[], O extends IVOp, const T extends TargetOf<R> = never>(
-    rules: R, op: O, target?: T,
-): CanHandle<R, O, T> {
-    void rules; void op; void target
+function canHandle<
+    R extends readonly unknown[],
+    O extends IVOp,
+    const T extends TargetOf<R> = never,
+>(rules: R, op: O, target?: T): CanHandle<R, O, T> {
+    void rules
+    void op
+    void target
     return null as any
 }
 
@@ -149,14 +194,26 @@ function makeIsKind<O extends IVOp>(
 // recursion step. That's the per-level work that compounds with depth.
 // =============================================================================
 class Octo<
-    A extends IVOp, B extends IVOp, C extends IVOp, D extends IVOp,
-    E extends IVOp, F extends IVOp, G extends IVOp, H extends IVOp,
+    A extends IVOp,
+    B extends IVOp,
+    C extends IVOp,
+    D extends IVOp,
+    E extends IVOp,
+    F extends IVOp,
+    G extends IVOp,
+    H extends IVOp,
 > implements IVOp<'octo'> {
     readonly kind = 'octo' as const
     constructor(
-        readonly a: A, readonly b: B, readonly c: C, readonly d: D,
-        readonly e: E, readonly f: F, readonly g: G, readonly h: H,
-    ) { }
+        readonly a: A,
+        readonly b: B,
+        readonly c: C,
+        readonly d: D,
+        readonly e: E,
+        readonly f: F,
+        readonly g: G,
+        readonly h: H,
+    ) {}
     dtype(): HighestDataType<ReturnType<A['dtype']>, ReturnType<B['dtype']>> {
         return highestDataType(this.a.dtype(), this.b.dtype()) as any
     }
@@ -171,10 +228,21 @@ class Octo<
 // recursion level.
 // =============================================================================
 type WideDialect =
-    | 'pg14' | 'pg15' | 'pg16' | 'pg17'
-    | 'duckdb09' | 'duckdb10' | 'duckdb11'
-    | 'sqlite3' | 'mysql8' | 'clickhouse23'
-    | 'snowflake' | 'bigquery' | 'redshift' | 'trino' | 'spark'
+    | 'pg14'
+    | 'pg15'
+    | 'pg16'
+    | 'pg17'
+    | 'duckdb09'
+    | 'duckdb10'
+    | 'duckdb11'
+    | 'sqlite3'
+    | 'mysql8'
+    | 'clickhouse23'
+    | 'snowflake'
+    | 'bigquery'
+    | 'redshift'
+    | 'trino'
+    | 'spark'
 
 interface WideTarget<D extends WideDialect = WideDialect> {
     dialect: D
@@ -182,79 +250,109 @@ interface WideTarget<D extends WideDialect = WideDialect> {
     flags: { strict: boolean; ansi: boolean; experimental: boolean }
 }
 
-interface SqlOut { readonly sql: string; readonly params: readonly unknown[] }
+interface SqlOut {
+    readonly sql: string
+    readonly params: readonly unknown[]
+}
 
 const STRESS_RULES = [
     {
-        canHandle: (op: IVOp, t: WideTarget<'pg14'>): op is Lit => op.kind === 'lit' && t.dialect === 'pg14',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'pg14'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'pg14',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'pg15'>): op is Lit => op.kind === 'lit' && t.dialect === 'pg15',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'pg15'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'pg15',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'pg16'>): op is Lit => op.kind === 'lit' && t.dialect === 'pg16',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'pg16'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'pg16',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'pg17'>): op is Lit => op.kind === 'lit' && t.dialect === 'pg17',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'pg17'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'pg17',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'duckdb09'>): op is Lit => op.kind === 'lit' && t.dialect === 'duckdb09',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'duckdb09'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'duckdb09',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'duckdb10'>): op is Lit => op.kind === 'lit' && t.dialect === 'duckdb10',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'duckdb10'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'duckdb10',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'duckdb11'>): op is Lit => op.kind === 'lit' && t.dialect === 'duckdb11',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'duckdb11'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'duckdb11',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'sqlite3'>): op is Lit<Exclude<DataType, 'timestamp'>> =>
+        canHandle: (
+            op: IVOp,
+            t: WideTarget<'sqlite3'>,
+        ): op is Lit<Exclude<DataType, 'timestamp'>> =>
             op.kind === 'lit' && t.dialect === 'sqlite3' && op.dtype() !== 'timestamp',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'mysql8'>): op is Lit => op.kind === 'lit' && t.dialect === 'mysql8',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'mysql8'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'mysql8',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'clickhouse23'>): op is Lit => op.kind === 'lit' && t.dialect === 'clickhouse23',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'clickhouse23'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'clickhouse23',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'snowflake'>): op is Lit => op.kind === 'lit' && t.dialect === 'snowflake',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'snowflake'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'snowflake',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'bigquery'>): op is Lit => op.kind === 'lit' && t.dialect === 'bigquery',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'bigquery'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'bigquery',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'redshift'>): op is Lit => op.kind === 'lit' && t.dialect === 'redshift',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'redshift'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'redshift',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'trino'>): op is Lit => op.kind === 'lit' && t.dialect === 'trino',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'trino'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'trino',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
-        canHandle: (op: IVOp, t: WideTarget<'spark'>): op is Lit => op.kind === 'lit' && t.dialect === 'spark',
-        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] })
+        canHandle: (op: IVOp, t: WideTarget<'spark'>): op is Lit =>
+            op.kind === 'lit' && t.dialect === 'spark',
+        handle: (op: Lit): SqlOut => ({ sql: '?', params: [op.value] }),
     },
     {
         canHandle: makeIsKind<Add<IVOp, IVOp>>('add', op => [op.left, op.right]),
-        handle: (_op: Add<IVOp, IVOp>, _t: WideTarget): SqlOut => ({ sql: '(? + ?)', params: [] })
+        handle: (_op: Add<IVOp, IVOp>, _t: WideTarget): SqlOut => ({ sql: '(? + ?)', params: [] }),
     },
     {
-        canHandle: makeIsKind<Octo<IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp>>(
-            'octo', op => [op.a, op.b, op.c, op.d, op.e, op.f, op.g, op.h]),
-        handle: (_op: Octo<IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp>): SqlOut =>
-            ({ sql: 'octo(?,?,?,?,?,?,?,?)', params: [] })
+        canHandle: makeIsKind<Octo<IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp>>('octo', op => [
+            op.a,
+            op.b,
+            op.c,
+            op.d,
+            op.e,
+            op.f,
+            op.g,
+            op.h,
+        ]),
+        handle: (_op: Octo<IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp, IVOp>): SqlOut => ({
+            sql: 'octo(?,?,?,?,?,?,?,?)',
+            params: [],
+        }),
     },
 ] as const satisfies readonly CompilationRule<any, SqlOut>[]
 
@@ -286,17 +384,61 @@ const deep = new Add(new Add(new Add(new Add(new Add(new Add(o5, o5), o5), o5), 
 // calls. Removing all 10 calls below drops the file's check-time overhead
 // from +6.4s to +0.16s (measured on o5), so this is THE dominant cost.
 // =============================================================================
-compile(deep, { dialect: 'pg14', version: 14, flags: { strict: true, ansi: true, experimental: false } }, STRESS_RULES)
-compile(deep, { dialect: 'pg15', version: 15, flags: { strict: true, ansi: true, experimental: false } }, STRESS_RULES)
-compile(deep, { dialect: 'pg16', version: 16, flags: { strict: false, ansi: true, experimental: true } }, STRESS_RULES)
-compile(deep, { dialect: 'pg17', version: 17, flags: { strict: true, ansi: false, experimental: true } }, STRESS_RULES)
-compile(deep, { dialect: 'duckdb11', version: 11, flags: { strict: false, ansi: false, experimental: true } }, STRESS_RULES)
-compile(deep, { dialect: 'clickhouse23', version: 23, flags: { strict: true, ansi: false, experimental: true } }, STRESS_RULES)
+compile(
+    deep,
+    { dialect: 'pg14', version: 14, flags: { strict: true, ansi: true, experimental: false } },
+    STRESS_RULES,
+)
+compile(
+    deep,
+    { dialect: 'pg15', version: 15, flags: { strict: true, ansi: true, experimental: false } },
+    STRESS_RULES,
+)
+compile(
+    deep,
+    { dialect: 'pg16', version: 16, flags: { strict: false, ansi: true, experimental: true } },
+    STRESS_RULES,
+)
+compile(
+    deep,
+    { dialect: 'pg17', version: 17, flags: { strict: true, ansi: false, experimental: true } },
+    STRESS_RULES,
+)
+compile(
+    deep,
+    { dialect: 'duckdb11', version: 11, flags: { strict: false, ansi: false, experimental: true } },
+    STRESS_RULES,
+)
+compile(
+    deep,
+    {
+        dialect: 'clickhouse23',
+        version: 23,
+        flags: { strict: true, ansi: false, experimental: true },
+    },
+    STRESS_RULES,
+)
 
-void canHandle(STRESS_RULES, deep, { dialect: 'pg14', version: 14, flags: { strict: true, ansi: true, experimental: false } })
-void canHandle(STRESS_RULES, deep, { dialect: 'sqlite3', version: 3, flags: { strict: true, ansi: true, experimental: false } })
-void canHandle(STRESS_RULES, deep, { dialect: 'mysql8', version: 8, flags: { strict: true, ansi: true, experimental: false } })
-void canHandle(STRESS_RULES, deep, { dialect: 'spark', version: 3, flags: { strict: true, ansi: true, experimental: false } })
+void canHandle(STRESS_RULES, deep, {
+    dialect: 'pg14',
+    version: 14,
+    flags: { strict: true, ansi: true, experimental: false },
+})
+void canHandle(STRESS_RULES, deep, {
+    dialect: 'sqlite3',
+    version: 3,
+    flags: { strict: true, ansi: true, experimental: false },
+})
+void canHandle(STRESS_RULES, deep, {
+    dialect: 'mysql8',
+    version: 8,
+    flags: { strict: true, ansi: true, experimental: false },
+})
+void canHandle(STRESS_RULES, deep, {
+    dialect: 'spark',
+    version: 3,
+    flags: { strict: true, ansi: true, experimental: false },
+})
 
 // =============================================================================
 // AMPLIFIER 6: error path. A buried timestamp on sqlite forces `UnhandledOps`
@@ -309,4 +451,8 @@ const tsO1 = new Octo(leaf, leaf, leaf, leaf, leaf, leaf, leaf, tsLeaf)
 const tsO2 = new Octo(o1, o1, o1, o1, o1, o1, o1, tsO1)
 const tsDeep = new Add(new Add(new Add(o3, tsO2), o3), o3)
 // @ts-expect-error — sqlite rejects timestamp; MissingError names it
-compile(tsDeep, { dialect: 'sqlite3', version: 3, flags: { strict: true, ansi: true, experimental: false } }, STRESS_RULES)
+compile(
+    tsDeep,
+    { dialect: 'sqlite3', version: 3, flags: { strict: true, ansi: true, experimental: false } },
+    STRESS_RULES,
+)

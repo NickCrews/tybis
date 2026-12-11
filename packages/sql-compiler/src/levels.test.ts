@@ -25,7 +25,8 @@ describe('Level-boundary planner rules', () => {
     it('FROM + FILTER + GROUP -> single SELECT (filter before group is allowed)', () => {
         const q = penguins
             .filter(r => r.bill_length_mm.gt(40))
-            .groupBy(_r => ({ species: true })).agg({ cnt: ty.count() })
+            .groupBy(_r => ({ species: true }))
+            .agg({ cnt: ty.count() })
         expect(compileR(q)).toMatchInlineSnapshot(`
           {
             "params": [],
@@ -36,7 +37,8 @@ describe('Level-boundary planner rules', () => {
 
     it('FROM + GROUP + FILTER -> CTE chain (filter after group needs new level)', () => {
         const q = penguins
-            .groupBy(_r => ({ species: true })).agg({ cnt: ty.count() })
+            .groupBy(_r => ({ species: true }))
+            .agg({ cnt: ty.count() })
             .filter(r => r.cnt.gt(10))
         expect(compileR(q)).toMatchInlineSnapshot(`
           {
@@ -49,7 +51,8 @@ describe('Level-boundary planner rules', () => {
     it('FROM + DERIVE + GROUP -> CTE chain (group after derive)', () => {
         const q = penguins
             .derive(r => ({ bl_cm: r.bill_length_mm.div(10) }))
-            .groupBy(_r => ({ species: true })).agg(r => ({ avg_cm: r.bl_cm.mean() }))
+            .groupBy(_r => ({ species: true }))
+            .agg(r => ({ avg_cm: r.bl_cm.mean() }))
         expect(compileR(q)).toMatchInlineSnapshot(`
           {
             "params": [],
@@ -85,7 +88,8 @@ describe('Level-boundary planner rules', () => {
 
     it('FROM + GROUP + SORT + TAKE -> single SELECT', () => {
         const q = penguins
-            .groupBy(_r => ({ species: true })).agg({ cnt: ty.count() })
+            .groupBy(_r => ({ species: true }))
+            .agg({ cnt: ty.count() })
             .sort(r => r.cnt.desc())
             .take(5)
         expect(compileR(q)).toMatchInlineSnapshot(`
@@ -107,7 +111,10 @@ describe('Level-boundary planner rules', () => {
     })
 
     it('SORT emits NULLS FIRST/LAST when specified', () => {
-        const q = penguins.sort({ year: { dir: 'desc', nulls: 'last' }, species: { dir: 'asc', nulls: 'first' } })
+        const q = penguins.sort({
+            year: { dir: 'desc', nulls: 'last' },
+            species: { dir: 'asc', nulls: 'first' },
+        })
         expect(compileR(q)).toMatchInlineSnapshot(`
           {
             "params": [],
@@ -175,9 +182,11 @@ describe('Level-boundary planner rules', () => {
 
     it('three-level CTE chain', () => {
         const q = penguins
-            .groupBy(_r => ({ species: true })).agg({ cnt: ty.count() })
+            .groupBy(_r => ({ species: true }))
+            .agg({ cnt: ty.count() })
             .filter(r => r.cnt.gt(10))
-            .groupBy(_r => ({ species: true })).agg(r => ({ tot: (r.cnt as any).sum() }))
+            .groupBy(_r => ({ species: true }))
+            .agg(r => ({ tot: (r.cnt as any).sum() }))
         expect(compileR(q)).toMatchInlineSnapshot(`
           {
             "params": [],

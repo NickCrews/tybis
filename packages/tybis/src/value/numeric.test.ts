@@ -50,15 +50,27 @@ describe('Numeric Operations', () => {
 
             const op1 = new ops.AddOp(colInt8, colInt16)
             expect(op1.dtype()).toEqual({ typecode: 'int', size: 16, nullable: true })
-            expectTypeOf(op1.dtype()).toEqualTypeOf<{ typecode: 'int', size: 16, nullable: boolean }>()
+            expectTypeOf(op1.dtype()).toEqualTypeOf<{
+                typecode: 'int'
+                size: 16
+                nullable: boolean
+            }>()
 
             const op2 = new ops.AddOp(colInt16, colFloat32)
             expect(op2.dtype()).toEqual({ typecode: 'float', size: 32, nullable: true })
-            expectTypeOf(op2.dtype()).toEqualTypeOf<{ typecode: 'float', size: 32, nullable: boolean }>()
+            expectTypeOf(op2.dtype()).toEqualTypeOf<{
+                typecode: 'float'
+                size: 32
+                nullable: boolean
+            }>()
 
             const op3 = new ops.AddOp(colFloat32, scalarFloat64)
             expect(op3.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
-            expectTypeOf(op3.dtype()).toEqualTypeOf<{ typecode: 'float', size: 64, nullable: boolean }>()
+            expectTypeOf(op3.dtype()).toEqualTypeOf<{
+                typecode: 'float'
+                size: 64
+                nullable: boolean
+            }>()
         })
 
         it('should work with columnar expressions', () => {
@@ -70,7 +82,11 @@ describe('Numeric Operations', () => {
             expect(e.dshape()).toBe('columnar')
             expect(e.dtype()).toEqual({ typecode: 'float', size: 16, nullable: true })
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'float', size: 16, nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{
+                typecode: 'float'
+                size: 16
+                nullable: boolean
+            }>()
         })
 
         it('should work with scalar expressions', () => {
@@ -78,7 +94,11 @@ describe('Numeric Operations', () => {
             expect(e.dshape()).toBe('scalar')
             expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'float', size: 64, nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{
+                typecode: 'float'
+                size: 64
+                nullable: boolean
+            }>()
         })
     })
 
@@ -128,7 +148,10 @@ describe('Comparison Operations', () => {
             const q = table.derive(r => ({ is_five: r.f64a.eq(5) }))
             expect(q.cols.is_five.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(q.cols.is_five.dshape()).toEqual('columnar')
-            expectTypeOf(q.cols.is_five.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(q.cols.is_five.dtype()).toEqualTypeOf<{
+                typecode: 'boolean'
+                nullable: boolean
+            }>()
             expectTypeOf(q.cols.is_five.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -137,14 +160,14 @@ describe('Comparison Operations', () => {
             expect(e.dshape()).toBe('columnar')
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
         it('should have columnar shape when comparing scalar == columnar', () => {
             const e = ty.lit(5).eq(table.cols.f64a)
             expect(e.dshape()).toBe('columnar')
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should have scalar shape when comparing scalar == scalar', () => {
@@ -152,7 +175,7 @@ describe('Comparison Operations', () => {
             expect(e.dshape()).toBe('scalar')
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should have columnar shape when comparing columnar == columnar', () => {
@@ -160,16 +183,16 @@ describe('Comparison Operations', () => {
             expect(e.dshape()).toBe('columnar')
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should error when comparing incompatible types', () => {
             // @ts-expect-error
-            expect(() => ty.lit(5).eq("hello")).toThrow()
+            expect(() => ty.lit(5).eq('hello')).toThrow()
             // @ts-expect-error
             expect(() => table.cols.f64a.eq(table.cols.name)).toThrow()
             // @ts-expect-error
-            expect(() => table.cols.f64a.eq("hello")).toThrow()
+            expect(() => table.cols.f64a.eq('hello')).toThrow()
         })
     })
 
@@ -178,7 +201,10 @@ describe('Comparison Operations', () => {
             const q = table.derive(r => ({ is_greater: r.f64a.gt(5) }))
             expect(q.cols.is_greater.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(q.cols.is_greater.dshape()).toBe('columnar')
-            expectTypeOf(q.cols.is_greater.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(q.cols.is_greater.dtype()).toEqualTypeOf<{
+                typecode: 'boolean'
+                nullable: boolean
+            }>()
             expectTypeOf(q.cols.is_greater.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -197,7 +223,10 @@ describe('Comparison Operations', () => {
             const q = table.derive(r => ({ is_ge: r.f64a.ge(10) }))
             expect(q.cols.is_ge.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(q.cols.is_ge.dshape()).toBe('columnar')
-            expectTypeOf(q.cols.is_ge.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(q.cols.is_ge.dtype()).toEqualTypeOf<{
+                typecode: 'boolean'
+                nullable: boolean
+            }>()
             expectTypeOf(q.cols.is_ge.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -216,7 +245,10 @@ describe('Comparison Operations', () => {
             const q = table.derive(r => ({ is_less: r.f64a.lt(20) }))
             expect(q.cols.is_less.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(q.cols.is_less.dshape()).toBe('columnar')
-            expectTypeOf(q.cols.is_less.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(q.cols.is_less.dtype()).toEqualTypeOf<{
+                typecode: 'boolean'
+                nullable: boolean
+            }>()
             expectTypeOf(q.cols.is_less.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -235,7 +267,10 @@ describe('Comparison Operations', () => {
             const q = table.derive(r => ({ is_le: r.f64a.le(20) }))
             expect(q.cols.is_le.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(q.cols.is_le.dshape()).toBe('columnar')
-            expectTypeOf(q.cols.is_le.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(q.cols.is_le.dtype()).toEqualTypeOf<{
+                typecode: 'boolean'
+                nullable: boolean
+            }>()
             expectTypeOf(q.cols.is_le.dshape()).toEqualTypeOf<'columnar'>()
         })
 

@@ -4,7 +4,7 @@
 
 tybis represents expressions/queries as trees of typed ops (`IVOp` for value-level
 operations, `IROp` for relational ones). Each op holds a
-`DataType` and `DataShape` both statically *and* at runtime.
+`DataType` and `DataShape` both statically _and_ at runtime.
 A `Compiler` is anything that takes an op tree and produces an output:
 SQL text for `SqlCompiler` subclasses,
 PRQL text for `PrqlCompiler`,
@@ -35,6 +35,7 @@ compilers without modifying core, and the four combinations
 {core, 3rd-party} × {core, 3rd-party} all compose.
 
 **Examples.**
+
 - An analytics company ships `@acme/tybis-ml` with a `KMeansOp`.
   @acme corp writes the code so that the duckb compiler knows how to compile this op.
   End users feed trees containing `KMeansOp` to the existing core
@@ -56,6 +57,7 @@ op union (`BuiltinVOp`) currently exported is a forcing function — it
 is the single biggest barrier to plugins today.
 
 **Prior art.**
+
 - **Ibis (Python)**: closed core op set; user-defined ops require
   registering compile rules in every backend, often via PRs.
 - **SQLAlchemy**: the `@compiles(MyOp, 'postgresql')` decorator solves
@@ -68,10 +70,11 @@ is the single biggest barrier to plugins today.
 
 #### R2. op-declares-self
 
-**One-liner.** An op declares *its own identity* (kind, semantics,
+**One-liner.** An op declares _its own identity_ (kind, semantics,
 data shape). It does NOT declare which compilers can handle it.
 
 **Examples.**
+
 - `class UpperOp { kind = 'upper'; ... }` says what it is, never
   `supports = ['ansi', 'duckdb']`.
 - A new `JsonExtractOp` doesn't list compilers in its definition;
@@ -82,26 +85,29 @@ that handle it grows over time. If the op named its compilers, every
 new compiler would force an edit to every op.
 
 **Prior art.**
+
 - **Ibis**, **SQLAlchemy**, **Calcite**: all agree on this direction.
   Ops are nouns; compilers/visitors are verbs.
 
 #### R3. dialect-safety
 
 **One-liner.** Passing an op tree to a compiler that cannot handle
-some op in the tree is a *type* error (and a runtime error).
+some op in the tree is a _type_ error (and a runtime error).
 
 **Examples.**
+
 - `sqliteCompiler.compile(tree)` where `tree` contains a
   `ArrayLengthOp` produces a TS compile-time error (sqlite doesn't have an array datatype).
 - Lint and CI reject the code before it ships.
 
 **Why it matters.** Similar to the core point of ibis, with datatype/schema tracking,
-  we want catchable errors caught earlier. This is an even more nuanced sort of bug though:
-  most developers know about types and how you can't `"hello" - "world"`.
-  But knowing that some ops compile on some backends is a much less well known,
-  and is a common issue seen on the ibis issue tracker.
+we want catchable errors caught earlier. This is an even more nuanced sort of bug though:
+most developers know about types and how you can't `"hello" - "world"`.
+But knowing that some ops compile on some backends is a much less well known,
+and is a common issue seen on the ibis issue tracker.
 
 **Prior art.**
+
 - **Drizzle**, **Kysely**: per-driver typing means dialect-only
   features fail to type-check against the wrong driver. Strong.
 - **Ibis**: validates only when compiling an op to a backend.
@@ -122,6 +128,7 @@ some op in the tree is a *type* error (and a runtime error).
 into an equivalent tree with the same static type guarantees.
 
 **Examples.**
+
 - Frontend constructs a tree with `col('age').gt(18)`,
   `JSON.stringify`s it, posts to backend; backend rehydrates and
   compiles to SQL.
@@ -131,6 +138,7 @@ into an equivalent tree with the same static type guarantees.
 **Why it matters.** For building and storing user-facing queries.
 
 **Prior art.**
+
 - **Substrait**: standardized JSON/protobuf representation of query
   plans, with explicit cross-engine portability as its raison d'être.
 - **Ibis**: has IR pickling, less convenient JSON, no stability
@@ -146,6 +154,7 @@ type carries the same kind set as if it had been constructed in code.
 This is hard in general.
 
 **Examples.**
+
 - `const tree = parseOp(json)` should yield something with
   `tree.__kinds` (or equivalent) inferred as `'add' | 'lit_int'` —
   not `string`.
@@ -158,12 +167,13 @@ type-system hole: every deserialized tree is effectively a
 crosses a process boundary.
 
 **Prior art.**
+
 - **Zod** in the TS world parses to typed
   values but kind unions across the boundary are usually `any`.
 - **Substrait** consumers in typed languages typically code-gen
   per-kind classes from the IDL.
 - No system gets this fully right. Realistically tybis would need
-  a `parse<Allowed>(json)` that *validates* at runtime against an
+  a `parse<Allowed>(json)` that _validates_ at runtime against an
   expected kind union; type inference flows from the call site.
 
 #### R6. wire-stability
@@ -172,6 +182,7 @@ crosses a process boundary.
 Breaking changes require a major version bump and a migration path.
 
 **Examples.**
+
 - A query stored as JSON last year still compiles this year, or
   fails with a precise "deprecated since v3.0" error.
 - A 3rd-party op published in `@acme/tybis-ml v1.0.0` keeps the same
@@ -181,6 +192,7 @@ Breaking changes require a major version bump and a migration path.
 stable. Without R6, stored queries become time bombs.
 
 **Prior art.**
+
 - **Substrait**: explicit version field, schema evolution rules.
 - **Ibis**: no IR stability guarantee — pickled IR breaks between
   versions, and it's a known footgun.
@@ -193,6 +205,7 @@ stable. Without R6, stored queries become time bombs.
 without their op-kind strings colliding catastrophically.
 
 **Examples.**
+
 - `@acme/tybis-ml` defines `'cluster_id'`; `@beta/tybis-geo` also
   defines `'cluster_id'`. Both load in the same program.
 - A package wants to publish an op for an experimental dialect
@@ -203,6 +216,7 @@ A naive ecosystem collapses to a coordination problem the first time
 two libraries pick the same word.
 
 **Prior art.**
+
 - **Calcite**: ops are fully-qualified Java class names — no
   collisions by construction.
 - **Ibis**, **sqlglot**: rely on convention; collisions happen and
@@ -221,6 +235,7 @@ two libraries pick the same word.
 produce another op tree (not a string).
 
 **Examples.**
+
 - Constant folding: `Add(Lit(1), Lit(2))` → `Lit(3)` before any
   compilation.
 - Predicate pushdown: `Filter(Filter(t, p1), p2)` → `Filter(t, And(p1, p2))`.
@@ -233,6 +248,7 @@ that buries the op semantics inside compiler methods locks out these
 consumers.
 
 **Prior art.**
+
 - **Calcite**: industrial-strength rewrite-rule engine (`RelOptRule`).
 - **Ibis**: pattern-based rewriting via `replace` and `match`.
 - **sqlglot**: AST-walker friendly, used for transpilation.
@@ -244,16 +260,18 @@ consumers.
 portable ones before a compiler sees them.
 
 **Examples.**
+
 - A `DuckdbListAggOp` is rewritten to `ArrayAgg` + a cast on
   compilers that don't natively support it.
 - A `DateDiffOp` lowers to `Sub(Cast(...), Cast(...))` on backends
   that only have arithmetic on epoch seconds.
 
 **Why it matters.** R3 (dialect safety) tells you when an op doesn't
-fit. R9 is the escape hatch: rather than reject, *transform*. This
+fit. R9 is the escape hatch: rather than reject, _transform_. This
 lets one logical query target many engines with one source of truth.
 
 **Prior art.**
+
 - **PRQL**: explicit normalization stage between parse and SQL emit.
 - **Ibis**: backend-specific rewrite phases (`compiler.rewrites`).
 - **Calcite**: lowering is the core idea of its planner.
@@ -265,17 +283,20 @@ dialects, PRQL, in-memory exec) via different compilers — without
 modifying the tree.
 
 **Examples.**
+
 - Same `Relation` instance compiled to `duckdbCompiler` for execution
   and `prqlCompiler` for display in the playground.
 - An in-browser executor runs the same tree against a tiny dataset
   for preview while the backend runs it against the real warehouse.
 
 **Why it matters.** tybis already does this (SqlCompiler subclasses
-+ PrqlCompiler). The op typing must not assume a single target;
-"this tree is compatible with these targets" needs to be a
-multi-valued type, not a single tag.
+
+- PrqlCompiler). The op typing must not assume a single target;
+  "this tree is compatible with these targets" needs to be a
+  multi-valued type, not a single tag.
 
 **Prior art.**
+
 - **Ibis**: 20+ backends from one tree.
 - **PRQL**: compiles to 8+ SQL dialects.
 - **sqlglot**: transpiles between dialects.
@@ -287,6 +308,7 @@ multi-valued type, not a single tag.
 the static type alone, without running anything.
 
 **Examples.**
+
 - `type UsedKinds = AllKindsOf<typeof tree>` is a usable, readable union.
 - A custom lint rule reads tree types to enforce policy at PR review.
 
@@ -295,8 +317,9 @@ documentation generation, and reasoning about which ops a query
 depends on without executing.
 
 **Prior art.**
+
 - Most query systems: runtime walkers only.
-- **Drizzle / Kysely**: rich return-type inference but the *contents*
+- **Drizzle / Kysely**: rich return-type inference but the _contents_
   of a query are not enumerable at the type level.
 
 #### R12. lint-rules
@@ -305,6 +328,7 @@ depends on without executing.
 shared modules" can be enforced statically.
 
 **Examples.**
+
 - A module annotated `/** @cross-dialect */` is allowed to use only
   the portable kind set.
 - CI rejects `duckdb_*` ops appearing in code paths flagged for
@@ -315,6 +339,7 @@ DuckDB for dev and another deploys to Postgres: catching the bug
 once, at lint time, beats catching it ten times in runtime errors.
 
 **Prior art.**
+
 - **ESLint custom rules**: can check AST patterns, weak on
   type-level info.
 - **Drizzle / Kysely**: rely on driver-specific types to enforce
@@ -331,6 +356,7 @@ extensions, determinism, cost, and ANSI conformance are separate
 axes that the type system should be able to model.
 
 **Examples.**
+
 - `JsonbExtractOp` requires Postgres ≥ 12.
 - `PgTrgmSimilarityOp` requires the `pg_trgm` extension loaded.
 - `RandomOp` is non-deterministic — banned in materialized views.
@@ -340,6 +366,7 @@ axes that the type system should be able to model.
 of these. Real-world SQL compatibility is multi-dimensional.
 
 **Prior art.**
+
 - **Ibis**: backend capability flags (`backend.supports('window')`).
 - **sqlglot**: dialect feature flags.
 - **Calcite**: rich `SqlFeature` enumeration.
@@ -351,6 +378,7 @@ of these. Real-world SQL compatibility is multi-dimensional.
 implementations; the compiler picks the best available.
 
 **Examples.**
+
 - `MedianOp` compiles to `median(x)` on DuckDB, but to a
   `percentile_cont(0.5)` window expression on Postgres, and to a
   manual `ROW_NUMBER` trick on engines without either.
@@ -361,6 +389,7 @@ difference forces a new op kind, which blows up R1 (extensibility)
 and forces consumers to know low-level dialect specifics.
 
 **Prior art.**
+
 - **Ibis**: per-backend overrides for shared ops (the whole point).
 - **PRQL**: dialect-specific emit rules for common abstractions.
 - **sqlglot**: transformations parameterized by dialect.
@@ -376,6 +405,7 @@ existing `DataType` and `DataShape` generics on every op (which are
 both static parameters and runtime fields).
 
 **Examples.**
+
 - `AddOp<DS1, DS2, DT1, DT2>` already threads four type params.
   Adding a fifth `Kinds` parameter cannot make signatures
   unmanageable.
@@ -388,6 +418,7 @@ double the surface area; approaches that thread one more generic
 compose well with what is already there.
 
 **Prior art.**
+
 - **Drizzle / Kysely / Effect SQL**: deep phantom-generic stacking
   is the TS-ecosystem norm. The pain points (hover-readability,
   inference depth) are well-known.
@@ -399,6 +430,7 @@ in `group`, scalar-vs-columnar, schema visibility through derive
 shadowing) must keep working.
 
 **Examples.**
+
 - `SumOp` is scalar-only; the planner already errors when used
   outside an aggregate context. Dialect typing should not break this.
 - `col('x').sum()` retains its `dshape='scalar'` regardless of which
@@ -409,6 +441,7 @@ several more orthogonal ones already in the codebase. The new layer
 must add, not replace.
 
 **Prior art.**
+
 - Same as R15.
 
 ---
@@ -421,6 +454,7 @@ must add, not replace.
 a typical op, comparable to today.
 
 **Examples.**
+
 - Today: `class UpperOp extends BaseVOp<DTString, DS> { kind = 'upper' as const; constructor(operand) {…} }` — ~3 meaningful lines.
 - The new system should not push this past ~5 lines for the common case.
 
@@ -429,6 +463,7 @@ across hundreds of ops. Approaches that demand a phantom parameter
 per child generic start to bite here.
 
 **Prior art.**
+
 - **SQLAlchemy**: heavy (subclass + separate `@compiles`).
 - **Ibis**: medium (rich type signatures).
 - **Drizzle / Kysely escape hatches**: very light, untyped.
@@ -440,15 +475,16 @@ per child generic start to bite here.
 casts: `op.value`, `op.left`, etc., are typed.
 
 **Examples.**
+
 - `lit_int: (op) => String(op.value)` — `op.value` is `number`, not
   `unknown`.
-- `add: (op, rec) => f\`(${rec(op.left)} + ${rec(op.right)})\`` —
-  `op.left` is a typed sub-op.
+- `add: (op, rec) => f\`(${rec(op.left)} + ${rec(op.right)})\``—`op.left` is a typed sub-op.
 
 **Why it matters.** A compiler is a wall of handler bodies. Casts at
 every entry are tedious and error-prone.
 
 **Prior art.**
+
 - **SQLAlchemy**: handler receives a typed expression node.
 - **Ibis**: same.
 - **Visitor patterns generally**: yes.
@@ -456,9 +492,10 @@ every entry are tedious and error-prone.
 #### R19. exhaustiveness
 
 **One-liner.** "You forgot a handler for kind `foo`" is a single,
-clear error at the compiler's *definition*, not at the call site.
+clear error at the compiler's _definition_, not at the call site.
 
 **Examples.**
+
 - Removing `upper` from a `Compiler<Kinds>` produces an error on the
   handler-record literal: `Property 'upper' is missing`.
 - Adding a new core op surfaces the gap in every dialect compiler
@@ -469,6 +506,7 @@ Adding an op to core becomes a one-line change that surfaces every
 downstream compiler that hasn't updated.
 
 **Prior art.**
+
 - **Rust match-exhaustiveness on enums**: the gold standard.
 - **TS discriminated unions**: works on closed unions. The
   difficulty here is keeping the union open (R1) while still
@@ -480,6 +518,7 @@ downstream compiler that hasn't updated.
 pair, the message names the offending kind(s) in plain English.
 
 **Examples.**
+
 - Good: `Compiler 'PostgresCompiler' is missing handler(s) for: 'duckdb_hash'`.
 - Bad: `Type 'IVOp<'duckdb_hash' | 'lit_int'>' is not assignable to parameter of type 'IVOp<never>'`.
 
@@ -489,6 +528,7 @@ errors (e.g. `\`missing duckdb impl for: ${...}\``) are far better
 ergonomically than ones that fail with raw assignability mismatches.
 
 **Prior art.**
+
 - **Drizzle / Kysely**: cited often as having opaque errors on
   complex queries.
 - **Effect**: invests heavily in `@ts-message`-style error tags.
@@ -500,6 +540,7 @@ or machine-readable metadata: description, since-version,
 deprecation, examples, references.
 
 **Examples.**
+
 - Hover over `DuckdbHashOp` in the playground shows: "Added in
   duckdb-tybis v1.2. SHA-256 hash. See duckdb docs at …".
 - A docs generator reads metadata to build the op reference.
@@ -509,6 +550,7 @@ infrastructure. If metadata has to live in a separate place from the
 op definition, it rots.
 
 **Prior art.**
+
 - **Ibis**: docstrings on op classes.
 - **Calcite**: rich operator metadata.
 - **GraphQL SDL**: directives on types/fields.
@@ -519,6 +561,7 @@ op definition, it rots.
 at both runtime (introspection) and at the type level.
 
 **Examples.**
+
 - `supports(duckdbCompiler, op)` → `boolean`.
 - `Supports<typeof duckdbCompiler, typeof op)` → `true` | `false`.
 - A `KindsHandledBy<typeof duckdbCompiler>` type alias exposes the
@@ -529,6 +572,7 @@ operations per backend, fallback selection for R14, lint rules for
 R12) all want to ask this question.
 
 **Prior art.**
+
 - **Ibis**: `backend.supports(op_type)`.
 - **sqlglot**: `dialect.has_feature(...)`.
 
@@ -543,6 +587,7 @@ budget — a few hundred milliseconds for a non-trivial query, single-
 digit seconds for whole-repo `tsc`.
 
 **Examples.**
+
 - A 50-deep op tree (joins of joins of derives) does not produce
   `Type instantiation is excessively deep and possibly infinite`.
 - A monorepo importing tybis does not double its CI typecheck time.
@@ -553,6 +598,7 @@ it up front. Recursive conditional types like `AllKindsOf` have a
 known TS depth cap and need to be designed within it.
 
 **Prior art.**
+
 - **Drizzle / Kysely**: cautionary tales.
 - **Effect**: pays serious attention to type-check cost.
 
@@ -562,6 +608,7 @@ known TS depth cap and need to be designed within it.
 in the final bundle.
 
 **Examples.**
+
 - A web-only tybis user who never imports the Postgres compiler does
   not pay for its handlers in their bundle.
 - A consumer using only 10 of 80 core ops can tree-shake the rest.
@@ -572,6 +619,7 @@ there. Designs that wire everything together at module load via
 `register()` side effects defeat tree-shaking.
 
 **Prior art.**
+
 - **Drizzle**: explicitly designed for ESM tree-shaking.
 - **Kysely**: same.
 - **Ibis**: irrelevant (Python).

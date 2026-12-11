@@ -58,6 +58,7 @@ console.log(toSql(result).sql)
 ```
 
 Tybis does NOT:
+
 - Provide DDL or DML constructs, eg `INSERT` or `CREATE TABLE`. We focus the equivalent of `SELECT`.
   But, tybis is designed to be extensible, eg you can do `CREATE TABLE AS ${penguins.filter(r => r.bill_length_mm.gt(40)).toSql()}`
 
@@ -117,8 +118,8 @@ If you just need to pick (or drop) existing columns, use the plain-object form:
 
 ```typescript
 orders.select({
-    order_id: true,   // keep
-    amount: true,     // keep
+    order_id: true, // keep
+    amount: true, // keep
     customer_id: false, // explicitly drop (any column not mentioned is also dropped)
 })
 ```
@@ -200,23 +201,19 @@ If you're grouping by existing columns, use the plain-object form of `groupBy`.
 Use the callback form of `agg` when your aggregations reference columns:
 
 ```typescript
-orders
-    .groupBy({ customer_id: true })
-    .agg(r => ({
-        order_count: ty.count(),
-        total_spent: r.amount.sum(),
-        max_order: r.amount.max(),
-    }))
-// A relation with columns customer_id, order_count, total_spent, and max_order 
+orders.groupBy({ customer_id: true }).agg(r => ({
+    order_count: ty.count(),
+    total_spent: r.amount.sum(),
+    max_order: r.amount.max(),
+}))
+// A relation with columns customer_id, order_count, total_spent, and max_order
 ```
 
 Use the callback form of `groupBy` when you need to compute grouping keys from column expressions.
 Use the plain-object form of `agg` when your aggregations don't reference columns:
 
 ```typescript
-orders
-    .groupBy(r => ({ amount_bucket: r.amount.div(100) }))
-    .agg({ order_count: ty.count() })
+orders.groupBy(r => ({ amount_bucket: r.amount.div(100) })).agg({ order_count: ty.count() })
 // A relation with columns amount_bucket and order_count
 ```
 
@@ -228,16 +225,14 @@ Each also exists as a method on expressions, eg `ty.sum(r.amount)` is the same a
 `count()` with no argument counts rows, like SQL's `COUNT(*)`; `count(expr)` counts the non-null values of `expr`.
 
 ```typescript
-orders
-    .groupBy({ customer_id: true })
-    .agg(r => ({
-        n: ty.count(),
-        n_placed: r.placed_at.count(),
-        total: ty.sum(r.amount),
-        average: ty.mean(r.amount),
-        first_order: ty.min(r.placed_at),
-        last_order: ty.max(r.placed_at),
-    }))
+orders.groupBy({ customer_id: true }).agg(r => ({
+    n: ty.count(),
+    n_placed: r.placed_at.count(),
+    total: ty.sum(r.amount),
+    average: ty.mean(r.amount),
+    first_order: ty.min(r.placed_at),
+    last_order: ty.max(r.placed_at),
+}))
 ```
 
 ## Type Safety
@@ -255,9 +250,7 @@ t.filter(r => r.z.gt(0))
 Schema changes from all methods, such as `groupBy` and `derive` are also tracked:
 
 ```typescript
-const result = t
-    .groupBy(r => ({ x: true }))
-    .agg(r => ({ mean_y: r.y.mean() }))
+const result = t.groupBy(r => ({ x: true })).agg(r => ({ mean_y: r.y.mean() }))
 // result: Relation<{ x: 'int32', mean_y: 'float64' }>
 ```
 
@@ -279,7 +272,7 @@ But there were a few things that I learned while working and using ibis daily:
 - I like in ibis the separation between an Operation, eg `Add(left, right)`,
   and the actual compilation step of turning that into eg SQL.
   That is what allows ibis to target different SQL backends, and even non-sql backends
-  like polars. 
+  like polars.
   It also allows for optimization and rewrite steps to be injected
   after the expression is built but before it is compiled.
   Tybis should do the same.

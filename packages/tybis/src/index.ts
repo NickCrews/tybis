@@ -6,7 +6,7 @@ export {
     type IROp,
     schema,
     type Schema,
-    type InferSchema
+    type InferSchema,
 } from './relation/index.js'
 export type { Compiler } from './compilers/base.js'
 export {

@@ -20,11 +20,13 @@ describe('ty.table()', () => {
         expect(t.schema.species).toEqual({ typecode: 'string', nullable: true })
         expect(t.schema.year).toEqual({ typecode: 'int', size: 32, nullable: true })
         expect(t.schema.bill_length_mm).toEqual({ typecode: 'float', size: 64, nullable: true })
-        expectTypeOf(t).toMatchTypeOf<ty.Relation<{
-            species: dt.DTString
-            year: dt.DTInt<32>
-            bill_length_mm: dt.DTFloat<64>
-        }>>()
+        expectTypeOf(t).toMatchTypeOf<
+            ty.Relation<{
+                species: dt.DTString
+                year: dt.DTInt<32>
+                bill_length_mm: dt.DTFloat<64>
+            }>
+        >()
     })
 
     describe('table name', () => {
@@ -44,7 +46,9 @@ describe('ty.table()', () => {
         })
 
         it('rejects a string containing a dot', () => {
-            expect(() => ty.table('myschema.mytable', sch)).toThrowErrorMatchingInlineSnapshot(`[Error: Table name "myschema.mytable" contains '.', which is ambiguous. For a qualified name pass an array of identifiers, eg ["myschema","mytable"]. For a table whose name contains a dot, pass it as a one-element array, eg ["myschema.mytable"].]`)
+            expect(() => ty.table('myschema.mytable', sch)).toThrowErrorMatchingInlineSnapshot(
+                `[Error: Table name "myschema.mytable" contains '.', which is ambiguous. For a qualified name pass an array of identifiers, eg ["myschema","mytable"]. For a table whose name contains a dot, pass it as a one-element array, eg ["myschema.mytable"].]`,
+            )
         })
 
         it('rejects empty names', () => {
@@ -59,7 +63,9 @@ describe('ty.table()', () => {
 describe('Relation.cols', () => {
     it('throws when accessing a non-existent column with no close match', () => {
         // @ts-expect-error — 'totally_unknown_column' is not in the schema
-        expect(() => penguins.cols.totally_unknown_column).toThrow("Column 'totally_unknown_column' does not exist")
+        expect(() => penguins.cols.totally_unknown_column).toThrow(
+            "Column 'totally_unknown_column' does not exist",
+        )
     })
 
     it('throws with a typo suggestion when a close column exists', () => {
@@ -70,14 +76,18 @@ describe('Relation.cols', () => {
     it('throws with a typo suggestion in filter callback', () => {
         expect(() =>
             // @ts-expect-error — 'yeer' is not in the schema
-            penguins.filter(r => r.yeer.gt(2000))
+            penguins.filter(r => r.yeer.gt(2000)),
         ).toThrow("Did you mean 'year'?")
     })
 
     it('throws without suggestion for completely unrelated column', () => {
         const err = (() => {
             // @ts-expect-error — 'xyz' is not in the schema
-            try { const _ = penguins.cols.xyz } catch (e) { return e as Error }
+            try {
+                const _ = penguins.cols.xyz
+            } catch (e) {
+                return e as Error
+            }
         })()
         expect(err?.message).toContain("Column 'xyz' does not exist")
         expect(err?.message).not.toContain('Did you mean')
@@ -105,21 +115,25 @@ describe('Relation.select()', () => {
     it('throws an error if no arguments are provided', () => {
         // @ts-expect-error
         expect(() => penguins.select()).toThrowError(
-            "select() requires a mapping object or callback"
+            'select() requires a mapping object or callback',
         )
     })
 
     it('throws an error if the selection is empty', () => {
         expect(() => penguins.select(() => ({}))).toThrowError(
-            "select() requires at least one expression"
+            'select() requires at least one expression',
         )
     })
 
     it('throws an error if shorthand is used for a missing column', () => {
         // @ts-expect-error throws with plain object
-        expect(() => penguins.select({ missing: true })).toThrowError("Cannot select 'missing': column does not exist.")
+        expect(() => penguins.select({ missing: true })).toThrowError(
+            "Cannot select 'missing': column does not exist.",
+        )
         // @ts-expect-error throws with callback
-        expect(() => penguins.select(_r => ({ missing: true }))).toThrowError("Cannot select 'missing': column does not exist.")
+        expect(() => penguins.select(_r => ({ missing: true }))).toThrowError(
+            "Cannot select 'missing': column does not exist.",
+        )
     })
 
     it('can select from the existing relation with no callback', () => {
@@ -157,11 +171,13 @@ describe('Relation.select()', () => {
         expect(result.schema.is_recent).toEqual({ typecode: 'boolean', nullable: true })
         expect('bill_length_mm' in result.schema).toBe(false)
 
-        expectTypeOf(result).toMatchTypeOf<ty.Relation<{
-            species_alias: { typecode: 'string', nullable: boolean }
-            is_recent: { typecode: 'boolean', nullable: boolean }
-        }>>()
-        expectTypeOf<typeof result['schema']>().not.toHaveProperty('bill_length_mm')
+        expectTypeOf(result).toMatchTypeOf<
+            ty.Relation<{
+                species_alias: { typecode: 'string'; nullable: boolean }
+                is_recent: { typecode: 'boolean'; nullable: boolean }
+            }>
+        >()
+        expectTypeOf<(typeof result)['schema']>().not.toHaveProperty('bill_length_mm')
     })
 
     it('shorthand `true` keeps an existing column', () => {
@@ -180,12 +196,14 @@ describe('Relation.select()', () => {
         expect('bill_length_mm' in result.schema).toBe(false)
         expect('year' in result.schema).toBe(false)
 
-        expectTypeOf(result).toMatchTypeOf<ty.Relation<{
-            species: { typecode: 'string', nullable: boolean }
-            is_recent: { typecode: 'boolean', nullable: boolean }
-        }>>()
-        expectTypeOf<typeof result['schema']>().not.toHaveProperty('bill_length_mm')
-        expectTypeOf<typeof result['schema']>().not.toHaveProperty('year')
+        expectTypeOf(result).toMatchTypeOf<
+            ty.Relation<{
+                species: { typecode: 'string'; nullable: boolean }
+                is_recent: { typecode: 'boolean'; nullable: boolean }
+            }>
+        >()
+        expectTypeOf<(typeof result)['schema']>().not.toHaveProperty('bill_length_mm')
+        expectTypeOf<(typeof result)['schema']>().not.toHaveProperty('year')
     })
 
     it('shorthand `false` drops a column', () => {
@@ -203,11 +221,13 @@ describe('Relation.select()', () => {
         expect('year' in result.schema).toBe(false)
         expect('bill_length_mm' in result.schema).toBe(false)
 
-        expectTypeOf(result).toMatchTypeOf<ty.Relation<{
-            species: { typecode: 'string', nullable: boolean }
-        }>>()
-        expectTypeOf<typeof result['schema']>().not.toHaveProperty('year')
-        expectTypeOf<typeof result['schema']>().not.toHaveProperty('bill_length_mm')
+        expectTypeOf(result).toMatchTypeOf<
+            ty.Relation<{
+                species: { typecode: 'string'; nullable: boolean }
+            }>
+        >()
+        expectTypeOf<(typeof result)['schema']>().not.toHaveProperty('year')
+        expectTypeOf<(typeof result)['schema']>().not.toHaveProperty('bill_length_mm')
     })
 
     it('accepts a direct mapping object without callback', () => {
@@ -241,7 +261,9 @@ describe('Relation.select()', () => {
 
 describe('Relation.take()', () => {
     it('throws for negative n', () => {
-        expect(() => penguins.take(-1)).toThrow('TakeOp requires a non-negative integer for n, got -1')
+        expect(() => penguins.take(-1)).toThrow(
+            'TakeOp requires a non-negative integer for n, got -1',
+        )
     })
 
     it('preserves schema through take', () => {
@@ -259,14 +281,16 @@ describe('Relation.derive()', () => {
         }))
         expect(q.cols.half_bill.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
         expect(q.cols.double_bill.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
-        expectTypeOf(q).toMatchTypeOf<ty.Relation<{
-            species: dt.DTString
-            year: dt.DTInt<32>
-            bill_length_mm: dt.DTFloat<64>
-            active: dt.DTBoolean
-            half_bill: dt.DTFloat<64>
-            double_bill: dt.DTFloat<64>
-        }>>()
+        expectTypeOf(q).toMatchTypeOf<
+            ty.Relation<{
+                species: dt.DTString
+                year: dt.DTInt<32>
+                bill_length_mm: dt.DTFloat<64>
+                active: dt.DTBoolean
+                half_bill: dt.DTFloat<64>
+                double_bill: dt.DTFloat<64>
+            }>
+        >()
     })
 
     it('overrides an existing column when derive uses same name', () => {
@@ -294,13 +318,19 @@ describe('Relation.derive()', () => {
 
         expect(result.schema.ratio).toEqual({ typecode: 'float', size: 64, nullable: true })
         expect(result.schema.species).toEqual({ typecode: 'string', nullable: true })
-        expect(result.schema.bill_length_mm).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expect(result.schema.bill_length_mm).toEqual({
+            typecode: 'float',
+            size: 64,
+            nullable: true,
+        })
 
-        expectTypeOf(result).toMatchTypeOf<ty.Relation<{
-            species: { typecode: 'string', nullable: boolean }
-            bill_length_mm: { typecode: 'float', size: 64, nullable: boolean }
-            ratio: { typecode: 'float', size: 64, nullable: boolean }
-        }>>()
+        expectTypeOf(result).toMatchTypeOf<
+            ty.Relation<{
+                species: { typecode: 'string'; nullable: boolean }
+                bill_length_mm: { typecode: 'float'; size: 64; nullable: boolean }
+                ratio: { typecode: 'float'; size: 64; nullable: boolean }
+            }>
+        >()
     })
 
     it('accepts a direct mapping object without callback', () => {
@@ -327,23 +357,23 @@ describe('GroupedRelation.agg() validation', () => {
                 // @ts-expect-error — columnar expr is not assignable to scalar aggregation
                 .agg(r => ({
                     bad: r.bill_length_mm,
-                }))
+                })),
         ).toThrow("Aggregation 'bad' must be a scalar expression")
     })
     it('groupBy().agg() reduces schema to key columns and aggregations', () => {
-        const q = penguins
-            .groupBy(_r => ({ species: true }))
-            .agg({ n: ty.count() })
+        const q = penguins.groupBy(_r => ({ species: true })).agg({ n: ty.count() })
         expect('species' in q.schema).toBe(true)
         expect('n' in q.schema).toBe(true)
         expect('bill_length_mm' in q.schema).toBe(false)
         expect('year' in q.schema).toBe(false)
-        expectTypeOf(q).toMatchTypeOf<ty.Relation<{
-            species: dt.DTString
-            n: dt.DTInt<64>
-        }>>()
-        expectTypeOf<typeof q['schema']>().not.toHaveProperty('bill_length_mm')
-        expectTypeOf<typeof q['schema']>().not.toHaveProperty('year')
+        expectTypeOf(q).toMatchTypeOf<
+            ty.Relation<{
+                species: dt.DTString
+                n: dt.DTInt<64>
+            }>
+        >()
+        expectTypeOf<(typeof q)['schema']>().not.toHaveProperty('bill_length_mm')
+        expectTypeOf<(typeof q)['schema']>().not.toHaveProperty('year')
     })
 })
 
@@ -353,7 +383,6 @@ describe('Relation.filter()', () => {
         expect(q.schema).toEqual(penguins.schema)
         expectTypeOf(q.schema).toEqualTypeOf(penguins.schema)
     })
-
 })
 
 describe('Relation.sort()', () => {
@@ -384,7 +413,7 @@ describe('Relation.sort()', () => {
     it('throws with typo suggestion for unknown column in object form', () => {
         // @ts-expect-error — 'yeer' is not in the schema
         expect(() => penguins.sort({ yeer: 'desc' })).toThrowError(
-            "Cannot sort by 'yeer': column does not exist. Did you mean 'year'?"
+            "Cannot sort by 'yeer': column does not exist. Did you mean 'year'?",
         )
     })
 
@@ -400,9 +429,7 @@ describe('Relation.sort()', () => {
 
 describe('Relation.groupBy()', () => {
     it('accepts plain-object form', () => {
-        const q = penguins
-            .groupBy({ species: true })
-            .agg({ n: ty.count() })
+        const q = penguins.groupBy({ species: true }).agg({ n: ty.count() })
         expect('species' in q.schema).toBe(true)
         expect('n' in q.schema).toBe(true)
     })
@@ -410,7 +437,7 @@ describe('Relation.groupBy()', () => {
     it('throws with typo suggestion for unknown column in object form', () => {
         expect(() =>
             // @ts-expect-error — 'specie' is not in the schema
-            penguins.groupBy({ specie: true }).agg({ n: ty.count() })
+            penguins.groupBy({ specie: true }).agg({ n: ty.count() }),
         ).toThrowError("Cannot group by 'specie': column does not exist. Did you mean 'species'?")
     })
 })

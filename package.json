@@ -1,9 +1,6 @@
 {
   "name": "tybis-monorepo",
   "private": true,
-  "engines": {
-    "node": ">=20"
-  },
   "scripts": {
     "lint": "oxlint --report-unused-disable-directives",
     "format": "oxfmt",
@@ -15,6 +12,13 @@
     "playground": "pnpm --filter tybis-playground dev",
     "playground:build": "pnpm build && pnpm --filter tybis-playground build",
     "playground:deploy": "pnpm playground:build && pnpm --filter tybis-playground deploy"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "pnpm": {
     "ignoredBuiltDependencies": [
@@ -28,9 +32,5 @@
       "sharp",
       "unrs-resolver"
     ]
-  },
-  "devDependencies": {
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0"
   }
 }
