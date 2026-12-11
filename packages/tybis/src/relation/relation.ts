@@ -1,7 +1,7 @@
 import { type DataType } from '../datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'
 import type { IROp } from './irop.js'
-import { FilterOp, GroupOp, DeriveOp, SelectOp, SortOp, TakeOp, FromOp, UnboundOp, type TablePath } from './rops.js'
+import { FilterOp, GroupOp, DeriveOp, SelectOp, SortOp, TakeOp, FromOp, type TablePath } from './rops.js'
 import { isROp } from './irop.js'
 import { eq as dtypeEq } from '../datatype.js'
 import type { RCompiler } from '../compilers/base.js'
@@ -316,49 +316,6 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         return new Relation(new TakeOp(this._op, n))
     }
 
-    /**
-     * Replace a placeholder made by {@link relation} with a relation that says where the rows come from.
-     *
-     * The source must have the same column names and dtypes as the placeholder.
-     * Returns a new Relation; this one is unchanged. Call it once per placeholder.
-     * @example
-     * const people = relation({ name: 'string', age: 'int32' })
-     * const adults = people.filter(r => r.age.ge(18))
-     * adults.bind(people, table(['hr', 'people'], people.schema))
-     * adults.bind(people, memTable([{ name: 'Ann', age: 30 }], people.schema))
-     */
-    bind<PS extends Schema>(placeholder: Relation<PS, UnboundOp<PS>>, source: Relation<PS>): Relation<S, O> {
-        const target = placeholder._op
-        if (!(target instanceof UnboundOp)) {
-            throw new Error(`bind() placeholder must be made by relation(), got an op of kind '${(target as IROp).kind}'`)
-        }
-        checkSameSchema(target.schema(), source.schema)
-        let found = false
-        const replace = (op: IROp): IROp => {
-            if (op === target) {
-                found = true
-                return source._op
-            }
-            const upstream = (op as { source?: unknown }).source
-            if (!isROp(upstream)) {
-                return op
-            }
-            const newUpstream = replace(upstream)
-            if (newUpstream === upstream) {
-                return op
-            }
-            // Copy the op with its new source. The schema is cached per instance, so clear it.
-            const copy = Object.create(Object.getPrototypeOf(op))
-            Object.assign(copy, op, { source: newUpstream, _schema: undefined })
-            return copy
-        }
-        const newOp = replace(this._op)
-        if (!found) {
-            throw new Error('bind() placeholder is not used in this relation')
-        }
-        return new Relation(newOp as O)
-    }
-
     compile<R>(compiler: RCompiler<R, O>): R {
         return compiler.compileROp(this._op)
     }
@@ -467,6 +424,77 @@ function toTablePath(name: string | TablePath): TablePath {
     return [name]
 }
 
+// ---------------------------------------------------------------------------
+// replace()
+// ---------------------------------------------------------------------------
+
+/** One `[old, new]` pair for {@link replace}. Both relations have schema `S`. */
+export type Replacement<S extends Schema = any> = readonly [Relation<S, any>, Relation<S, any>]
+
+// Checks each pair separately, so every pair can have its own schema.
+type CheckedReplacements<P extends readonly Replacement[]> = {
+    [I in keyof P]: P[I] extends readonly [Relation<infer S, any>, Relation<any, any>]
+    ? readonly [Relation<S, any>, Relation<S, any>]
+    : never
+}
+
+/**
+ * Return a copy of `rel` with each `old` relation in it replaced by its `new` relation.
+ *
+ * Typically `old` is a placeholder made by {@link relation}, and `new` says where its
+ * rows come from. Any relation can be replaced, eg a table can be swapped for a
+ * {@link memTable} in tests. Relations are matched by identity, not by structure.
+ *
+ * Each `new` must have the same column names and dtypes as its `old`.
+ * Throws if an `old` is not used in `rel`, or is given twice.
+ * `rel` is unchanged.
+ * @example
+ * const people = relation({ name: 'string', age: 'int32' })
+ * const adults = people.filter(r => r.age.ge(18))
+ * replace(adults, [[people, table(['hr', 'people'], people.schema)]])
+ * replace(adults, [[people, memTable([{ name: 'Ann', age: 30 }], people.schema)]])
+ */
+export function replace<S extends Schema, O extends IROp<S>, const P extends readonly Replacement[]>(
+    rel: Relation<S, O>,
+    replacements: P & CheckedReplacements<P>,
+): Relation<S, O> {
+    const byOp = new Map<IROp, IROp>()
+    for (const [oldRel, newRel] of replacements as readonly Replacement[]) {
+        if (byOp.has(oldRel._op)) {
+            throw new Error(`replace() got the same relation to replace twice`)
+        }
+        checkSameSchema(oldRel.schema, newRel.schema)
+        byOp.set(oldRel._op, newRel._op)
+    }
+    const used = new Set<IROp>()
+    const walk = (op: IROp): IROp => {
+        const replacement = byOp.get(op)
+        if (replacement !== undefined) {
+            used.add(op)
+            return replacement
+        }
+        const upstream = (op as { source?: unknown }).source
+        if (!isROp(upstream)) {
+            return op
+        }
+        const newUpstream = walk(upstream)
+        if (newUpstream === upstream) {
+            return op
+        }
+        // Copy the op with its new source. The schema is cached per instance, so clear it.
+        const copy = Object.create(Object.getPrototypeOf(op))
+        Object.assign(copy, op, { source: newUpstream, _schema: undefined })
+        return copy
+    }
+    const newOp = walk(rel._op)
+    const unused = [...byOp.keys()].filter(op => !used.has(op))
+    if (unused.length > 0) {
+        const describe = unused.map(op => `{${Object.keys(op.schema()).join(', ')}}`).join(', ')
+        throw new Error(`replace() got ${unused.length} relation(s) that are not used in this relation, with columns ${describe}`)
+    }
+    return new Relation(newOp as O)
+}
+
 function checkSameSchema(expected: Schema, actual: Schema): void {
     const describe = (sch: Schema) => Object.entries(sch).map(([k, v]) => `${k}: ${v.typecode}${'size' in v ? v.size : ''}`).join(', ')
     const expectedNames = Object.keys(expected)
@@ -474,6 +502,6 @@ function checkSameSchema(expected: Schema, actual: Schema): void {
     const same = expectedNames.length === actualNames.length
         && expectedNames.every(name => name in actual && dtypeEq(expected[name]!, actual[name]!))
     if (!same) {
-        throw new Error(`bind() source schema {${describe(actual)}} does not match placeholder schema {${describe(expected)}}`)
+        throw new Error(`replace() new schema {${describe(actual)}} does not match old schema {${describe(expected)}}`)
     }
 }

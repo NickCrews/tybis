@@ -19,8 +19,8 @@ describe('relation() source', () => {
     const penguins = ty.relation(penguinSchema)
     const q = penguins.filter(r => r.year.gt(2007)).select({ species: true })
 
-    it('compiles the source it is bound to', () => {
-        expect(toSql(q.bind(penguins, ty.table(['zoo', 'penguins'], penguinSchema)))).toMatchInlineSnapshot(`
+    it('compiles the relation it was replaced with', () => {
+        expect(toSql(ty.replace(q, [[penguins, ty.table(['zoo', 'penguins'], penguinSchema)]]))).toMatchInlineSnapshot(`
           {
             "params": [],
             "sql": "SELECT "species" FROM "zoo"."penguins" WHERE "year" > 2007",
@@ -28,17 +28,8 @@ describe('relation() source', () => {
         `)
     })
 
-    it('reads an unbound named relation as a table', () => {
-        expect(toSql(ty.relation(penguinSchema, { name: 'penguins' }).take(5))).toMatchInlineSnapshot(`
-          {
-            "params": [],
-            "sql": "SELECT * FROM "penguins" LIMIT 5",
-          }
-        `)
-    })
-
-    it('throws for an unbound relation with no name', () => {
-        expect(() => toSql(q)).toThrowErrorMatchingInlineSnapshot(`[Error: Cannot compile a relation() placeholder (columns: species, year, bill_length_mm) that has no name and was never bound. Call .bind(placeholder, source) before compiling, or pass relation(schema, { name }) to read it as a table.]`)
+    it('throws while a placeholder remains', () => {
+        expect(() => toSql(q)).toThrowErrorMatchingInlineSnapshot(`[Error: Cannot compile a relation() placeholder (columns: species, year, bill_length_mm). Use replace(rel, [[placeholder, source]]) to say where its rows come from.]`)
     })
 })
 

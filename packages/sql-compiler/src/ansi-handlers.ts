@@ -251,13 +251,10 @@ export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = ({
     },
 
     unbound(op) {
-        if (op.name !== undefined) {
-            return { kind: 'table', path: [op.name] }
-        }
         const columns = Object.keys(op.schema()).join(', ')
         throw new Error(
-            `Cannot compile a relation() placeholder (columns: ${columns}) that has no name and was never bound. ` +
-            `Call .bind(placeholder, source) before compiling, or pass relation(schema, { name }) to read it as a table.`
+            `Cannot compile a relation() placeholder (columns: ${columns}). ` +
+            `Use replace(rel, [[placeholder, source]]) to say where its rows come from.`
         )
     },
 

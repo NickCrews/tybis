@@ -75,13 +75,10 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'from':
                 return `from ${node.path.map(prqlIdent).join('.')}`
             case 'unbound': {
-                if (node.name !== undefined) {
-                    return `from ${prqlIdent(node.name)}`
-                }
                 const columns = Object.keys(node.schema()).join(', ')
                 throw new Error(
-                    `Cannot compile a relation() placeholder (columns: ${columns}) that has no name and was never bound. ` +
-                    `Call .bind(placeholder, source) before compiling, or pass relation(schema, { name }) to read it as a table.`
+                    `Cannot compile a relation() placeholder (columns: ${columns}). ` +
+                    `Use replace(rel, [[placeholder, source]]) to say where its rows come from.`
                 )
             }
             case 'mem_table': {

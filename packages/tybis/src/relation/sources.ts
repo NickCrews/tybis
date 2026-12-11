@@ -19,22 +19,21 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 /**
  * Define a relation from its schema alone, with no storage attached.
  *
- * Build expressions on it like any other relation, then use {@link Relation.bind}
+ * Build expressions on it like any other relation, then use {@link replace}
  * to say where its rows come from, eg a {@link table}, {@link memTable} or {@link csvFile}.
  * This lets one pipeline run against a warehouse table in production and in-memory rows in tests.
+ * Compiling a relation that still contains a placeholder throws.
  *
  * @param sch An object describing the schema, where keys are column names and values are data types.
- * @param opts.name If given and the relation is never bound, compilers read it as the table `[name]`.
  * @example
  * const people = relation({ name: 'string', age: 'int32' })
  * const adults = people.filter(r => r.age.ge(18))
- * toSql(adults.bind(people, table(['hr', 'people'], people.schema)))
+ * toSql(replace(adults, [[people, table(['hr', 'people'], people.schema)]]))
  */
 export function relation<S extends IntoSchema>(
     sch: S,
-    opts: { name?: string } = {},
 ): Relation<InferSchema<S>, UnboundOp<InferSchema<S>>> {
-    return new Relation(new UnboundOp(schema(sch), opts.name))
+    return new Relation(new UnboundOp(schema(sch)))
 }
 
 // ---------------------------------------------------------------------------

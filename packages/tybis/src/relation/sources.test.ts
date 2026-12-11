@@ -12,71 +12,79 @@ describe('ty.relation()', () => {
             age: { typecode: 'int', size: 32, nullable: true },
         })
         expect(people._op.kind).toBe('unbound')
-        expect(people._op.name).toBeUndefined()
         expectTypeOf(people).toMatchTypeOf<ty.Relation<{ name: dt.DTString; age: dt.DTInt<32> }>>()
-    })
-
-    it('stores an optional name', () => {
-        expect(ty.relation({ id: 'int64' }, { name: 'people' })._op.name).toBe('people')
-    })
-
-    it('rejects a name containing a dot', () => {
-        expect(() => ty.relation({ id: 'int64' }, { name: 'hr.people' }))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: Relation name "hr.people" must not contain '.']`)
     })
 })
 
-describe('Relation.bind()', () => {
+describe('ty.replace()', () => {
     const people = ty.relation({ name: 'string', age: 'int32' })
     const adults = people.filter(r => r.age.ge(18)).select({ name: true })
 
-    it('replaces the placeholder with the source and keeps the ops above it', () => {
+    it('replaces the old relation and keeps the ops above it', () => {
         const peopleTable = ty.table(['hr', 'people'], people.schema)
-        const bound = adults.bind(people, peopleTable)
-        const select = bound._op as SelectOp<any>
+        const replaced = ty.replace(adults, [[people, peopleTable]])
+        const select = replaced._op as SelectOp<any>
         const filter = select.source as FilterOp<any>
         expect(select.kind).toBe('select')
         expect(filter.kind).toBe('filter')
         expect(filter.source).toBe(peopleTable._op)
-        expect(bound.schema).toEqual(adults.schema)
+        expect(replaced.schema).toEqual(adults.schema)
     })
 
     it('leaves the original relation unchanged', () => {
-        adults.bind(people, ty.table('people', people.schema))
+        ty.replace(adults, [[people, ty.table('people', people.schema)]])
         const filter = (adults._op as SelectOp<any>).source as FilterOp<any>
         expect(filter.source).toBe(people._op)
     })
 
-    it('accepts any kind of source', () => {
+    it('accepts any kind of new relation', () => {
         const rows = ty.memTable([{ name: 'Ann', age: 30 }], people.schema)
         const file = ty.csvFile('people.csv', people.schema)
-        expect(() => adults.bind(people, rows)).not.toThrow()
-        expect(() => adults.bind(people, file)).not.toThrow()
+        expect(() => ty.replace(adults, [[people, rows]])).not.toThrow()
+        expect(() => ty.replace(adults, [[people, file]])).not.toThrow()
     })
 
-    it('binds a placeholder that is the whole relation', () => {
+    it('replaces several relations with different schemas in one call', () => {
+        const pets = ty.relation({ species: 'string' })
+        const petsTable = ty.table('pets', pets.schema)
+        const peopleRows = ty.memTable([{ name: 'Ann', age: 30 }], people.schema)
+        expect(ty.replace(adults, [[people, peopleRows]])._op).not.toBe(adults._op)
+        expect(ty.replace(pets, [[pets, petsTable]])._op).toBe(petsTable._op)
+        // Only one of these is used in `adults`, so the other is rejected.
+        expect(() => ty.replace(adults, [[people, peopleRows], [pets, petsTable]]))
+            .toThrowErrorMatchingInlineSnapshot(`[Error: replace() got 1 relation(s) that are not used in this relation, with columns {species}]`)
+    })
+
+    it('replaces a relation that is not a placeholder', () => {
         const peopleTable = ty.table('people', people.schema)
-        expect(people.bind(people, peopleTable)._op).toBe(peopleTable._op)
+        const q = peopleTable.filter(r => r.age.ge(18))
+        const rows = ty.memTable([{ name: 'Ann', age: 30 }], people.schema)
+        const filter = ty.replace(q, [[peopleTable, rows]])._op as FilterOp<any>
+        expect(filter.source).toBe(rows._op)
     })
 
-    it('rejects a source whose schema differs', () => {
+    it('replaces the whole relation', () => {
+        const peopleTable = ty.table('people', people.schema)
+        expect(ty.replace(people, [[people, peopleTable]])._op).toBe(peopleTable._op)
+    })
+
+    it('rejects a new relation whose schema differs', () => {
         const wrong = ty.table('people', { name: 'string', age: 'int64' })
-        expect(() => adults.bind(people, wrong as any)).toThrowErrorMatchingInlineSnapshot(
-            `[Error: bind() source schema {name: string, age: int64} does not match placeholder schema {name: string, age: int32}]`
+        expect(() => ty.replace(adults, [[people, wrong as any]])).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() new schema {name: string, age: int64} does not match old schema {name: string, age: int32}]`
         )
     })
 
-    it('rejects a placeholder that is not used in the relation', () => {
+    it('rejects an old relation that is not used', () => {
         const other = ty.relation({ name: 'string', age: 'int32' })
-        expect(() => adults.bind(other, ty.table('people', people.schema)))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: bind() placeholder is not used in this relation]`)
+        expect(() => ty.replace(adults, [[other, ty.table('people', people.schema)]]))
+            .toThrowErrorMatchingInlineSnapshot(`[Error: replace() got 1 relation(s) that are not used in this relation, with columns {name, age}]`)
     })
 
-    it('rejects a placeholder that was not made by relation()', () => {
+    it('rejects the same old relation twice', () => {
         const t = ty.table('people', people.schema)
-        expect(() => adults.bind(t as any, t)).toThrowErrorMatchingInlineSnapshot(
-            `[Error: bind() placeholder must be made by relation(), got an op of kind 'from']`
-        )
+        expect(() => ty.replace(adults, [[people, t], [people, t]]))
+            .toThrowErrorMatchingInlineSnapshot(`[Error: replace() got the same relation to replace twice]`)
     })
 })
 

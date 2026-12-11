@@ -48,19 +48,12 @@ export class FromOp<S extends Schema> extends BaseROp<S, 'from'> {
 
 /**
  * A placeholder relation that holds only a schema. It says nothing about where
- * the rows are stored; {@link Relation.bind} replaces it with a concrete source
- * before compiling.
- *
- * If `name` is given and the placeholder is never bound, compilers read it as
- * the table `[name]`.
+ * the rows are stored; {@link replace} swaps it for a concrete source before compiling.
  */
 export class UnboundOp<S extends Schema> extends BaseROp<S, 'unbound'> {
     readonly kind = 'unbound' as const
-    constructor(private readonly _initialSchema: S, readonly name?: string) {
+    constructor(private readonly _initialSchema: S) {
         super()
-        if (name !== undefined) {
-            validateIdentifier(name, 'Relation name')
-        }
     }
     protected computeSchema(): S {
         return this._initialSchema
@@ -143,15 +136,6 @@ export class CsvFileOp<S extends Schema> extends BaseROp<S, 'csv_file'> {
     }
     protected computeSchema(): S {
         return this._initialSchema
-    }
-}
-
-function validateIdentifier(name: string, what: string): void {
-    if (typeof name !== 'string' || name === '') {
-        throw new Error(`${what} must be a non-empty string, got ${JSON.stringify(name)}`)
-    }
-    if (name.includes('.')) {
-        throw new Error(`${what} ${JSON.stringify(name)} must not contain '.'`)
     }
 }
 

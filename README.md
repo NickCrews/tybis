@@ -119,26 +119,29 @@ Building an expression never does IO, so every source is given its schema up fro
 | Source | Rows come from | Compiles to |
 |---|---|---|
 | `table(name, schema)` | A table or view in the backend's catalog | All SQL dialects, PRQL |
-| `relation(schema, { name? })` | Nowhere yet: a placeholder for `.bind()` | Whatever it is bound to |
+| `relation(schema)` | Nowhere yet: a placeholder for `replace()` | Whatever replaces it |
 | `memTable(data, schema?)` | JS values in memory | All SQL dialects, PRQL |
 | `csvFile(path, schema, options?)` | A CSV file, read when the query runs | DuckDB SQL, PRQL targeting DuckDB |
 
-#### `relation(schema, { name? })` and `.bind(placeholder, source)`
+#### `relation(schema)` and `replace(rel, [[old, new], ...])`
 
-A relation with a schema and no storage. Build a pipeline on it once,
-then bind it to a concrete source for each place the pipeline runs.
+`relation()` makes a placeholder: a relation with a schema and no storage.
+Build a pipeline on it once, then use `replace()` to swap in a concrete source
+for each place the pipeline runs.
 
 ```typescript
 const people = ty.relation({ name: 'string', age: 'int32' })
 const adults = people.filter(r => r.age.ge(18)).select({ name: true })
 
-toSql(adults.bind(people, ty.table(['hr', 'people'], people.schema)))
-toSql(adults.bind(people, ty.memTable([{ name: 'Ann', age: 30 }], people.schema)))
+toSql(ty.replace(adults, [[people, ty.table(['hr', 'people'], people.schema)]]))
+toSql(ty.replace(adults, [[people, ty.memTable([{ name: 'Ann', age: 30 }], people.schema)]]))
 ```
 
-The source must have the same column names and dtypes as the placeholder.
-Compiling a placeholder that was never bound reads it as the table `[name]`
-if it has a name, and throws otherwise.
+`replace()` takes a list of `[old, new]` pairs, so one call can fill in every input of a pipeline.
+Any relation can be replaced, not only a placeholder: eg swap a `table()` for a `memTable()` in tests.
+Relations are matched by identity. Each `new` must have the same column names and dtypes as its `old`,
+which is checked by the type checker and again at run time.
+Compiling a relation that still contains a placeholder throws.
 
 #### `memTable(data, schema?)`
 

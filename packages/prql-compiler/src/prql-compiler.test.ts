@@ -956,21 +956,17 @@ describe('Relation.compile() with explicit PrqlCompiler', () => {
 describe('PrqlCompiler sources', () => {
   const penguinSchema = { species: 'string', year: 'int32' } as const
 
-  it('relation() bound to a table', () => {
+  it('relation() replaced with a table', () => {
     const penguins = ty.relation(penguinSchema)
     const q = penguins.filter(r => r.year.gt(2007))
-    expect(toPrql(q.bind(penguins, ty.table(['zoo', 'penguins'], penguinSchema)))).toMatchInlineSnapshot(`
+    expect(toPrql(ty.replace(q, [[penguins, ty.table(['zoo', 'penguins'], penguinSchema)]]))).toMatchInlineSnapshot(`
       "from zoo.penguins
       filter year > 2007"
     `)
   })
 
-  it('relation() unbound with a name reads it as a table', () => {
-    expect(toPrql(ty.relation(penguinSchema, { name: 'penguins' }))).toMatchInlineSnapshot(`"from penguins"`)
-  })
-
-  it('relation() unbound with no name throws', () => {
-    expect(() => toPrql(ty.relation(penguinSchema))).toThrow(/never bound/)
+  it('relation() placeholder throws', () => {
+    expect(() => toPrql(ty.relation(penguinSchema))).toThrow(/Cannot compile a relation\(\) placeholder/)
   })
 
   it('memTable() as an inline array of tuples', () => {

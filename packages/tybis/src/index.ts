@@ -1,6 +1,8 @@
 export {
     Relation,
     table,
+    replace,
+    type Replacement,
     relation,
     memTable,
     csvFile,
