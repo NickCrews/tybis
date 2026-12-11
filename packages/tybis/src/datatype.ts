@@ -326,23 +326,32 @@ export function dtype<T extends IntoDtype>(thing: T): InferDtype<T> {
     throw new Error(`Cannot determine dtype of: ${thing}`)
 }
 
+// Whether a dtype in `E` has the typecode and size of `T`, whatever its nullability.
+type MatchesIgnoringNullable<E, T> = E extends unknown
+    ? T extends Pick<E, keyof T & keyof E>
+        ? true
+        : false
+    : never
+type AnyIs<DTs extends DataType[], T> =
+    true extends MatchesIgnoringNullable<DTs[number], T> ? true : false
+
 export type HighestDataType<DTs extends DataType[]> = DTs extends []
     ? never
-    : DTFloat<64> extends DTs[number]
+    : AnyIs<DTs, { typecode: 'float'; size: 64 }> extends true
       ? DTFloat<64>
-      : DTFloat<32> extends DTs[number]
+      : AnyIs<DTs, { typecode: 'float'; size: 32 }> extends true
         ? DTFloat<32>
-        : DTFloat<16> extends DTs[number]
+        : AnyIs<DTs, { typecode: 'float'; size: 16 }> extends true
           ? DTFloat<16>
-          : DTFloat<8> extends DTs[number]
+          : AnyIs<DTs, { typecode: 'float'; size: 8 }> extends true
             ? DTFloat<8>
-            : DTInt<64> extends DTs[number]
+            : AnyIs<DTs, { typecode: 'int'; size: 64 }> extends true
               ? DTInt<64>
-              : DTInt<32> extends DTs[number]
+              : AnyIs<DTs, { typecode: 'int'; size: 32 }> extends true
                 ? DTInt<32>
-                : DTInt<16> extends DTs[number]
+                : AnyIs<DTs, { typecode: 'int'; size: 16 }> extends true
                   ? DTInt<16>
-                  : DTInt<8> extends DTs[number]
+                  : AnyIs<DTs, { typecode: 'int'; size: 8 }> extends true
                     ? DTInt<8>
                     : never
 
