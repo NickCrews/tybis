@@ -51,6 +51,13 @@ describe('PrqlCompiler value ops', () => {
       expect(compile(ty.lit('2024-01-15T12:34:56.000Z', 'datetime')))
         .toBe('@2024-01-15T12:34:56.000Z')
     })
+
+    it('time has no timezone suffix', () => {
+      expect(compile(ty.lit('12:34:56', 'time'))).toBe('@12:34:56.000')
+      expect(compile(ty.lit('01:02:03.456', 'time'))).toBe('@01:02:03.456')
+      expect(compile(ty.lit(new Date('2024-01-15T12:34:56.789Z'), 'time')))
+        .toBe('@12:34:56.789')
+    })
   })
 
   describe('factory functions', () => {

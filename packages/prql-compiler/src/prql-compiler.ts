@@ -6,6 +6,12 @@ export type SupportedPrqlVops =
     | Exclude<BuiltinVOp, { kind: 'interval_literal' }> // PRQL doesn't support interval literals (at least for now)
     | RawSqlOp
 export type SupportedPrqlROps = BuiltinROp
+/** Format the UTC wall-clock part of a Date as `HH:mm:ss.SSS`, with no timezone suffix. */
+function formatTime(d: Date): string {
+    const pad = (n: number, w = 2) => String(n).padStart(w, '0')
+    return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
+}
+
 export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops, IROp> {
     compileVOp(op: SupportedPrqlVops): string {
         const kind = op.kind
@@ -18,7 +24,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'null_literal': return 'null'
             case 'datetime_literal': return `@${op.value.toISOString()}`
             case 'date_literal': return `@${op.value.toISOString().split('T')[0]}`
-            case 'time_literal': return `@${op.value.toISOString().split('T')[1]}`
+            case 'time_literal': return `@${formatTime(op.value)}`
             case 'uuid_literal': return `s"${op.value}"`
 
             case 'eq': return `${this.compileVOp(op.left as SupportedPrqlVops)} == ${this.compileVOp(op.right as SupportedPrqlVops)}`

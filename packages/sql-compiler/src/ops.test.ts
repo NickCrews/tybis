@@ -95,6 +95,9 @@ describe('VOp output - literals', () => {
               }
             `)
   })
+  it('time -> param without timezone suffix', () => {
+    expect(finalizeVal(ty.lit('12:34:56.789', 'time')).params).toEqual(['12:34:56.789'])
+  })
   it('uuid -> param', () => {
     expect(finalizeVal(ty.lit('11111111-2222-3333-4444-555555555555', 'uuid')))
       .toMatchInlineSnapshot(`
