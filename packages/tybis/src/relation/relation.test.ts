@@ -82,8 +82,8 @@ describe('Relation.cols', () => {
 
     it('throws without suggestion for completely unrelated column', () => {
         const err = (() => {
-            // @ts-expect-error — 'xyz' is not in the schema
             try {
+                // @ts-expect-error — 'xyz' is not in the schema
                 const _ = penguins.cols.xyz
             } catch (e) {
                 return e as Error
