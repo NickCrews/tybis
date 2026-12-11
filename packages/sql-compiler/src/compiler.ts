@@ -208,7 +208,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
             parts.push(joinSql(wrapped, ' AND '))
         }
 
-        if (level.group) {
+        if (level.group && level.group.keys.length > 0) {
             const keyExprs: Sql[] = level.group.keys.map(([_, op]) => this.compileVOp(op as SqlVOp))
             parts.push(f` GROUP BY `)
             parts.push(joinSql(keyExprs, ', '))

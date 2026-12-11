@@ -94,3 +94,26 @@ describe('Group aggregation', () => {
         }).toThrow(/requires at least one grouping key/)
     })
 })
+
+describe('Relation.agg()', () => {
+    const penguins = ty.table('penguins', {
+        species: 'string',
+        bill_length_mm: 'float64',
+    })
+
+    it('aggregates the whole relation into one row', () => {
+        const q = penguins.agg(r => ({ n: ty.count(), longest: r.bill_length_mm.max() }))
+        const expectedSchema = ty.schema({ n: 'int64', longest: 'float64' })
+        expectTypeOf(q.schema).toEqualTypeOf(expectedSchema)
+        expect(q.schema).toEqual(expectedSchema)
+        expect(q._op.kind).toBe('group')
+        expect(q._op.keys).toEqual([])
+    })
+
+    it('rejects a columnar expression', () => {
+        expect(() => {
+            // @ts-expect-error - columnar expr is not assignable to scalar aggregation
+            penguins.agg(r => ({ bill: r.bill_length_mm }))
+        }).toThrow(/must be a scalar expression/)
+    })
+})

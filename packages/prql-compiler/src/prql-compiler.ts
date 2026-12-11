@@ -134,6 +134,12 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
                         return compiled === k ? k : `${k} = ${compiled}`
                     })
                     .join(', ')
+                if (node.keys.length === 0) {
+                    const aggs = node.aggregations
+                        .map(([k, v]) => `  ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
+                        .join(',\n')
+                    return `${this.compileROp(node.source as SupportedPrqlROps)}\naggregate {\n${aggs}\n}`
+                }
                 const aggs = node.aggregations
                     .map(([k, v]) => `    ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
                     .join(',\n')

@@ -30,3 +30,10 @@ describe('level boundaries, run on SQLite', () => {
         expect(db.run(q)).toEqual([{ x: 30 }, { x: 40 }])
     })
 })
+
+describe('whole-relation agg(), run on SQLite', () => {
+    it('returns one row', () => {
+        const q = t.agg(r => ({ n: ty.count(), total: r.x.sum() }))
+        expect(db.run(q)).toEqual([{ n: 4, total: 10 }])
+    })
+})

@@ -182,6 +182,21 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
     }
 
     /**
+     * Aggregate the whole relation into a single row.
+     *
+     * Takes the same input as {@link GroupedRelation.agg}, with no group keys.
+     * @example
+     * ```
+     * penguins.agg(r => ({ n: ty.count(), longest: r.bill_length_mm.max() }))
+     * ```
+     */
+    agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
+        input: A | ((r: Cols<S>) => A),
+    ): Relation<Prettify<AggResultSchema<A>>, GroupOp<Prettify<AggResultSchema<A>>>> {
+        return new GroupedRelation<S, {}>(this, [], {}).agg(input as any) as any
+    }
+
+    /**
      * Add computed columns to each row.
      *
      * Use the plain-object form for simple derivations that don't reference existing columns,
