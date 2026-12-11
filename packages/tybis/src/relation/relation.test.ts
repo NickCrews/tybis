@@ -26,6 +26,34 @@ describe('ty.table()', () => {
             bill_length_mm: dt.DTFloat<64>
         }>>()
     })
+
+    describe('table name', () => {
+        const sch = { id: 'int32' } as const
+
+        it('treats a string as a single identifier', () => {
+            expect(ty.table('penguins', sch)._op.path).toEqual(['penguins'])
+        })
+
+        it('accepts an array of identifiers', () => {
+            expect(ty.table(['myschema', 'mytable'], sch)._op.path).toEqual(['myschema', 'mytable'])
+            expect(ty.table(['cat', 'db', 'tbl'], sch)._op.path).toEqual(['cat', 'db', 'tbl'])
+        })
+
+        it('keeps dots inside array parts', () => {
+            expect(ty.table(['my.table'], sch)._op.path).toEqual(['my.table'])
+        })
+
+        it('rejects a string containing a dot', () => {
+            expect(() => ty.table('myschema.mytable', sch)).toThrowErrorMatchingInlineSnapshot(`[Error: Table name "myschema.mytable" contains '.', which is ambiguous. For a qualified name pass an array of identifiers, eg ["myschema","mytable"]. For a table whose name contains a dot, pass it as a one-element array, eg ["myschema.mytable"].]`)
+        })
+
+        it('rejects empty names', () => {
+            expect(() => ty.table('', sch)).toThrow('non-empty')
+            expect(() => ty.table(['myschema', ''], sch)).toThrow('non-empty')
+            // @ts-expect-error — the path must have at least one part
+            expect(() => ty.table([], sch)).toThrow('at least one part')
+        })
+    })
 })
 
 describe('Relation.cols', () => {

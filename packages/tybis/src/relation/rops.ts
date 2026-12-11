@@ -20,10 +20,24 @@ export abstract class BaseROp<S extends Schema = Schema, K extends string = stri
     }
 }
 
+/**
+ * The location of a table: zero or more namespace parts (eg catalog, schema)
+ * followed by the table name. Each part is one literal identifier and is never split on `.`.
+ */
+export type TablePath = readonly [string, ...string[]]
+
 export class FromOp<S extends Schema> extends BaseROp<S, 'from'> {
     readonly kind = 'from' as const
-    constructor(readonly name: string, private readonly _initialSchema: S) {
+    constructor(readonly path: TablePath, private readonly _initialSchema: S) {
         super()
+        if (path.length === 0) {
+            throw new Error('Table path must have at least one part')
+        }
+        for (const part of path) {
+            if (typeof part !== 'string' || part === '') {
+                throw new Error(`Table path parts must be non-empty strings, got ${JSON.stringify(path)}`)
+            }
+        }
     }
     protected computeSchema(): S {
         return this._initialSchema

@@ -1,7 +1,7 @@
 import { type DataType } from '../datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'
 import type { IROp } from './irop.js'
-import { FilterOp, GroupOp, DeriveOp, SelectOp, SortOp, TakeOp, FromOp } from './rops.js'
+import { FilterOp, GroupOp, DeriveOp, SelectOp, SortOp, TakeOp, FromOp, type TablePath } from './rops.js'
 import type { RCompiler } from '../compilers/base.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
 import { SortSpec, type NullsOrder } from '../value/ops.js'
@@ -386,7 +386,12 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
 
 /**
  * Define a relation backed by a database table or view.
- * @param name The name of the table or view.
+ * @param name The table name, or an array of identifiers ending in the table name,
+ *   eg `['myschema', 'mytable']` or `['mycatalog', 'myschema', 'mytable']`.
+ *   Every identifier is used literally and quoted by the compiler. A string is a
+ *   single identifier, so a string containing `.` is rejected as ambiguous:
+ *   use `['myschema', 'mytable']` for a qualified name, or `['my.table']` for a
+ *   table whose name contains a dot.
  * @param sch An object describing the schema, where keys are column names and values are data types.
  * @example
  * const penguins = table('penguins', {
@@ -394,7 +399,25 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
  *   year: DT.int32,
  *   bill_length_mm: DT.float64,
  * })
+ * const orders = table(['sales', 'orders'], { id: DT.int64 })
  */
-export function table<S extends IntoSchema>(name: string, sch: S): Relation<InferSchema<S>, FromOp<InferSchema<S>>> {
-    return new Relation(new FromOp(name, schema(sch)))
+export function table<S extends IntoSchema>(
+    name: string | TablePath,
+    sch: S
+): Relation<InferSchema<S>, FromOp<InferSchema<S>>> {
+    return new Relation(new FromOp(toTablePath(name), schema(sch)))
+}
+
+function toTablePath(name: string | TablePath): TablePath {
+    if (typeof name !== 'string') {
+        return name
+    }
+    if (name.includes('.')) {
+        throw new Error(
+            `Table name ${JSON.stringify(name)} contains '.', which is ambiguous. ` +
+            `For a qualified name pass an array of identifiers, eg ${JSON.stringify(name.split('.'))}. ` +
+            `For a table whose name contains a dot, pass it as a one-element array, eg ${JSON.stringify([name])}.`
+        )
+    }
+    return [name]
 }

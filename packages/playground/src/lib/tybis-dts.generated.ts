@@ -509,11 +509,16 @@ declare abstract class BaseROp<S extends Schema = Schema, K extends string = str
     protected abstract computeSchema(): S;
     schema(): S;
 }
+/**
+ * The location of a table: zero or more namespace parts (eg catalog, schema)
+ * followed by the table name. Each part is one literal identifier and is never split on \`.\`.
+ */
+type TablePath = readonly [string, ...string[]];
 declare class FromOp<S extends Schema> extends BaseROp<S, 'from'> {
-    readonly name: string;
+    readonly path: TablePath;
     private readonly _initialSchema;
     readonly kind: "from";
-    constructor(name: string, _initialSchema: S);
+    constructor(path: TablePath, _initialSchema: S);
     protected computeSchema(): S;
 }
 declare class FilterOp<S extends Schema> extends BaseROp<S, 'filter'> {
@@ -876,7 +881,12 @@ declare class GroupedRelation<S extends Schema, KS extends Schema> {
 }
 /**
  * Define a relation backed by a database table or view.
- * @param name The name of the table or view.
+ * @param name The table name, or an array of identifiers ending in the table name,
+ *   eg \`['myschema', 'mytable']\` or \`['mycatalog', 'myschema', 'mytable']\`.
+ *   Every identifier is used literally and quoted by the compiler. A string is a
+ *   single identifier, so a string containing \`.\` is rejected as ambiguous:
+ *   use \`['myschema', 'mytable']\` for a qualified name, or \`['my.table']\` for a
+ *   table whose name contains a dot.
  * @param sch An object describing the schema, where keys are column names and values are data types.
  * @example
  * const penguins = table('penguins', {
@@ -884,10 +894,11 @@ declare class GroupedRelation<S extends Schema, KS extends Schema> {
  *   year: DT.int32,
  *   bill_length_mm: DT.float64,
  * })
+ * const orders = table(['sales', 'orders'], { id: DT.int64 })
  */
-declare function table<S extends IntoSchema>(name: string, sch: S): Relation<InferSchema<S>, FromOp<InferSchema<S>>>;
+declare function table<S extends IntoSchema>(name: string | TablePath, sch: S): Relation<InferSchema<S>, FromOp<InferSchema<S>>>;
 
-export { BaseVOp, type BuiltinROp, type BuiltinVOp, type Compiler, DTBoolean, DTCustom, DTDate, DTFloat, DTInt, DTInterval, DTNull, DTString, DTTime, DTTimestamp, DTUUID, type DataShape, type DataType, type IROp, type IVExpr, type IVOp, type InferSchema, type JSTypeFromDtype, Relation, type Schema, type VExpr, col, count, dtype, lit, max, mean, min, schema, sum, table, vOpToVExpr };
+export { BaseVOp, type BuiltinROp, type BuiltinVOp, type Compiler, DTBoolean, DTCustom, DTDate, DTFloat, DTInt, DTInterval, DTNull, DTString, DTTime, DTTimestamp, DTUUID, type DataShape, type DataType, type IROp, type IVExpr, type IVOp, type InferSchema, type JSTypeFromDtype, Relation, type Schema, type TablePath, type VExpr, col, count, dtype, lit, max, mean, min, schema, sum, table, vOpToVExpr };
  }`
 
 export const TYBIS_SQL_COMPILER_DTS = /* ts */ `declare module "tybis-sql-compiler" { import * as tybis from 'tybis';
@@ -960,8 +971,16 @@ type ROpPlanHandlers<Self> = {
         kind: K;
     }>, ctx: PlannerCtx) => void;
 };
+/** What a level selects from: a user table, or the CTE of the previous level. */
+type LevelSource = {
+    kind: 'table';
+    path: readonly string[];
+} | {
+    kind: 'cte';
+    name: string;
+};
 interface QueryLevel {
-    from: string;
+    from: LevelSource;
     /** Schema visible at the start of this level — used for derive-shadow detection. */
     derivesSourceSchema?: Schema;
     filters: IVOpLike[];
@@ -1007,8 +1026,8 @@ declare abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVO
     protected emitLevel(level: QueryLevel): Sql;
     /** Stitch the closed levels and the current level into a final SQL fragment array. */
     protected emitLevels(ctx: PlannerCtx): Sql;
-    /** Convenience: emit either a quoted identifier or, for an internal \`_cte_N\` ref, leave unquoted. */
-    protected quoteIdentIfNotCte(name: string): string;
+    /** Emit a table as dot-joined quoted identifiers, or a CTE by its bare name. */
+    protected compileLevelSource(source: LevelSource): string;
     /**
      * Wrap an expression as \`expr AS alias\` when the expression isn't already a
      * bare reference to that same identifier. Avoids redundant \`name AS name\`.
@@ -1075,5 +1094,5 @@ type Dialect = typeof DIALECTS[number];
 /** Compile a {@link Relation} to a SQL string and params. */
 declare function toSql(relation: Relation<Schema, BuiltinROp>, dialect?: Dialect): CompiledQuery;
 
-export { ANSI_R_HANDLERS, ANSI_V_HANDLERS, type CompiledQuery, DIALECTS, DIALECT_TO_COMPILER_CLASS, type Dialect, DuckDbSqlCompiler, MySqlSqlCompiler, type Param, type PlannerCtx, PostgresSqlCompiler, type QueryLevel, type ROpPlanHandlers, type Sql, SqlCompiler, type SqlFragment, type SqlVOp, SqliteSqlCompiler, type VOpHandlers, closeLevel, f, param, sql, toSql };
+export { ANSI_R_HANDLERS, ANSI_V_HANDLERS, type CompiledQuery, DIALECTS, DIALECT_TO_COMPILER_CLASS, type Dialect, DuckDbSqlCompiler, type LevelSource, MySqlSqlCompiler, type Param, type PlannerCtx, PostgresSqlCompiler, type QueryLevel, type ROpPlanHandlers, type Sql, SqlCompiler, type SqlFragment, type SqlVOp, SqliteSqlCompiler, type VOpHandlers, closeLevel, f, param, sql, toSql };
  }`

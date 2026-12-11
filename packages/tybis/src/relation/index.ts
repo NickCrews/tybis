@@ -8,6 +8,7 @@ export {
     SortOp,
     TakeOp,
     FromOp,
+    type TablePath,
     type BuiltinROp,
 } from './rops.js'
 export { Relation, table } from './relation.js'

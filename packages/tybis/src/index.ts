@@ -1,6 +1,7 @@
 export {
     Relation,
     table,
+    type TablePath,
     type BuiltinROp,
     type IROp,
     schema,
