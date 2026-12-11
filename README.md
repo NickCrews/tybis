@@ -224,6 +224,111 @@ analogous to SQL's `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX`.
 Each also exists as a method on expressions, eg `ty.sum(r.amount)` is the same as `r.amount.sum()`.
 `count()` with no argument counts rows, like SQL's `COUNT(*)`; `count(expr)` counts the non-null values of `expr`.
 
+### `.agg(aggregations)`
+
+Aggregate the whole relation into one row. Takes the same input as `groupBy(...).agg(...)`.
+
+```typescript
+orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
+```
+
+### `.join(right, on, { how, suffix })`
+
+Join two relations. `on` is a predicate callback that receives the columns of each side,
+or the name (or array of names) of columns both sides share.
+`how` is `'inner'` (default), `'left'`, `'right'` or `'full'`.
+
+```typescript
+const customers = ty.table('customers', { id: 'int64', name: 'string' })
+
+orders.join(customers, (o, c) => o.customer_id.eq(c.id))
+orders.join(customers, (o, c) => o.customer_id.eq(c.id), { how: 'left' })
+orders.join(shipments, 'order_id') // equi-join on a shared column
+orders.join(shipments, ['order_id', 'line_no']) // several shared columns
+```
+
+The result has every left column, then every right column:
+
+- A right column whose name is also a left column is renamed with `suffix` (default `'_right'`).
+  If the new name is taken too, that is a type error and a runtime error.
+- With the shared-name form, each key column appears once.
+  It holds the left value for `inner` and `left`, the right value for `right`,
+  and the first non-null of the two for `full`.
+- The columns of a side that may have no match become nullable (`nullable: true` in the dtype):
+  the right side for `left`, the left side for `right`, both for `full`.
+
+A self-join passes the same relation twice; use `suffix` to name the right copy:
+
+```typescript
+employees.join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
+// id, name, manager_id, id_manager, name_manager, manager_id_manager
+```
+
+Also:
+
+```typescript
+sizes.crossJoin(colors) // every pair of rows
+customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)) // customers with an order, each once
+customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id)) // customers with no order
+```
+
+`semiJoin` and `antiJoin` keep only the left columns. PRQL has neither, so they compile to SQL only.
+
+### Subqueries: `.asScalar()` and `.isIn(relation)`
+
+`asScalar()` turns a relation with one column and at most one row into a value.
+The types check the column count; the row count is checked when `asScalar()` is called:
+the relation must end in a whole-relation `agg()` or a `take(1)`.
+The value is null when the relation has no rows.
+
+```typescript
+const avgAmount = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+orders.filter(r => r.amount.gt(avgAmount))
+```
+
+`expr.isIn(relation)` compiles to `IN (subquery)`; the relation must have one column of a comparable type.
+
+```typescript
+const vipIds = customers.filter(r => r.name.startsWith('A')).select({ id: true })
+orders.filter(r => r.customer_id.isIn(vipIds))
+```
+
+Subqueries are uncorrelated: they cannot read the columns of the relation they are used in.
+PRQL has no subqueries, so these compile to SQL only.
+
+### Window functions: `.over(window)`
+
+An aggregate (`count()`, `sum()`, `mean()`, `min()`, `max()`) followed by `.over({ partitionBy, orderBy })`
+is evaluated once per row over that row's window instead of reducing the rows.
+Without `orderBy` it covers the whole partition; with `orderBy` it is a running aggregate
+up to and including the row's peers (SQL's default frame).
+
+`ty.rowNumber()`, `ty.rank()` and `ty.denseRank()` have no value until they get a window, which must have an `orderBy`.
+
+```typescript
+orders.derive(r => ({
+    customer_total: r.amount.sum().over({ partitionBy: r.customer_id }),
+    running_total: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+    rank_in_customer: ty.rank().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+}))
+```
+
+Window functions may appear only in `derive()` and `select()`. To filter on one, derive it first:
+
+```typescript
+orders
+    .derive(r => ({
+        rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+    }))
+    .filter(r => r.rn.le(3)) // each customer's three largest orders
+```
+
+An aggregate without `.over()` is allowed only in `agg()`, and a windowed one is not allowed there.
+
+### `count()`
+
+Aggregate function — counts the number of rows. Like the other aggregates, it takes `.over()`.
+
 ```typescript
 orders.groupBy({ customer_id: true }).agg(r => ({
     n: ty.count(),
