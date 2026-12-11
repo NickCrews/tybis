@@ -143,6 +143,8 @@ describe('standalone aggregate functions', () => {
     it('count(expr) matches the count() method and returns int64', () => {
         const e = ty.count(table.cols.name)
         expect(e.toOp()).toEqual(table.cols.name.count().toOp())
+        expect(e.toOp().kind).toBe('count')
+        expect(ty.count().toOp().kind).toBe('count_star')
         expect(e.dtype()).toEqual({ typecode: 'int', size: 64, nullable: true })
         expect(e.dshape()).toBe('scalar')
         expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTInt<64>>()

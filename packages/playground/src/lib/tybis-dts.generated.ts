@@ -347,11 +347,16 @@ declare class IsNullOp<DS extends DataShape = DataShape> extends BaseVOp<DTBoole
     readonly kind: "is_null";
     constructor(operand: IVOp<DataType, DS>);
 }
-/** Counts rows when \`operand\` is undefined, otherwise counts the non-null values of \`operand\`. */
+/** Counts rows, like SQL's COUNT(*). */
+declare class CountStarOp extends BaseVOp<DTInt<64>, 'scalar'> {
+    readonly kind: "count_star";
+    constructor();
+}
+/** Counts the non-null values of \`operand\`, like SQL's COUNT(x). */
 declare class CountOp extends BaseVOp<DTInt<64>, 'scalar'> {
-    readonly operand?: IVOp<DataType, any> | undefined;
+    readonly operand: IVOp<DataType, any>;
     readonly kind: "count";
-    constructor(operand?: IVOp<DataType, any> | undefined);
+    constructor(operand: IVOp<DataType, any>);
 }
 declare class EqOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly left: IVOp<DataType, DS1>;
@@ -495,7 +500,7 @@ declare class SortSpec {
     readonly nulls?: NullsOrder | undefined;
     constructor(op: IVOp<any, any>, direction: 'asc' | 'desc', nulls?: NullsOrder | undefined);
 }
-type BuiltinVOp = IntLiteralOp | FloatLiteralOp | StringLiteralOp | BooleanLiteralOp | NullLiteralOp | TimestampLiteralOp | DateLiteralOp | TimeLiteralOp | IntervalLiteralOp | UuidLiteralOp | ColRefOp | IsNotNullOp | IsNullOp | CountOp | EqOp | GtOp | GeOp | LtOp | LeOp | MinOp | MaxOp | LogicalNotOp | LogicalAndOp | LogicalOrOp | AddOp | SubOp | MulOp | DivOp | SumOp | MeanOp | UpperOp | LowerOp | ContainsOp | StartsWithOp | EndsWithOp | TemporalToStringOp;
+type BuiltinVOp = IntLiteralOp | FloatLiteralOp | StringLiteralOp | BooleanLiteralOp | NullLiteralOp | TimestampLiteralOp | DateLiteralOp | TimeLiteralOp | IntervalLiteralOp | UuidLiteralOp | ColRefOp | IsNotNullOp | IsNullOp | CountStarOp | CountOp | EqOp | GtOp | GeOp | LtOp | LeOp | MinOp | MaxOp | LogicalNotOp | LogicalAndOp | LogicalOrOp | AddOp | SubOp | MulOp | DivOp | SumOp | MeanOp | UpperOp | LowerOp | ContainsOp | StartsWithOp | EndsWithOp | TemporalToStringOp;
 
 declare abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<S, K> {
     [IsROpSymbol]: true;
