@@ -6,6 +6,7 @@ import { IVExpr, IVOp, isVExpr, isVOp } from './core.js'
 
 import * as litOps from './lit.js'
 import { BaseVOp } from './base-op.js'
+import type { IROp } from '../relation/irop.js'
 
 type DT<T extends InferrableJsType | dt.IntoDtype> = T extends InferrableJsType
     ? dt.InferDtypeFromJs<T>
@@ -423,6 +424,40 @@ export class TemporalToStringOp<DS extends DataShape = DataShape> extends BaseVO
 }
 
 // ---------------------------------------------------------------------------
+// Subqueries
+// ---------------------------------------------------------------------------
+
+/**
+ * The single value of a relation with one column and at most one row.
+ * It is null when the relation has no rows.
+ *
+ * The relation is evaluated on its own: its column references never read the enclosing relation.
+ */
+export class ScalarSubqueryOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'> {
+    readonly kind = 'scalar_subquery' as const
+    constructor(
+        readonly relation: IROp,
+        dtype: DT,
+    ) {
+        super(dtype, 'scalar')
+    }
+}
+
+/**
+ * Whether `operand` equals any value of the one-column `relation`, like SQL's `IN (subquery)`.
+ * With SQL semantics, it is null rather than false when there is no match and `relation` holds a null.
+ */
+export class InSubqueryOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTBoolean, DS> {
+    readonly kind = 'in_subquery' as const
+    constructor(
+        readonly operand: IVOp<DataType, DS>,
+        readonly relation: IROp,
+    ) {
+        super(dt.DTBoolean(), operand.dshape())
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Sort specification
 // ---------------------------------------------------------------------------
 
@@ -486,3 +521,6 @@ export type BuiltinVOp =
     | EndsWithOp
     // temporal ops
     | TemporalToStringOp
+    // subqueries
+    | ScalarSubqueryOp
+    | InSubqueryOp

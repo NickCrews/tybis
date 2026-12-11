@@ -95,6 +95,10 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
                 return `count ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'raw_sql':
                 return `s"${op.rawSql}"`
+            case 'scalar_subquery':
+                throw new Error('PRQL has no scalar subqueries')
+            case 'in_subquery':
+                throw new Error('PRQL has no IN (subquery); use a join')
             default: {
                 throw new Error(`Unhandled op: ${kind satisfies never}`)
             }

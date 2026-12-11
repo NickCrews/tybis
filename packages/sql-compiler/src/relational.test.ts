@@ -133,3 +133,46 @@ describe('joins', () => {
         )
     })
 })
+
+describe('subqueries', () => {
+    it('a scalar subquery compiles to a parenthesized SELECT', () => {
+        const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+        const q = orders.filter(r => r.amount.gt(avg)).derive(r => ({ above: r.amount.sub(avg) }))
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT *, ("amount" - (SELECT AVG("amount") AS "avg" FROM "orders")) AS "above" FROM "orders" WHERE "amount" > (SELECT AVG("amount") AS "avg" FROM "orders")",
+            "sqlite": "SELECT *, ("amount" - (SELECT AVG("amount") AS "avg" FROM "orders")) AS "above" FROM "orders" WHERE "amount" > (SELECT AVG("amount") AS "avg" FROM "orders")",
+          }
+        `)
+    })
+
+    it('a scalar subquery keeps its own CTEs and params', () => {
+        const top = orders
+            .filter(r => r.amount.gt(10))
+            .groupBy({ customer_id: true })
+            .agg(r => ({ total: r.amount.sum() }))
+            .sort(r => r.total.desc())
+            .take(1)
+            .select({ customer_id: true })
+            .asScalar()
+        const q = customers.filter(r => r.id.eq(top).and(r.name.eq('x')))
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT * FROM "customers" WHERE ("id" = (WITH _cte_0 AS (SELECT "customer_id", SUM("amount") AS "total" FROM "orders" WHERE "amount" > 10 GROUP BY "customer_id" ORDER BY "total" DESC LIMIT 1) SELECT "customer_id" FROM _cte_0)) AND ("name" = $1)",
+            "sqlite": "SELECT * FROM "customers" WHERE ("id" = (WITH _cte_0 AS (SELECT "customer_id", SUM("amount") AS "total" FROM "orders" WHERE "amount" > 10 GROUP BY "customer_id" ORDER BY "total" DESC LIMIT 1) SELECT "customer_id" FROM _cte_0)) AND ("name" = ?)",
+          }
+        `)
+    })
+
+    it('isIn compiles to IN (subquery)', () => {
+        const q = orders.filter(r =>
+            r.customer_id.isIn(customers.filter(c => c.name.startsWith('A')).select({ id: true })),
+        )
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT * FROM "orders" WHERE "customer_id" IN (SELECT "id" FROM "customers" WHERE starts_with("name", $1))",
+            "sqlite": "SELECT * FROM "orders" WHERE "customer_id" IN (SELECT "id" FROM "customers" WHERE substr("name", 1, length(?)) = ?)",
+          }
+        `)
+    })
+})

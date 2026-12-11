@@ -197,6 +197,14 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
         return f`SUBSTRING(${operand} FROM LENGTH(${operand}) - LENGTH(${suffix}) + 1) = ${suffix}`
     },
 
+    // ---- Subqueries ----
+    scalar_subquery(op) {
+        return f`(${this.compileSubquery(op.relation)})`
+    },
+    in_subquery(op) {
+        return f`${this.compileVOp(op.operand as SqlVOp)} IN (${this.compileSubquery(op.relation)})`
+    },
+
     // ---- Temporal ----
     temporal_to_string(op) {
         return f`TO_CHAR(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`

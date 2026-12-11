@@ -7,6 +7,8 @@ import * as cmp from './compare.js'
 import { isVOp } from './core.js'
 import { registerVOpToVExpr } from './base-op.js'
 import { AcceptableJsVal, litOp } from './lit.js'
+import type { IROp } from '../relation/irop.js'
+import type { Schema } from '../relation/schema.js'
 
 // ---------------------------------------------------------------------------
 // opToExpr — wraps an IVOp in the appropriate Expr subclass
@@ -120,6 +122,29 @@ export class GenericVExpr<
     max() {
         return vOpToVExpr(new ops.MaxOp(this.toOp()))
     }
+    /**
+     * Whether this value equals any value of `subquery`, a relation with one column of a comparable dtype.
+     * Compiles to SQL's `IN (subquery)`, so it is null, not false, when nothing matches and the subquery holds a null;
+     * `.not()` of it then drops the row. {@link Relation.antiJoin} has no such case.
+     * @example orders.filter(r => r.customer_id.isIn(vips.select({ id: true })))
+     */
+    isIn<Sub extends SubqueryLike>(
+        subquery: Sub & InSubqueryCheck<Sub['schema'], DT>,
+    ): BooleanExpr<DS> {
+        const sch = subquery.schema
+        const names = Object.keys(sch)
+        if (names.length !== 1) {
+            throw new Error(
+                `isIn() needs a relation with exactly one column, got ${names.length}: ${names.join(', ')}`,
+            )
+        }
+        if (!cmp.isComparable(this.dtype(), sch[names[0]!]!)) {
+            throw new Error(
+                `isIn(): cannot compare ${JSON.stringify(this.dtype())} to ${JSON.stringify(sch[names[0]!])}`,
+            )
+        }
+        return vOpToVExpr(new ops.InSubqueryOp(this.toOp(), subquery._op)) as BooleanExpr<DS>
+    }
     desc(opts?: { nulls?: ops.NullsOrder }) {
         return new SortExpr(this, 'desc', opts?.nulls)
     }
@@ -127,6 +152,25 @@ export class GenericVExpr<
         return new SortExpr(this, 'asc', opts?.nulls)
     }
 }
+
+/** Anything that holds a relational op and its schema, eg a {@link Relation}. */
+export interface SubqueryLike {
+    readonly _op: IROp
+    readonly schema: Schema
+}
+
+/** Whether `S` has exactly one key. */
+export type IsOneColumn<S> = [keyof S] extends [never]
+    ? false
+    : { [K in keyof S]: [Exclude<keyof S, K>] extends [never] ? true : false }[keyof S]
+
+/** `unknown` when `S` is one column comparable to `DT`; otherwise a type that names the problem. */
+type InSubqueryCheck<S extends Schema, DT extends DataType> =
+    IsOneColumn<S> extends true
+        ? S[keyof S] extends cmp.DtypesComparableTo<DT>
+            ? unknown
+            : { 'isIn(): the subquery column is not comparable to this value': never }
+        : { 'isIn() needs a relation with exactly one column': never }
 
 export class NullExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTNull, DS> {
     // no methods yet, but could add null-specific things here if desired

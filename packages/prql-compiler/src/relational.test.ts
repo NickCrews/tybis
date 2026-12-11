@@ -131,3 +131,16 @@ describe('joins', () => {
         )
     })
 })
+
+describe('subqueries', () => {
+    it('are not supported', () => {
+        const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+        expect(() => toPrql(orders.filter(r => r.amount.gt(avg)))).toThrow(
+            'PRQL has no scalar subqueries',
+        )
+        const ids = customers.select({ id: true })
+        expect(() => toPrql(orders.filter(r => r.customer_id.isIn(ids)))).toThrow(
+            'PRQL has no IN (subquery)',
+        )
+    })
+})

@@ -138,3 +138,47 @@ describe('joins, run on SQLite', () => {
         ])
     })
 })
+
+describe('subqueries, run on SQLite', () => {
+    const orders = ty.table('orders', {
+        order_id: 'int64',
+        customer_id: 'int64',
+        amount: 'float64',
+    })
+    const customers = ty.table('customers', { id: 'int64', name: 'string' })
+    const db = sqliteDb({
+        orders: [
+            { order_id: 1, customer_id: 1, amount: 10 },
+            { order_id: 2, customer_id: 1, amount: 20 },
+            { order_id: 3, customer_id: 2, amount: 60 },
+        ],
+        customers: [
+            { id: 1, name: 'Ann' },
+            { id: 2, name: 'Bo' },
+            { id: 3, name: null },
+        ],
+    })
+
+    it('compares with a scalar subquery', () => {
+        const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+        const q = orders.filter(r => r.amount.gt(avg)).derive(r => ({ above: r.amount.sub(avg) }))
+        expect(db.run(q)).toEqual([{ order_id: 3, customer_id: 2, amount: 60, above: 30 }])
+    })
+
+    it('a scalar subquery over no rows is null', () => {
+        const none = orders
+            .filter(r => r.amount.gt(1000))
+            .sort({ amount: 'asc' })
+            .take(1)
+            .select({ amount: true })
+            .asScalar()
+        const q = orders.agg({ n: ty.count() }).derive({ v: none })
+        expect(db.run(q)).toEqual([{ n: 3, v: null }])
+    })
+
+    it('filters with IN (subquery)', () => {
+        const ann = customers.filter(c => c.name.eq('Ann')).select({ id: true })
+        const q = orders.filter(r => r.customer_id.isIn(ann)).sort({ order_id: 'asc' })
+        expect(db.run(q).map(r => r.order_id)).toEqual([1, 2])
+    })
+})

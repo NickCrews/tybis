@@ -10,6 +10,7 @@ import {
     TakeOp,
     FromOp,
     JoinOp,
+    type BuiltinROp,
     type JoinHow,
     type TablePath,
 } from './rops.js'
@@ -20,13 +21,20 @@ import {
     type JoinKey,
     type JoinSchema,
     type KeysOf,
+    type Nullable,
     type PairJoinHow,
     type SuffixClash,
 } from './join.js'
 import type { RCompiler } from '../compilers/base.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
-import { ColRefOp, SortSpec, type JoinSide, type NullsOrder } from '../value/ops.js'
-import { BooleanExpr, SortExpr, VExpr, vOpToVExpr } from '../value/expr.js'
+import {
+    ColRefOp,
+    ScalarSubqueryOp,
+    SortSpec,
+    type JoinSide,
+    type NullsOrder,
+} from '../value/ops.js'
+import { BooleanExpr, SortExpr, VExpr, vOpToVExpr, type IsOneColumn } from '../value/expr.js'
 import type * as dt from '../datatype.js'
 import { suggestColumnName } from '../utils/typo.js'
 
@@ -103,6 +111,16 @@ type SelectSchema<S extends Schema, D> = Prettify<{
               : never
           : never
 }>
+
+/** `S` when it has exactly one column; otherwise a schema whose only key names the problem. */
+type OneColumn<S extends Schema> =
+    IsOneColumn<S> extends true
+        ? S
+        : { 'asScalar() needs a relation with exactly one column': DataType }
+
+/** The dtype of the value of a one-column relation used as a scalar: nullable, since there may be no row. */
+type ScalarDtype<S extends Schema> =
+    Nullable<S[keyof S]> extends infer D extends DataType ? D : never
 
 /** The `on` argument of a join: a predicate over both sides, or shared key column names. */
 type JoinOn<L extends Schema, R extends Schema> =
@@ -491,6 +509,36 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         return new Relation(new JoinOp(this._op, right._op, how, predicate, outputs))
     }
 
+    /**
+     * Use this relation as a single value, eg to compare a column with an aggregate of another relation.
+     *
+     * The relation must have exactly one column (checked by the types) and provably at most one row
+     * (checked when called): it must end in a whole-relation {@link Relation.agg} or a `take(1)`,
+     * followed only by ops that do not add rows. The value is null when there are no rows.
+     *
+     * @example
+     * ```
+     * const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+     * orders.filter(r => r.amount.gt(avg))
+     * ```
+     */
+    asScalar(this: Relation<OneColumn<S>, any>): VExpr<ScalarDtype<S>, 'scalar'> {
+        const sch: Schema = this.schema
+        const names = Object.keys(sch)
+        if (names.length !== 1) {
+            throw new Error(
+                `asScalar() needs a relation with exactly one column, got ${names.length}: ${names.join(', ')}`,
+            )
+        }
+        if (!atMostOneRow(this._op)) {
+            throw new Error(
+                'asScalar() needs a relation with at most one row: end it with agg() or take(1)',
+            )
+        }
+        const dtype = { ...sch[names[0]!]!, nullable: true }
+        return vOpToVExpr(new ScalarSubqueryOp(this._op, dtype)) as any
+    }
+
     compile<R>(compiler: RCompiler<R, O>): R {
         return compiler.compileROp(this._op)
     }
@@ -554,6 +602,31 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
         const pairs = Object.entries(aggregations).map(([k, v]) => [k, v.toOp()] as [string, IVOp])
 
         return new Relation(new GroupOp(this._source._op, this._keyPairs, pairs)) as any
+    }
+}
+
+/**
+ * Whether `op` provably produces at most one row: it is a whole-relation aggregate or a take
+ * of at most one row, followed only by ops that do not add rows.
+ */
+function atMostOneRow(op: IROp): boolean {
+    const node = op as BuiltinROp
+    switch (node.kind) {
+        case 'group':
+            return node.keys.length === 0 || atMostOneRow(node.source)
+        case 'take':
+            return node.n <= 1 || atMostOneRow(node.source)
+        case 'filter':
+        case 'sort':
+        case 'derive':
+        case 'select':
+            return atMostOneRow(node.source)
+        case 'join':
+            return (node.how === 'semi' || node.how === 'anti') && atMostOneRow(node.left)
+        case 'from':
+            return false
+        default:
+            return false
     }
 }
 
