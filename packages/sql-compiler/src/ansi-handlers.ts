@@ -300,15 +300,41 @@ export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = {
     },
 
     csv_file(_op) {
-        throw new Error(
-            `${this.constructor.name} cannot read CSV files; bind the csvFile() to a table instead, or use a dialect that reads files, eg DuckDB`,
-        )
+        throw cannotReadFiles(this, 'CSV', 'csvFile()')
+    },
+
+    parquet_file(_op) {
+        throw cannotReadFiles(this, 'Parquet', 'parquetFile()')
     },
 } satisfies SourceHandlers<SqlCompiler>
+
+function cannotReadFiles(compiler: SqlCompiler, format: string, fn: string): Error {
+    return new Error(
+        `${compiler.constructor.name} cannot read ${format} files; replace the ${fn} with a table, or use a dialect that reads files, eg DuckDB`,
+    )
+}
 
 /** Quote a string as a SQL string literal, doubling single quotes. */
 export function sqlStringLiteral(value: string): string {
     return `'${value.replace(/'/g, "''")}'`
+}
+
+/**
+ * DuckDB SQL that reads the schema's columns from a Parquet file, each cast to its dtype:
+ * `SELECT CAST("a" AS INTEGER) AS "a", ... FROM read_parquet('path')`.
+ * Naming the columns makes DuckDB fail if one is missing, and ignore any others.
+ */
+export function duckDbReadParquet(path: string, sch: Schema): string {
+    const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
+    // Qualify each column with the file's alias, so a column missing from the file
+    // is reported as not found, instead of as a reference to its own output alias.
+    const items = Object.entries(sch).map(([name, dtype]) => {
+        const col = `_file.${quote(name)}`
+        return dtype.typecode === 'null'
+            ? `${col} AS ${quote(name)}`
+            : `CAST(${col} AS ${duckDbTypeName(dtype)}) AS ${quote(name)}`
+    })
+    return `SELECT ${items.join(', ')} FROM read_parquet(${sqlStringLiteral(path)}) AS _file`
 }
 
 /** The DuckDB name for a tybis dtype, eg for `CAST` or `read_csv(columns = ...)`. */

@@ -158,3 +158,37 @@ describe('csvFile() source', () => {
         })
     }
 })
+
+describe('parquetFile() source', () => {
+    const t = ty.parquetFile("data/o'brien.parquet", {
+        species: 'string',
+        year: 'int32',
+        'bill "mm"': 'float64',
+    })
+
+    it('DuckDB selects and casts the schema columns from read_parquet', () => {
+        expect(
+            toSql(
+                t.filter(r => r.year.gt(2007)),
+                'duckdb',
+            ),
+        ).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "SELECT * FROM (SELECT CAST(_file."species" AS VARCHAR) AS "species", CAST(_file."year" AS INTEGER) AS "year", CAST(_file."bill ""mm""" AS DOUBLE) AS "bill ""mm""" FROM read_parquet('data/o''brien.parquet') AS _file) AS _src WHERE "year" > 2007",
+          }
+        `)
+    })
+
+    for (const dialect of DIALECTS.filter(d => d !== 'duckdb')) {
+        it(`${dialect} throws`, () => {
+            expect(() => toSql(t, dialect)).toThrow(/cannot read Parquet files/)
+        })
+    }
+
+    it('names the dialect and the source in the error', () => {
+        expect(() => toSql(t, 'sqlite')).toThrowErrorMatchingInlineSnapshot(
+            `[Error: SqliteSqlCompiler cannot read Parquet files; replace the parquetFile() with a table, or use a dialect that reads files, eg DuckDB]`,
+        )
+    })
+})

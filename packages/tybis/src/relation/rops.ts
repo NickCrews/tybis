@@ -149,20 +149,42 @@ export class CsvFileOp<S extends Schema> extends BaseROp<S, 'csv_file'> {
         readonly options: CsvOptions = {},
     ) {
         super()
-        if (typeof path !== 'string' || path === '') {
-            throw new Error(
-                `csvFile() path must be a non-empty string, got ${JSON.stringify(path)}`,
-            )
-        }
-        if (Object.keys(_initialSchema).length === 0) {
-            throw new Error('csvFile() requires at least one column')
-        }
+        checkFileSource('csvFile()', path, _initialSchema)
         if (options.delimiter !== undefined && options.delimiter === '') {
             throw new Error('csvFile() delimiter must be a non-empty string')
         }
     }
     protected computeSchema(): S {
         return this._initialSchema
+    }
+}
+
+/**
+ * A relation whose rows are read from a Parquet file when the query runs.
+ * Building or compiling this op does no IO, so the schema is given by the caller.
+ * Only the schema's columns are read, each as its declared dtype.
+ */
+export class ParquetFileOp<S extends Schema> extends BaseROp<S, 'parquet_file'> {
+    readonly kind = 'parquet_file' as const
+    constructor(
+        readonly path: string,
+        private readonly _initialSchema: S,
+    ) {
+        super()
+        checkFileSource('parquetFile()', path, _initialSchema)
+    }
+    protected computeSchema(): S {
+        return this._initialSchema
+    }
+}
+
+/** Checks shared by every file source: a non-empty path and at least one column. */
+function checkFileSource(fn: string, path: string, sch: Schema): void {
+    if (typeof path !== 'string' || path === '') {
+        throw new Error(`${fn} path must be a non-empty string, got ${JSON.stringify(path)}`)
+    }
+    if (Object.keys(sch).length === 0) {
+        throw new Error(`${fn} requires at least one column`)
     }
 }
 
@@ -332,7 +354,12 @@ export class TakeOp<S extends Schema> extends BaseROp<S, 'take'> {
 }
 
 /** Ops that start a chain: they produce rows and have no `source` op. */
-export type SourceROp = FromOp<any> | UnboundOp<any> | MemTableOp<any> | CsvFileOp<any>
+export type SourceROp =
+    | FromOp<any>
+    | UnboundOp<any>
+    | MemTableOp<any>
+    | CsvFileOp<any>
+    | ParquetFileOp<any>
 
 export type BuiltinROp =
     | SourceROp

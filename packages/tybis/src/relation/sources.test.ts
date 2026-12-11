@@ -323,3 +323,24 @@ describe('ty.csvFile()', () => {
         )
     })
 })
+
+describe('ty.parquetFile()', () => {
+    it('builds a Relation with the declared schema', () => {
+        const t = ty.parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
+        expect(t._op.kind).toBe('parquet_file')
+        expect(t._op.path).toBe('data/penguins.parquet')
+        expectTypeOf(t).toMatchTypeOf<ty.Relation<{ species: dt.DTString; year: dt.DTInt<32> }>>()
+    })
+
+    it('rejects an empty path', () => {
+        expect(() => ty.parquetFile('', { a: 'int32' })).toThrowErrorMatchingInlineSnapshot(
+            `[Error: parquetFile() path must be a non-empty string, got ""]`,
+        )
+    })
+
+    it('rejects an empty schema', () => {
+        expect(() => ty.parquetFile('a.parquet', {})).toThrowErrorMatchingInlineSnapshot(
+            `[Error: parquetFile() requires at least one column]`,
+        )
+    })
+})

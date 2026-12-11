@@ -11,6 +11,7 @@ import {
     ANSI_SOURCE_HANDLERS,
     ANSI_V_HANDLERS,
     SOURCE_ALIAS,
+    duckDbReadParquet,
     duckDbTypeName,
     sqlStringLiteral,
 } from '../ansi-handlers.js'
@@ -50,6 +51,13 @@ export class DuckDbSqlCompiler extends SqlCompiler {
             if (op.options.nullString !== undefined)
                 args.push(`nullstr = ${sqlStringLiteral(op.options.nullString)}`)
             return { kind: 'expr', sql: [`read_csv(${args.join(', ')})`], alias: SOURCE_ALIAS }
+        },
+        parquet_file(op) {
+            return {
+                kind: 'expr',
+                sql: [`(${duckDbReadParquet(op.path, op.schema())})`],
+                alias: SOURCE_ALIAS,
+            }
         },
     }
 

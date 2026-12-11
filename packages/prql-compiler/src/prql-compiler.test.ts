@@ -988,4 +988,11 @@ describe('PrqlCompiler sources', () => {
             `"from s"SELECT * FROM read_csv('data/penguins.csv', columns = {{'species': 'VARCHAR', 'year': 'INTEGER'}}, header = true, nullstr = 'NA')""`,
         )
     })
+
+    it('parquetFile() calls DuckDB read_parquet through an s-string', () => {
+        const t = ty.parquetFile('data/penguins.parquet', penguinSchema)
+        expect(toPrql(t)).toMatchInlineSnapshot(
+            `"from s"SELECT CAST(_file.\\"species\\" AS VARCHAR) AS \\"species\\", CAST(_file.\\"year\\" AS INTEGER) AS \\"year\\" FROM read_parquet('data/penguins.parquet') AS _file""`,
+        )
+    })
 })

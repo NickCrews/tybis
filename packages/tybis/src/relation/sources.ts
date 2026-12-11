@@ -12,7 +12,7 @@ import {
     type Schema,
     type SchemaToJS,
 } from './schema.js'
-import { CsvFileOp, MemTableOp, UnboundOp, type CsvOptions } from './rops.js'
+import { CsvFileOp, MemTableOp, ParquetFileOp, UnboundOp, type CsvOptions } from './rops.js'
 import { Relation } from './relation.js'
 
 // Forces TS to display a computed type as a flat object literal in IDE hovers.
@@ -26,7 +26,7 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
  * Define a relation from its schema alone, with no storage attached.
  *
  * Build expressions on it like any other relation, then use {@link replace}
- * to say where its rows come from, eg a {@link table}, {@link memTable} or {@link csvFile}.
+ * to say where its rows come from, eg a {@link table}, {@link memTable}, {@link csvFile} or {@link parquetFile}.
  * This lets one pipeline run against a warehouse table in production and in-memory rows in tests.
  * Compiling a relation that still contains a placeholder throws.
  *
@@ -235,4 +235,29 @@ export function csvFile<S extends IntoSchema>(
     options: CsvOptions = {},
 ): Relation<InferSchema<S>, CsvFileOp<InferSchema<S>>> {
     return new Relation(new CsvFileOp(path, schema(sch), options))
+}
+
+// ---------------------------------------------------------------------------
+// parquetFile()
+// ---------------------------------------------------------------------------
+
+/**
+ * Define a relation whose rows are read from a Parquet file when the query runs.
+ *
+ * Building or compiling the relation does no IO, so the schema must be given,
+ * even though the file stores its own. The backend reads only the schema's columns,
+ * casts each to its declared dtype, and fails if a column is missing from the file.
+ *
+ * Only compilers whose backend can read files support this, eg DuckDB.
+ *
+ * @param path The file path, URL or glob, as the backend that runs the query will see it.
+ * @param sch An object describing the columns to read.
+ * @example
+ * const penguins = parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
+ */
+export function parquetFile<S extends IntoSchema>(
+    path: string,
+    sch: S,
+): Relation<InferSchema<S>, ParquetFileOp<InferSchema<S>>> {
+    return new Relation(new ParquetFileOp(path, schema(sch)))
 }

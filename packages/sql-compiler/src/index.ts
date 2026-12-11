@@ -25,6 +25,7 @@ export {
     ANSI_R_HANDLERS,
     ANSI_SOURCE_HANDLERS,
     SOURCE_ALIAS,
+    duckDbReadParquet,
     duckDbTypeName,
     sqlStringLiteral,
 } from './ansi-handlers.js'

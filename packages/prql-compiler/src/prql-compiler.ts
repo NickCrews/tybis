@@ -1,6 +1,6 @@
 import type { Compiler, BuiltinROp, BuiltinVOp, IROp, Schema } from 'tybis'
 import { type RawSqlOp } from 'tybis-sql-compiler/ops'
-import { duckDbTypeName, sqlStringLiteral } from 'tybis-sql-compiler'
+import { duckDbReadParquet, duckDbTypeName, sqlStringLiteral } from 'tybis-sql-compiler'
 
 export type SupportedPrqlVops =
     | Exclude<BuiltinVOp, { kind: 'interval_literal' }> // PRQL doesn't support interval literals (at least for now)
@@ -199,6 +199,10 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             }
             case 'take':
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\ntake ${node.n}`
+            case 'parquet_file':
+                // PRQL's own read_parquet does not cast, so call DuckDB through an s-string,
+                // which PRQL requires to start with SELECT when it is used as a table.
+                return `from s"${escapeSString(duckDbReadParquet(node.path, node.schema()))}"`
             default:
                 throw new Error(`Unhandled IR node: ${node satisfies never as any}`)
         }
