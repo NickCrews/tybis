@@ -93,6 +93,20 @@ orders.group(
 )
 ```
 
+With no key columns (`r => []`), `group` returns a single row for the whole table, the same as `.agg()`.
+
+### `.agg(r => aggregations)`
+
+Aggregate the whole table into a single row (a grand total).
+
+```typescript
+orders.agg(r => ({
+    order_count: ty.count(),
+    total_spent: r.col('amount').sum(),
+}))
+// PRQL: aggregate { order_count = count this, total_spent = sum amount }
+```
+
 ### `.sort(r => key | keys)`
 
 Sort rows. Use `.desc()` for descending, `.asc()` or a bare column for ascending.

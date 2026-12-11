@@ -11,6 +11,7 @@ type IRNode =
     | { kind: 'filter'; source: IRNode; condition: string }
     | { kind: 'derive'; source: IRNode; derivations: [string, string][] }
     | { kind: 'group'; source: IRNode; keys: string[]; aggregations: [string, string][] }
+    | { kind: 'aggregate'; source: IRNode; aggregations: [string, string][] }
     | { kind: 'sort'; source: IRNode; keys: string[] }
     | { kind: 'take'; source: IRNode; n: number }
 
@@ -28,6 +29,10 @@ function toPRQL(node: IRNode): string {
             const keys = node.keys.join(', ')
             const aggs = node.aggregations.map(([k, v]) => `    ${k} = ${v}`).join(',\n')
             return `${toPRQL(node.source)}\ngroup {${keys}} (\n  aggregate {\n${aggs}\n  }\n)`
+        }
+        case 'aggregate': {
+            const aggs = node.aggregations.map(([k, v]) => `  ${k} = ${v}`).join(',\n')
+            return `${toPRQL(node.source)}\naggregate {\n${aggs}\n}`
         }
         case 'sort': {
             const keys = node.keys.join(', ')
@@ -67,7 +72,13 @@ class GroupAccessor<S extends Schema> extends RowAccessor<S> {
 // Helper types for group() result schema
 // ---------------------------------------------------------------------------
 
-type ColArrayNames<KC> = KC extends Array<Col<infer N, DataType, Schema>> ? N : never
+/**
+ * Literal column names in a key array. An empty `[]` is inferred as
+ * `Col<any, ...>[]`, whose name is not a literal, so it contributes no keys.
+ */
+type ColArrayNames<KC> = KC extends Array<Col<infer N, DataType, Schema>>
+    ? string extends N ? never : N
+    : never
 
 type AggResultSchema<A extends Record<string, AggExpr<DataType>>> = {
     [K in keyof A]: A[K] extends AggExpr<infer T> ? T : never
@@ -94,7 +105,34 @@ export class Table<S extends Schema = Schema> {
     }
 
     /**
+     * Aggregate the whole table into a single row (a grand total).
+     * @example
+     * orders.agg(r => ({ n: count(), total: r.col("amount").sum() }))
+     */
+    agg<A extends Record<string, AggExpr<DataType>>>(
+        cb: (r: RowAccessor<S>) => A
+    ): Table<AggResultSchema<A>> {
+        const accessor = new RowAccessor(this.schema)
+        const aggs = cb(accessor)
+        const aggregations = Object.entries(aggs).map(
+            ([k, v]) => [k, v.prql()] as [string, string]
+        )
+
+        const resultSchema: Record<string, DataType> = {}
+        for (const [k, agg] of Object.entries(aggs)) {
+            resultSchema[k] = agg.dtype
+        }
+
+        return new Table(resultSchema as any, {
+            kind: 'aggregate',
+            source: this._ir,
+            aggregations,
+        })
+    }
+
+    /**
      * Group rows by key columns and apply aggregations.
+     * With no key columns, this is the same as `agg()`: one row for the whole table.
      * @example
      * penguins.group(
      *   r => [r.col("species"), r.col("year")],
@@ -112,6 +150,10 @@ export class Table<S extends Schema = Schema> {
         const keyCols = keys(accessor)
         const groupAccessor = new GroupAccessor(this.schema)
         const result = transform(groupAccessor)
+
+        if (keyCols.length === 0) {
+            return this.agg(() => result.aggregations) as any
+        }
 
         const keyNames = keyCols.map(c => c.name as string)
         const aggregations = Object.entries(result.aggregations).map(

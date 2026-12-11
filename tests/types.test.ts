@@ -40,6 +40,38 @@ describe('Type Safety', () => {
         }>>()
     })
 
+    it('should track schema through agg', () => {
+        const penguins = ty.table('penguins', {
+            species: 'string' as const,
+            bill_length_mm: 'float64' as const,
+        })
+
+        const result = penguins.agg(r => ({
+            count: ty.count(),
+            max_bill: r.col('bill_length_mm').max(),
+        }))
+
+        expectTypeOf(result).toEqualTypeOf<ty.Table<{
+            count: 'int64'
+            max_bill: 'float64'
+        }>>()
+    })
+
+    it('should track schema through group with no keys', () => {
+        const penguins = ty.table('penguins', {
+            species: 'string' as const,
+            bill_length_mm: 'float64' as const,
+        })
+
+        const result = penguins.group(
+            r => [],
+            g => g.agg({ count: ty.count() })
+        )
+
+        expectTypeOf(result.schema).toMatchTypeOf<{ count: 'int64' }>()
+        expectTypeOf<keyof typeof result.schema>().toEqualTypeOf<'count'>()
+    })
+
     it('should track schema through derive', () => {
         const penguins = ty.table('penguins', {
             species: 'string' as const,
