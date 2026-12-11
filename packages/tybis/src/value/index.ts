@@ -22,3 +22,4 @@ export {
     vOpToVExpr,
     lit,
 } from './expr.js'
+export { childVOps, walkVOp, someVOp } from './walk.js'
