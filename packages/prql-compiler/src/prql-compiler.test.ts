@@ -42,12 +42,15 @@ describe('PrqlCompiler value ops', () => {
       expect(compile(ty.lit(null, 'boolean'))).toBe('false')
     })
 
-    it('date / timestamp', () => {
-      expect(compile(ty.lit(new Date('2024-01-15T12:34:56.000Z'))))
-        .toBe('@2024-01-15T12:34:56.000Z')
+    it('date', () => {
       expect(compile(ty.lit(new Date('2024-01-15T12:34:56.000Z'), 'date')))
         .toBe('@2024-01-15')
       expect(compile(ty.lit('2024-01-15', 'date'))).toBe('@2024-01-15')
+    })
+
+    it('timestamp', () => {
+      expect(compile(ty.lit(new Date('2024-01-15T12:34:56.000Z'))))
+        .toBe('@2024-01-15T12:34:56.000Z')
       expect(compile(ty.lit('2024-01-15T12:34:56.000Z', 'timestamp')))
         .toBe('@2024-01-15T12:34:56.000Z')
     })
