@@ -85,6 +85,9 @@ export class GenericVExpr<DT extends DataType = DataType, DS extends DataShape =
         const op = cmp.coerceToComparable(this.dtype(), other)
         return vOpToVExpr(new ops.LeOp(this.toOp(), op))
     }
+    count() {
+        return vOpToVExpr(new ops.CountOp(this.toOp()))
+    }
     min() {
         return vOpToVExpr(new ops.MinOp(this.toOp()))
     }
@@ -254,10 +257,12 @@ export class SortExpr {
 // ---------------------------------------------------------------------------
 
 /**
- * Counts the number of rows. Analogous to SQL's COUNT(*). Returns a NumericExpr with dtype=int64 and dshape='scalar'.
+ * With no argument, counts the number of rows, analogous to SQL's COUNT(*).
+ * With an expression, counts its non-null values, analogous to SQL's COUNT(x). Equivalent to `expr.count()`.
+ * Returns an int64 scalar expression.
  */
-export function count() {
-    return vOpToVExpr(new ops.CountOp())
+export function count(expr?: IVExpr) {
+    return vOpToVExpr(new ops.CountOp(expr?.toOp()))
 }
 
 /**

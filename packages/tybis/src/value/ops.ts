@@ -46,9 +46,10 @@ export class IsNullOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTBoo
     constructor(readonly operand: IVOp<DataType, DS>) { super(dt.DTBoolean(), operand.dshape()) }
 }
 
+/** Counts rows when `operand` is undefined, otherwise counts the non-null values of `operand`. */
 export class CountOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
     readonly kind = 'count' as const
-    constructor() { super(dt.DTInt(64), 'scalar') }
+    constructor(readonly operand?: IVOp<DataType, any>) { super(dt.DTInt(64), 'scalar') }
 }
 
 // ---------------------------------------------------------------------------

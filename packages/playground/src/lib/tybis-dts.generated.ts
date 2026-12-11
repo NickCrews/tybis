@@ -347,9 +347,11 @@ declare class IsNullOp<DS extends DataShape = DataShape> extends BaseVOp<DTBoole
     readonly kind: "is_null";
     constructor(operand: IVOp<DataType, DS>);
 }
+/** Counts rows when \`operand\` is undefined, otherwise counts the non-null values of \`operand\`. */
 declare class CountOp extends BaseVOp<DTInt<64>, 'scalar'> {
+    readonly operand?: IVOp<DataType, any> | undefined;
     readonly kind: "count";
-    constructor();
+    constructor(operand?: IVOp<DataType, any> | undefined);
 }
 declare class EqOp<DS1 extends DataShape = DataShape, DS2 extends DataShape = DataShape> extends BaseVOp<DTBoolean, HighestDataShape<[DS1, DS2]>> {
     readonly left: IVOp<DataType, DS1>;
@@ -604,6 +606,7 @@ declare class GenericVExpr<DT extends DataType = DataType, DS extends DataShape 
     ge<O extends IntoValueComparableTo<DT>>(other: O): BooleanExpr<"columnar" extends DS | InferDataShape<O> ? (DS | InferDataShape<O>) & "columnar" : "scalar">;
     lt<O extends IntoValueComparableTo<DT>>(other: O): BooleanExpr<"columnar" extends DS | InferDataShape<O> ? (DS | InferDataShape<O>) & "columnar" : "scalar">;
     le<O extends IntoValueComparableTo<DT>>(other: O): BooleanExpr<"columnar" extends DS | InferDataShape<O> ? (DS | InferDataShape<O>) & "columnar" : "scalar">;
+    count(): NumericExpr<DTInt<64>, "scalar">;
     min(): VExpr<DT, "scalar">;
     max(): VExpr<DT, "scalar">;
     desc(opts?: {
@@ -658,9 +661,11 @@ declare class SortExpr {
     toSortSpec(): SortSpec;
 }
 /**
- * Counts the number of rows. Analogous to SQL's COUNT(*). Returns a NumericExpr with dtype=int64 and dshape='scalar'.
+ * With no argument, counts the number of rows, analogous to SQL's COUNT(*).
+ * With an expression, counts its non-null values, analogous to SQL's COUNT(x). Equivalent to \`expr.count()\`.
+ * Returns an int64 scalar expression.
  */
-declare function count(): NumericExpr<DTInt<64>, "scalar">;
+declare function count(expr?: IVExpr): NumericExpr<DTInt<64>, "scalar">;
 /**
  * Sums a numeric expression. Analogous to SQL's SUM(x). Equivalent to \`expr.sum()\`.
  * Returns a scalar expression with the same dtype as the input.

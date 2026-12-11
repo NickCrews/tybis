@@ -75,8 +75,9 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
     is_not_null(op) {
         return f`${this.compileVOp(op.operand as SqlVOp)} IS NOT NULL`
     },
-    count(_op) {
-        return ['COUNT(*)']
+    count(op) {
+        if (op.operand === undefined) return ['COUNT(*)']
+        return f`COUNT(${this.compileVOp(op.operand as SqlVOp)})`
     },
     raw_sql(op) {
         return [op.rawSql]
