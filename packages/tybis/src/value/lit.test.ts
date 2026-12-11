@@ -189,26 +189,6 @@ describe('lit()', () => {
         })
     })
 
-    describe('timestamp', () => {
-        it("lit(new Date('2024-01-15T12:34:56.000Z'))", () => {
-            const e = ty.lit(new Date('2024-01-15T12:34:56.000Z'))
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTimestamp, 'scalar'>>()
-            expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
-            expect(e.dshape()).toBe('scalar')
-        })
-
-        it("lit('2024-01-15T12:34:56.000Z', 'timestamp')", () => {
-            const e = ty.lit('2024-01-15T12:34:56.000Z', 'timestamp')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTimestamp, 'scalar'>>()
-            expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
-            expect(e.dshape()).toBe('scalar')
-        })
-
-        it("lit('bogus', 'timestamp')", () => {
-            expect(() => ty.lit('bogus', 'timestamp')).toThrow('Invalid date string: bogus')
-        })
-    })
-
     describe('time', () => {
         it("lit('12:34:56', 'time')", () => {
             const e = ty.lit('12:34:56', 'time')
@@ -238,6 +218,26 @@ describe('lit()', () => {
         it('rejects a Date', () => {
             // @ts-expect-error - a Date has no unambiguous wall-clock time
             expect(() => ty.lit(new Date(), 'time')).toThrow('Cannot convert object')
+        })
+    })
+
+    describe('timestamp', () => {
+        it("lit(new Date('2024-01-15T12:34:56.000Z'))", () => {
+            const e = ty.lit(new Date('2024-01-15T12:34:56.000Z'))
+            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTimestamp, 'scalar'>>()
+            expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
+            expect(e.dshape()).toBe('scalar')
+        })
+
+        it("lit('2024-01-15T12:34:56.000Z', 'timestamp')", () => {
+            const e = ty.lit('2024-01-15T12:34:56.000Z', 'timestamp')
+            expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTTimestamp, 'scalar'>>()
+            expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
+            expect(e.dshape()).toBe('scalar')
+        })
+
+        it("lit('bogus', 'timestamp')", () => {
+            expect(() => ty.lit('bogus', 'timestamp')).toThrow('Invalid date string: bogus')
         })
     })
 
