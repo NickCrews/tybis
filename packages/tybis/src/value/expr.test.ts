@@ -140,6 +140,15 @@ describe('standalone aggregate functions', () => {
         expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
     })
 
+    it('count(expr) matches the count() method and returns int64', () => {
+        const e = ty.count(table.cols.name)
+        expect(e.toOp()).toEqual(table.cols.name.count().toOp())
+        expect(e.dtype()).toEqual({ typecode: 'int', size: 64, nullable: true })
+        expect(e.dshape()).toBe('scalar')
+        expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTInt<64>>()
+        expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
+    })
+
     it('sum() and mean() reject non-numeric expressions', () => {
         // @ts-expect-error - string is not numeric
         ty.sum(table.cols.name)

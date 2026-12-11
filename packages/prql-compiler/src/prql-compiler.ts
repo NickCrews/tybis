@@ -51,7 +51,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'sum': return `sum ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'min': return `min ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'max': return `max ${this.compileVOp(op.operand as SupportedPrqlVops)}`
-            case 'count': return 'count this'
+            case 'count': return op.operand === undefined ? 'count this' : `count ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'raw_sql': return `s"${op.rawSql}"`
             default: {
                 throw new Error(`Unhandled op: ${(kind satisfies never)}`)

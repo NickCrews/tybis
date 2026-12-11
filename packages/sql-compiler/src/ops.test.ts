@@ -126,6 +126,15 @@ describe('VOp output - column ref / count / raw_sql', () => {
           ]
         `)
   })
+  it('count(expr)', () => {
+    expect(compileVal(t.cols.s.count())).toMatchInlineSnapshot(`
+      [
+        "COUNT(",
+        ""s"",
+        ")",
+      ]
+    `)
+  })
   it('raw_sql passthrough', () => {
     const e = sqlExpr('my_udf(col)', ty.dtype('string'), 'columnar')
     expect(compileVal(e)).toMatchInlineSnapshot(`
