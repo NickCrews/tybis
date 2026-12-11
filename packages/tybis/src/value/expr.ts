@@ -262,7 +262,8 @@ export class SortExpr {
  * Returns an int64 scalar expression.
  */
 export function count(expr?: IVExpr) {
-    return vOpToVExpr(new ops.CountOp(expr?.toOp()))
+    if (expr === undefined) return vOpToVExpr(new ops.CountStarOp())
+    return vOpToVExpr(new ops.CountOp(expr.toOp()))
 }
 
 /**
