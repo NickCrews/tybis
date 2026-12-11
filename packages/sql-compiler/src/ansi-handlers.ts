@@ -1,11 +1,13 @@
+import { type DataType, type Schema } from 'tybis'
 import {
     type ROpPlanHandlers,
+    type SourceHandlers,
     type SqlVOp,
     type VOpHandlers,
     type SqlCompiler,
     closeLevel,
 } from './compiler.js'
-import { f, param, type Sql } from './types.js'
+import { f, joinSql, param, type Sql } from './types.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -175,12 +177,6 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
 // ---------------------------------------------------------------------------
 
 export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
-    from(_op, _ctx) {
-        // Handled inline by SqlCompiler.planROp — the chain head is always FromOp
-        // and is consumed before this dispatcher is invoked.
-        throw new Error('FromOp must be the first op in the chain')
-    },
-
     filter(op, ctx) {
         const lvl = ctx.current
         // Boundary: filter cannot follow group or an explicit select.
@@ -241,3 +237,132 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
         ctx.current.limit = op.n
     },
 } satisfies ROpPlanHandlers<SqlCompiler>
+
+// ---------------------------------------------------------------------------
+// Source handlers — what the first level selects from
+// ---------------------------------------------------------------------------
+
+/** Alias given to a source emitted as a subquery or table function. */
+export const SOURCE_ALIAS = '_src'
+
+export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = {
+    from(op) {
+        return { kind: 'table', path: op.path }
+    },
+
+    unbound(op) {
+        const columns = Object.keys(op.schema()).join(', ')
+        throw new Error(
+            `Cannot compile a relation() placeholder (columns: ${columns}). ` +
+                `Use replace(rel, [[placeholder, source]]) to say where its rows come from.`,
+        )
+    },
+
+    mem_table(op) {
+        const quote = (name: string) => (this as SqlCompiler)['quoteIdent'](name)
+        const castTypeName = (dtype: DataType) => (this as SqlCompiler)['castTypeName'](dtype)
+        let selects: Sql[]
+        if (op.rows.length === 0) {
+            // A zero-row relation that still has the right column names.
+            const items = op.columns.map(name => [`NULL AS ${quote(name)}`])
+            selects = [f`SELECT ${joinSql(items, ', ')} LIMIT 0`]
+        } else {
+            selects = op.literalRows().map((row, i) => {
+                const items: Sql[] = row.map((cell, j) => {
+                    const value = this.compileVOp(cell as SqlVOp)
+                    // Column names come from the first SELECT of a UNION ALL.
+                    return i === 0 ? f`${value} AS ${[quote(op.columns[j]!)]}` : value
+                })
+                return f`SELECT ${joinSql(items, ', ')}`
+            })
+        }
+        const rows: Sql = f`(${joinSql(selects, ' UNION ALL ')})`
+
+        // The SQL literals only say a value is a string, a number or NULL, eg a date
+        // arrives as a string. Cast each column to its dtype after the UNION ALL,
+        // since a UNION ALL of a DATE and a string can resolve to a string.
+        const sch: Schema = op.schema()
+        const typeNames = op.columns.map(name => castTypeName(sch[name]!))
+        if (typeNames.every(t => t === undefined)) {
+            return { kind: 'expr', sql: rows, alias: SOURCE_ALIAS }
+        }
+        const items: Sql[] = op.columns.map((name, j) => {
+            const typeName = typeNames[j]
+            return typeName === undefined
+                ? [quote(name)]
+                : [`CAST(${quote(name)} AS ${typeName}) AS ${quote(name)}`]
+        })
+        return {
+            kind: 'expr',
+            sql: f`(SELECT ${joinSql(items, ', ')} FROM ${rows} AS _rows)`,
+            alias: SOURCE_ALIAS,
+        }
+    },
+
+    csv_file(_op) {
+        throw cannotReadFiles(this, 'CSV', 'csvFile()')
+    },
+
+    parquet_file(_op) {
+        throw cannotReadFiles(this, 'Parquet', 'parquetFile()')
+    },
+} satisfies SourceHandlers<SqlCompiler>
+
+function cannotReadFiles(compiler: SqlCompiler, format: string, fn: string): Error {
+    return new Error(
+        `${compiler.constructor.name} cannot read ${format} files; replace the ${fn} with a table, or use a dialect that reads files, eg DuckDB`,
+    )
+}
+
+/** Quote a string as a SQL string literal, doubling single quotes. */
+export function sqlStringLiteral(value: string): string {
+    return `'${value.replace(/'/g, "''")}'`
+}
+
+/**
+ * DuckDB SQL that reads the schema's columns from a Parquet file, each cast to its dtype:
+ * `SELECT CAST("a" AS INTEGER) AS "a", ... FROM read_parquet('path')`.
+ * Naming the columns makes DuckDB fail if one is missing, and ignore any others.
+ */
+export function duckDbReadParquet(path: string, sch: Schema): string {
+    const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
+    // Qualify each column with the file's alias, so a column missing from the file
+    // is reported as not found, instead of as a reference to its own output alias.
+    const items = Object.entries(sch).map(([name, dtype]) => {
+        const col = `_file.${quote(name)}`
+        return dtype.typecode === 'null'
+            ? `${col} AS ${quote(name)}`
+            : `CAST(${col} AS ${duckDbTypeName(dtype)}) AS ${quote(name)}`
+    })
+    return `SELECT ${items.join(', ')} FROM read_parquet(${sqlStringLiteral(path)}) AS _file`
+}
+
+/** The DuckDB name for a tybis dtype, eg for `CAST` or `read_csv(columns = ...)`. */
+export function duckDbTypeName(dtype: DataType): string {
+    switch (dtype.typecode) {
+        case 'string':
+            return 'VARCHAR'
+        case 'boolean':
+            return 'BOOLEAN'
+        case 'int':
+            return { 8: 'TINYINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
+        case 'float':
+            if (dtype.size === 32) return 'FLOAT'
+            if (dtype.size === 64) return 'DOUBLE'
+            throw new Error(`DuckDB has no float${dtype.size} type`)
+        case 'date':
+            return 'DATE'
+        case 'time':
+            return 'TIME'
+        case 'timestamp':
+            return 'TIMESTAMP'
+        case 'interval':
+            return 'INTERVAL'
+        case 'uuid':
+            return 'UUID'
+        case 'null':
+            throw new Error('DuckDB cannot declare a column of dtype null')
+        case 'custom':
+            throw new Error('DuckDB cannot declare a column of a custom dtype')
+    }
+}

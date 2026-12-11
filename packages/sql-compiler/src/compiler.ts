@@ -1,4 +1,12 @@
-import { type BuiltinROp, type BuiltinVOp, type Compiler, type Schema, type IROp } from 'tybis'
+import {
+    type DataType,
+    type BuiltinROp,
+    type BuiltinVOp,
+    type SourceROp,
+    type Compiler,
+    type Schema,
+    type IROp,
+} from 'tybis'
 
 import { RawSqlOp } from './ops.js'
 
@@ -34,26 +42,45 @@ export type VOpHandlers<Self> = {
     [K in SqlVOp['kind']]: (this: Self, op: Extract<SqlVOp, { kind: K }>) => Sql
 }
 
+/** The builtin ROps that transform an upstream `source` op. */
+export type TransformROp = Exclude<BuiltinROp, SourceROp>
+
 /**
- * Handler record keyed by the `kind` discriminator of {@link BuiltinROp}.
+ * Handler record keyed by the `kind` discriminator of {@link TransformROp}.
  *
  * Each handler is responsible for either merging the incoming op into the
  * current {@link QueryLevel} or closing the level and opening a new one.
  */
 export type ROpPlanHandlers<Self> = {
-    [K in BuiltinROp['kind']]: (
+    [K in TransformROp['kind']]: (
         this: Self,
-        op: Extract<BuiltinROp, { kind: K }>,
+        op: Extract<TransformROp, { kind: K }>,
         ctx: PlannerCtx,
     ) => void
+}
+
+/**
+ * Handler record keyed by the `kind` discriminator of {@link SourceROp}.
+ *
+ * Each handler says what the first level of the query selects from.
+ * A handler throws if its dialect cannot read that kind of source.
+ */
+export type SourceHandlers<Self> = {
+    [K in SourceROp['kind']]: (this: Self, op: Extract<SourceROp, { kind: K }>) => LevelSource
 }
 
 // ---------------------------------------------------------------------------
 // Query level / planner context
 // ---------------------------------------------------------------------------
 
-/** What a level selects from: a user table, or the CTE of the previous level. */
-export type LevelSource = { kind: 'table'; path: readonly string[] } | { kind: 'cte'; name: string }
+/**
+ * What a level selects from: a user table, the CTE of the previous level,
+ * or a SQL expression such as a subquery or table function, emitted as `sql AS alias`.
+ */
+export type LevelSource =
+    | { kind: 'table'; path: readonly string[] }
+    | { kind: 'cte'; name: string }
+    | { kind: 'expr'; sql: Sql; alias: string }
 
 export interface QueryLevel {
     from: LevelSource
@@ -102,6 +129,7 @@ export function closeLevel(ctx: PlannerCtx, sourceSchema: Schema): string {
 export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp, IROp> {
     abstract readonly vHandlers: VOpHandlers<SqlCompiler>
     abstract readonly rHandlers: ROpPlanHandlers<SqlCompiler>
+    abstract readonly sourceHandlers: SourceHandlers<SqlCompiler>
 
     /** Compile a value op to a {@link Sql} fragment array. */
     compileVOp(op: SqlVOp): Sql {
@@ -129,18 +157,21 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
     protected planROp(rootOp: BuiltinROp): PlannerCtx {
         // Flatten the chain leaf-first.
         const chain = flattenChain(rootOp)
-        const head = chain[0]
-        if (!head || head.kind !== 'from') {
-            throw new Error(`Expected ROp chain to begin with a FromOp, got: ${head?.kind}`)
+        const head = chain[0] as SourceROp
+        const sourceHandler = this.sourceHandlers[head.kind] as
+            | ((this: this, op: SourceROp) => LevelSource)
+            | undefined
+        if (!sourceHandler) {
+            throw new Error(`No handler for source ROp kind: ${head.kind}`)
         }
         const ctx: PlannerCtx = {
             levels: [],
-            current: newLevel({ kind: 'table', path: head.path }, head.schema()),
+            current: newLevel(sourceHandler.call(this, head), head.schema()),
             cteCounter: 0,
         }
         for (let i = 1; i < chain.length; i++) {
             const op = chain[i]!
-            const handler = this.rHandlers[op.kind] as (
+            const handler = this.rHandlers[op.kind as TransformROp['kind']] as (
                 this: this,
                 op: BuiltinROp,
                 ctx: PlannerCtx,
@@ -199,7 +230,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
 
         parts.push(f`SELECT `)
         parts.push(projection)
-        parts.push(f` FROM ${[this.compileLevelSource(level.from)]}`)
+        parts.push(f` FROM ${this.compileLevelSource(level.from)}`)
 
         if (level.filters.length > 0) {
             const conds: Sql[] = level.filters.map(c => this.compileVOp(c as SqlVOp))
@@ -247,10 +278,19 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         return [...head, ' ', ...tail]
     }
 
-    /** Emit a table as dot-joined quoted identifiers, or a CTE by its bare name. */
-    protected compileLevelSource(source: LevelSource): string {
-        if (source.kind === 'cte') return source.name
-        return source.path.map(part => this.quoteIdent(part)).join('.')
+    /**
+     * Emit a table as dot-joined quoted identifiers, a CTE by its bare name,
+     * or an expression source as `sql AS alias`.
+     */
+    protected compileLevelSource(source: LevelSource): Sql {
+        switch (source.kind) {
+            case 'cte':
+                return [source.name]
+            case 'table':
+                return [source.path.map(part => this.quoteIdent(part)).join('.')]
+            case 'expr':
+                return f`${source.sql} AS ${[source.alias]}`
+        }
     }
 
     /**
@@ -266,6 +306,14 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
             return expr
         }
         return f`${expr} AS ${[this.quoteIdent(alias)]}`
+    }
+
+    /**
+     * The type name to `CAST` a value of `dtype` to, eg `DATE`, or `undefined`
+     * if the dialect's literals already have the right type. Override per dialect.
+     */
+    protected castTypeName(_dtype: DataType): string | undefined {
+        return undefined
     }
 
     /** Default placeholder style: `$1, $2, …` (postgres). Override per dialect. */
@@ -298,15 +346,16 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Walk a chained ROp leaf-first; returns ops in [leaf, …, root] order. */
+/**
+ * Walk a chained ROp leaf-first; returns ops in [leaf, …, root] order.
+ * The leaf is the first op without a `source` field.
+ */
 function flattenChain(rootOp: BuiltinROp): BuiltinROp[] {
     const out: BuiltinROp[] = []
     let cur: BuiltinROp | undefined = rootOp
     while (cur) {
         out.push(cur)
-        if (cur.kind === 'from') break
-        // All non-from ROps have a `source` field of type IROp.
-        cur = (cur as unknown as { source: BuiltinROp }).source
+        cur = (cur as { source?: BuiltinROp }).source
     }
     out.reverse()
     return out

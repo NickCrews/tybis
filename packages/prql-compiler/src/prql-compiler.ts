@@ -1,5 +1,6 @@
-import type { Compiler, BuiltinROp, BuiltinVOp, IROp } from 'tybis'
+import type { Compiler, BuiltinROp, BuiltinVOp, IROp, Schema } from 'tybis'
 import { type RawSqlOp } from 'tybis-sql-compiler/ops'
+import { duckDbReadParquet, duckDbTypeName, sqlStringLiteral } from 'tybis-sql-compiler'
 
 export type SupportedPrqlVops =
     | Exclude<BuiltinVOp, { kind: 'interval_literal' }> // PRQL doesn't support interval literals (at least for now)
@@ -113,6 +114,47 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
         switch (node.kind) {
             case 'from':
                 return `from ${node.path.map(prqlIdent).join('.')}`
+            case 'unbound': {
+                const columns = Object.keys(node.schema()).join(', ')
+                throw new Error(
+                    `Cannot compile a relation() placeholder (columns: ${columns}). ` +
+                        `Use replace(rel, [[placeholder, source]]) to say where its rows come from.`,
+                )
+            }
+            case 'mem_table': {
+                if (node.rows.length === 0) {
+                    throw new Error(
+                        'PRQL has no syntax for an empty inline relation, so a memTable() with no rows cannot be compiled to PRQL',
+                    )
+                }
+                const rows = node.literalRows().map(row => {
+                    const fields = row.map(
+                        (cell, j) =>
+                            `${prqlIdent(node.columns[j]!)} = ${this.compileVOp(cell as SupportedPrqlVops)}`,
+                    )
+                    return `  {${fields.join(', ')}}`
+                })
+                return `from [\n${rows.join(',\n')}\n]`
+            }
+            case 'csv_file': {
+                // PRQL's own read_csv takes no schema, so call DuckDB's read_csv through an s-string,
+                // which PRQL requires to start with SELECT when it is used as a table.
+                // PRQL requires a table s-string to start with SELECT.
+                const sch: Schema = node.schema()
+                const columns = Object.entries(sch)
+                    .map(
+                        ([name, dtype]) =>
+                            `${sqlStringLiteral(name)}: ${sqlStringLiteral(duckDbTypeName(dtype))}`,
+                    )
+                    .join(', ')
+                const args = [sqlStringLiteral(node.path), `columns = {${columns}}`]
+                if (node.options.header !== undefined) args.push(`header = ${node.options.header}`)
+                if (node.options.delimiter !== undefined)
+                    args.push(`delim = ${sqlStringLiteral(node.options.delimiter)}`)
+                if (node.options.nullString !== undefined)
+                    args.push(`nullstr = ${sqlStringLiteral(node.options.nullString)}`)
+                return `from s"SELECT * FROM read_csv(${escapeSString(args.join(', '))})"`
+            }
             case 'filter':
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\nfilter ${this.compileVOp(node.condition as SupportedPrqlVops)}`
             case 'derive': {
@@ -157,6 +199,10 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             }
             case 'take':
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\ntake ${node.n}`
+            case 'parquet_file':
+                // PRQL's own read_parquet does not cast, so call DuckDB through an s-string,
+                // which PRQL requires to start with SELECT when it is used as a table.
+                return `from s"${escapeSString(duckDbReadParquet(node.path, node.schema()))}"`
             default:
                 throw new Error(`Unhandled IR node: ${node satisfies never as any}`)
         }
@@ -192,4 +238,13 @@ function prqlString(value: string): string {
         }
     })
     return `"${escaped}"`
+}
+
+/** Escape text for the inside of a PRQL s-string, where `{` and `}` delimit interpolations. */
+function escapeSString(text: string): string {
+    return text
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\{/g, '{{')
+        .replace(/\}/g, '}}')
 }

@@ -1,5 +1,12 @@
-import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import { type DataType } from 'tybis'
+import {
+    type ROpPlanHandlers,
+    type SourceHandlers,
+    type SqlVOp,
+    type VOpHandlers,
+    SqlCompiler,
+} from '../compiler.js'
+import { ANSI_R_HANDLERS, ANSI_SOURCE_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
 import { f, param } from '../types.js'
 
 export class SqliteSqlCompiler extends SqlCompiler {
@@ -23,6 +30,15 @@ export class SqliteSqlCompiler extends SqlCompiler {
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
+    readonly sourceHandlers: SourceHandlers<SqlCompiler> = ANSI_SOURCE_HANDLERS
+
+    /**
+     * SQLite stores dates and times as TEXT, and its literals already have the right
+     * storage class, so it never casts. `CAST('2024-01-02' AS DATE)` would give 2024.
+     */
+    protected override castTypeName(_dtype: DataType): string | undefined {
+        return undefined
+    }
 
     protected override placeholder(_n: number): string {
         return `?`

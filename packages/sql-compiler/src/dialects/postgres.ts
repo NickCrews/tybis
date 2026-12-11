@@ -1,5 +1,12 @@
-import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import { type DataType } from 'tybis'
+import {
+    type ROpPlanHandlers,
+    type SourceHandlers,
+    type SqlVOp,
+    type VOpHandlers,
+    SqlCompiler,
+} from '../compiler.js'
+import { ANSI_R_HANDLERS, ANSI_SOURCE_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
 import { f, param } from '../types.js'
 
 export class PostgresSqlCompiler extends SqlCompiler {
@@ -20,4 +27,33 @@ export class PostgresSqlCompiler extends SqlCompiler {
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
+    readonly sourceHandlers: SourceHandlers<SqlCompiler> = ANSI_SOURCE_HANDLERS
+
+    protected override castTypeName(dtype: DataType): string | undefined {
+        switch (dtype.typecode) {
+            case 'string':
+                return 'TEXT'
+            case 'boolean':
+                return 'BOOLEAN'
+            // Postgres has no 1-byte integer, so int8 widens to SMALLINT.
+            case 'int':
+                return { 8: 'SMALLINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
+            case 'float':
+                return dtype.size === 64 ? 'DOUBLE PRECISION' : 'REAL'
+            case 'date':
+                return 'DATE'
+            case 'time':
+                return 'TIME'
+            case 'timestamp':
+                return 'TIMESTAMP'
+            case 'interval':
+                return 'INTERVAL'
+            case 'uuid':
+                return 'UUID'
+            case 'null':
+                return undefined
+            case 'custom':
+                return undefined
+        }
+    }
 }
