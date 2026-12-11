@@ -20,6 +20,7 @@ export {
     type ROpPlanHandlers,
     type PlannerCtx,
     type QueryLevel,
+    type LevelSource,
     SqlCompiler,
     closeLevel,
 } from './compiler.js'

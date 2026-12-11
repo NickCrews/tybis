@@ -60,8 +60,13 @@ export type ROpPlanHandlers<Self> = {
 // Query level / planner context
 // ---------------------------------------------------------------------------
 
+/** What a level selects from: a user table, or the CTE of the previous level. */
+export type LevelSource =
+    | { kind: 'table'; path: readonly string[] }
+    | { kind: 'cte'; name: string }
+
 export interface QueryLevel {
-    from: string
+    from: LevelSource
     /** Schema visible at the start of this level — used for derive-shadow detection. */
     derivesSourceSchema?: Schema
     filters: IVOpLike[]
@@ -81,7 +86,7 @@ export interface PlannerCtx {
     cteCounter: number
 }
 
-function newLevel(from: string, sourceSchema?: Schema): QueryLevel {
+function newLevel(from: LevelSource, sourceSchema?: Schema): QueryLevel {
     const lvl: QueryLevel = { from, filters: [], derives: [] }
     if (sourceSchema !== undefined) {
         lvl.derivesSourceSchema = sourceSchema
@@ -96,7 +101,7 @@ function newLevel(from: string, sourceSchema?: Schema): QueryLevel {
 export function closeLevel(ctx: PlannerCtx, sourceSchema: Schema): string {
     const cteName = `_cte_${ctx.cteCounter++}`
     ctx.levels.push(ctx.current)
-    ctx.current = newLevel(cteName, sourceSchema)
+    ctx.current = newLevel({ kind: 'cte', name: cteName }, sourceSchema)
     return cteName
 }
 
@@ -140,7 +145,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
         const ctx: PlannerCtx = {
             levels: [],
-            current: newLevel(head.name, head.schema()),
+            current: newLevel({ kind: 'table', path: head.path }, head.schema()),
             cteCounter: 0,
         }
         for (let i = 1; i < chain.length; i++) {
@@ -200,7 +205,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
 
         parts.push(f`SELECT `)
         parts.push(projection)
-        parts.push(f` FROM ${[this.quoteIdentIfNotCte(level.from)]}`)
+        parts.push(f` FROM ${[this.compileLevelSource(level.from)]}`)
 
         if (level.filters.length > 0) {
             const conds: Sql[] = level.filters.map(c => this.compileVOp(c as SqlVOp))
@@ -250,10 +255,10 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         return [...head, ' ', ...tail]
     }
 
-    /** Convenience: emit either a quoted identifier or, for an internal `_cte_N` ref, leave unquoted. */
-    protected quoteIdentIfNotCte(name: string): string {
-        if (/^_cte_\d+$/.test(name)) return name
-        return this.quoteIdent(name)
+    /** Emit a table as dot-joined quoted identifiers, or a CTE by its bare name. */
+    protected compileLevelSource(source: LevelSource): string {
+        if (source.kind === 'cte') return source.name
+        return source.path.map(part => this.quoteIdent(part)).join('.')
     }
 
     /**

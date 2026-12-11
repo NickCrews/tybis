@@ -84,6 +84,11 @@ describe('PrqlCompiler relation ops', () => {
     expect(toPrql(penguins)).toMatchInlineSnapshot(`"from penguins"`)
   })
 
+  it('qualified table path', () => {
+    const t = ty.table(['my_db', 'my schema', 'my.table'], { id: 'int32' })
+    expect(toPrql(t)).toMatchInlineSnapshot(`"from my_db.\`my schema\`.\`my.table\`"`)
+  })
+
   it('filter', () => {
     const q = penguins.filter(r => r.bill_length_mm.gt(40))
     expect(toPrql(q)).toMatchInlineSnapshot(`

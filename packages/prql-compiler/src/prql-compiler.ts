@@ -71,7 +71,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
         const node = op as SupportedPrqlROps
         switch (node.kind) {
             case 'from':
-                return `from ${node.name}`
+                return `from ${node.path.map(prqlIdent).join('.')}`
             case 'filter':
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\nfilter ${this.compileVOp(node.condition as SupportedPrqlVops)}`
             case 'derive': {
@@ -103,4 +103,9 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             default: throw new Error(`Unhandled IR node: ${(node satisfies never) as any}`)
         }
     }
+}
+
+/** Backtick-quote an identifier unless PRQL accepts it bare. */
+function prqlIdent(name: string): string {
+    return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `\`${name}\``
 }

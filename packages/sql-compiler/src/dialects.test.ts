@@ -236,3 +236,16 @@ describe('temporal_to_string() — per-dialect functions', () => {
         `)
   })
 })
+
+describe('Table paths', () => {
+  const sch = { id: 'int32' } as const
+  it('quotes each part and joins with dots', () => {
+    const q = ty.table(['my schema', 'my.table'], sch)
+    expect(q.compile(new PostgresSqlCompiler()).sql).toMatchInlineSnapshot(`"SELECT * FROM "my schema"."my.table""`)
+    expect(q.compile(new MySqlSqlCompiler()).sql).toMatchInlineSnapshot(`"SELECT * FROM \`my schema\`.\`my.table\`"`)
+  })
+  it('quotes a user table that looks like an internal CTE name', () => {
+    const q = ty.table('_cte_0', sch)
+    expect(q.compile(new PostgresSqlCompiler()).sql).toMatchInlineSnapshot(`"SELECT * FROM "_cte_0""`)
+  })
+})
