@@ -1,3 +1,4 @@
+import { type DataType } from 'tybis'
 import {
     type ROpPlanHandlers,
     type SourceHandlers,
@@ -30,6 +31,24 @@ export class MySqlSqlCompiler extends SqlCompiler {
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
     readonly sourceHandlers: SourceHandlers<SqlCompiler> = ANSI_SOURCE_HANDLERS
+
+    /** MySQL's CAST accepts only a few target types, so several dtypes share one. */
+    protected override castTypeName(dtype: DataType): string | undefined {
+        switch (dtype.typecode) {
+            case 'string': return 'CHAR'
+            case 'uuid': return 'CHAR'
+            case 'int': return 'SIGNED'
+            case 'float': return dtype.size === 64 ? 'DOUBLE' : 'FLOAT'
+            case 'date': return 'DATE'
+            case 'time': return 'TIME(6)'
+            case 'timestamp': return 'DATETIME(6)'
+            // TRUE and FALSE are already integers, and MySQL has no interval type.
+            case 'boolean': return undefined
+            case 'interval': return undefined
+            case 'null': return undefined
+            case 'custom': return undefined
+        }
+    }
 
     protected override placeholder(_n: number): string {
         return `?`

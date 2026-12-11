@@ -1,4 +1,5 @@
 import {
+    type DataType,
     type BuiltinROp,
     type BuiltinVOp,
     type SourceROp,
@@ -296,6 +297,14 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
             return expr
         }
         return f`${expr} AS ${[this.quoteIdent(alias)]}`
+    }
+
+    /**
+     * The type name to `CAST` a value of `dtype` to, eg `DATE`, or `undefined`
+     * if the dialect's literals already have the right type. Override per dialect.
+     */
+    protected castTypeName(_dtype: DataType): string | undefined {
+        return undefined
     }
 
     /** Default placeholder style: `$1, $2, …` (postgres). Override per dialect. */

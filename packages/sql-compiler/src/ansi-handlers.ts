@@ -1,4 +1,4 @@
-import { type DataType } from 'tybis'
+import { type DataType, type Schema } from 'tybis'
 import {
     type ROpPlanHandlers,
     type SourceHandlers,
@@ -263,6 +263,7 @@ export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = ({
 
     mem_table(op) {
         const quote = (name: string) => (this as SqlCompiler)['quoteIdent'](name)
+        const castTypeName = (dtype: DataType) => (this as SqlCompiler)['castTypeName'](dtype)
         let selects: Sql[]
         if (op.rows.length === 0) {
             // A zero-row relation that still has the right column names.
@@ -278,7 +279,23 @@ export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = ({
                 return f`SELECT ${joinSql(items, ', ')}`
             })
         }
-        return { kind: 'expr', sql: f`(${joinSql(selects, ' UNION ALL ')})`, alias: SOURCE_ALIAS }
+        const rows: Sql = f`(${joinSql(selects, ' UNION ALL ')})`
+
+        // The SQL literals only say a value is a string, a number or NULL, eg a date
+        // arrives as a string. Cast each column to its dtype after the UNION ALL,
+        // since a UNION ALL of a DATE and a string can resolve to a string.
+        const sch: Schema = op.schema()
+        const typeNames = op.columns.map(name => castTypeName(sch[name]!))
+        if (typeNames.every(t => t === undefined)) {
+            return { kind: 'expr', sql: rows, alias: SOURCE_ALIAS }
+        }
+        const items: Sql[] = op.columns.map((name, j) => {
+            const typeName = typeNames[j]
+            return typeName === undefined
+                ? [quote(name)]
+                : [`CAST(${quote(name)} AS ${typeName}) AS ${quote(name)}`]
+        })
+        return { kind: 'expr', sql: f`(SELECT ${joinSql(items, ', ')} FROM ${rows} AS _rows)`, alias: SOURCE_ALIAS }
     },
 
     csv_file(_op) {

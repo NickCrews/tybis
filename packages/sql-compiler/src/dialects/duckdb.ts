@@ -1,4 +1,4 @@
-import { type Schema } from 'tybis'
+import { type DataType, type Schema } from 'tybis'
 import {
     type ROpPlanHandlers,
     type SourceHandlers,
@@ -46,5 +46,10 @@ export class DuckDbSqlCompiler extends SqlCompiler {
             if (op.options.nullString !== undefined) args.push(`nullstr = ${sqlStringLiteral(op.options.nullString)}`)
             return { kind: 'expr', sql: [`read_csv(${args.join(', ')})`], alias: SOURCE_ALIAS }
         },
+    }
+
+    protected override castTypeName(dtype: DataType): string | undefined {
+        if (dtype.typecode === 'null') return undefined
+        return duckDbTypeName(dtype)
     }
 }

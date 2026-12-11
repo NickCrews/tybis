@@ -57,7 +57,7 @@ describe('memTable() source', () => {
               "O'Brien",
               "2008-01-02",
             ],
-            "sql": "SELECT * FROM (SELECT $1 AS "species", 2007 AS "year", $2 AS "seen" UNION ALL SELECT $3, NULL, $4) AS _src",
+            "sql": "SELECT * FROM (SELECT CAST("species" AS VARCHAR) AS "species", CAST("year" AS INTEGER) AS "year", CAST("seen" AS DATE) AS "seen" FROM (SELECT $1 AS "species", 2007 AS "year", $2 AS "seen" UNION ALL SELECT $3, NULL, $4) AS _rows) AS _src",
           }
         `)
     })
@@ -71,7 +71,7 @@ describe('memTable() source', () => {
               "O'Brien",
               "2008-01-02",
             ],
-            "sql": "SELECT "species", COUNT(*) AS "n" FROM (SELECT $1 AS "species", 2007 AS "year", $2 AS "seen" UNION ALL SELECT $3, NULL, $4) AS _src WHERE "year" > 2000 GROUP BY "species"",
+            "sql": "SELECT "species", COUNT(*) AS "n" FROM (SELECT CAST("species" AS VARCHAR) AS "species", CAST("year" AS INTEGER) AS "year", CAST("seen" AS DATE) AS "seen" FROM (SELECT $1 AS "species", 2007 AS "year", $2 AS "seen" UNION ALL SELECT $3, NULL, $4) AS _rows) AS _src WHERE "year" > 2000 GROUP BY "species"",
           }
         `)
     })
@@ -80,9 +80,17 @@ describe('memTable() source', () => {
         expect(toSql(ty.memTable([], { a: 'int32', b: 'string' }))).toMatchInlineSnapshot(`
           {
             "params": [],
-            "sql": "SELECT * FROM (SELECT NULL AS "a", NULL AS "b" LIMIT 0) AS _src",
+            "sql": "SELECT * FROM (SELECT CAST("a" AS INTEGER) AS "a", CAST("b" AS VARCHAR) AS "b" FROM (SELECT NULL AS "a", NULL AS "b" LIMIT 0) AS _rows) AS _src",
           }
         `)
+    })
+
+    it('casts each column to its dtype in every dialect that has the types', () => {
+        const typed = ty.memTable([{ d: '2024-01-02', n: 1, b: true }], { d: 'date', n: 'int8', b: 'boolean' })
+        expect(toSql(typed, 'duckdb').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS TINYINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`)
+        expect(toSql(typed, 'postgres').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS SMALLINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`)
+        expect(toSql(typed, 'mysql').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT CAST(\`d\` AS DATE) AS \`d\`, CAST(\`n\` AS SIGNED) AS \`n\`, \`b\` FROM (SELECT ? AS \`d\`, 1 AS \`n\`, TRUE AS \`b\`) AS _rows) AS _src"`)
+        expect(toSql(typed, 'sqlite').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT ? AS "d", 1 AS "n", TRUE AS "b") AS _src"`)
     })
 
     it('quotes column names per dialect', () => {
@@ -91,7 +99,7 @@ describe('memTable() source', () => {
             "params": [
               "Ann",
             ],
-            "sql": "SELECT * FROM (SELECT ? AS \`first name\`) AS _src",
+            "sql": "SELECT * FROM (SELECT CAST(\`first name\` AS CHAR) AS \`first name\` FROM (SELECT ? AS \`first name\`) AS _rows) AS _src",
           }
         `)
     })

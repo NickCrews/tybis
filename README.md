@@ -154,8 +154,9 @@ ty.memTable([{ species: 'Adelie', bill_length_mm: 39.1 }])  // inferred: { speci
 Without a schema, dtypes are inferred with the same rules as `lit()`
 (`number` becomes `float64`, `Date` becomes `timestamp`), and inference throws
 for empty data, all-null columns, and columns that mix JS types.
-SQL compilers inline the rows as `SELECT ... UNION ALL SELECT ...`, so the backend
-assigns each column the type of its SQL literals: eg dates arrive as strings.
+SQL compilers inline the rows as `SELECT ... UNION ALL SELECT ...` and cast each
+column to its dtype, eg `CAST("seen" AS DATE)`. SQLite has no date or time types,
+so there dates and times stay strings.
 
 #### `csvFile(path, schema, options?)`
 

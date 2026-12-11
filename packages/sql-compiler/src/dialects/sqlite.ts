@@ -1,3 +1,4 @@
+import { type DataType } from 'tybis'
 import {
     type ROpPlanHandlers,
     type SourceHandlers,
@@ -30,6 +31,14 @@ export class SqliteSqlCompiler extends SqlCompiler {
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
     readonly sourceHandlers: SourceHandlers<SqlCompiler> = ANSI_SOURCE_HANDLERS
+
+    /**
+     * SQLite stores dates and times as TEXT, and its literals already have the right
+     * storage class, so it never casts. `CAST('2024-01-02' AS DATE)` would give 2024.
+     */
+    protected override castTypeName(_dtype: DataType): string | undefined {
+        return undefined
+    }
 
     protected override placeholder(_n: number): string {
         return `?`
