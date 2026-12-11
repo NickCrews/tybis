@@ -85,6 +85,9 @@ export class GenericVExpr<DT extends DataType = DataType, DS extends DataShape =
         const op = cmp.coerceToComparable(this.dtype(), other)
         return vOpToVExpr(new ops.LeOp(this.toOp(), op))
     }
+    count() {
+        return vOpToVExpr(new ops.CountOp(this.toOp()))
+    }
     min() {
         return vOpToVExpr(new ops.MinOp(this.toOp()))
     }
@@ -254,10 +257,45 @@ export class SortExpr {
 // ---------------------------------------------------------------------------
 
 /**
- * Counts the number of rows. Analogous to SQL's COUNT(*). Returns a NumericExpr with dtype=int64 and dshape='scalar'.
+ * With no argument, counts the number of rows, analogous to SQL's COUNT(*).
+ * With an expression, counts its non-null values, analogous to SQL's COUNT(x). Equivalent to `expr.count()`.
+ * Returns an int64 scalar expression.
  */
-export function count() {
-    return vOpToVExpr(new ops.CountOp())
+export function count(expr?: IVExpr) {
+    if (expr === undefined) return vOpToVExpr(new ops.CountStarOp())
+    return vOpToVExpr(new ops.CountOp(expr.toOp()))
+}
+
+/**
+ * Sums a numeric expression. Analogous to SQL's SUM(x). Equivalent to `expr.sum()`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>) {
+    return vOpToVExpr(new ops.SumOp(expr.toOp()))
+}
+
+/**
+ * Averages a numeric expression. Analogous to SQL's AVG(x). Equivalent to `expr.mean()`.
+ * Returns a float64 scalar expression.
+ */
+export function mean(expr: IVExpr<dt.NumericDataType>) {
+    return vOpToVExpr(new ops.MeanOp(expr.toOp()))
+}
+
+/**
+ * The minimum value of an expression. Analogous to SQL's MIN(x). Equivalent to `expr.min()`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+export function min<DT extends DataType>(expr: IVExpr<DT>) {
+    return vOpToVExpr(new ops.MinOp(expr.toOp()))
+}
+
+/**
+ * The maximum value of an expression. Analogous to SQL's MAX(x). Equivalent to `expr.max()`.
+ * Returns a scalar expression with the same dtype as the input.
+ */
+export function max<DT extends DataType>(expr: IVExpr<DT>) {
+    return vOpToVExpr(new ops.MaxOp(expr.toOp()))
 }
 
 /**

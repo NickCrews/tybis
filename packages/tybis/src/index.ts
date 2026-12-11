@@ -11,6 +11,10 @@ export {
 export type { Compiler } from './compilers/base.js'
 export {
     count,
+    sum,
+    mean,
+    min,
+    max,
     col,
     lit,
     BaseVOp,

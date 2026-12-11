@@ -220,12 +220,24 @@ orders
 // A relation with columns amount_bucket and order_count
 ```
 
-### `count()`
+### Aggregate functions
 
-Aggregate function — counts the number of rows.
+`count(expr)`, `sum(expr)`, `mean(expr)`, `min(expr)`, and `max(expr)` are standalone aggregate functions,
+analogous to SQL's `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX`.
+Each also exists as a method on expressions, eg `ty.sum(r.amount)` is the same as `r.amount.sum()`.
+`count()` with no argument counts rows, like SQL's `COUNT(*)`; `count(expr)` counts the non-null values of `expr`.
 
 ```typescript
-agg({ n: ty.count() })
+orders
+    .groupBy({ customer_id: true })
+    .agg(r => ({
+        n: ty.count(),
+        n_placed: r.placed_at.count(),
+        total: ty.sum(r.amount),
+        average: ty.mean(r.amount),
+        first_order: ty.min(r.placed_at),
+        last_order: ty.max(r.placed_at),
+    }))
 ```
 
 ## Type Safety

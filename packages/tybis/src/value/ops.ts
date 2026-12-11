@@ -46,9 +46,16 @@ export class IsNullOp<DS extends DataShape = DataShape> extends BaseVOp<dt.DTBoo
     constructor(readonly operand: IVOp<DataType, DS>) { super(dt.DTBoolean(), operand.dshape()) }
 }
 
+/** Counts rows, like SQL's COUNT(*). */
+export class CountStarOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
+    readonly kind = 'count_star' as const
+    constructor() { super(dt.DTInt(64), 'scalar') }
+}
+
+/** Counts the non-null values of `operand`, like SQL's COUNT(x). */
 export class CountOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
     readonly kind = 'count' as const
-    constructor() { super(dt.DTInt(64), 'scalar') }
+    constructor(readonly operand: IVOp<DataType, any>) { super(dt.DTInt(64), 'scalar') }
 }
 
 // ---------------------------------------------------------------------------
@@ -265,6 +272,7 @@ export type BuiltinVOp =
     // generic
     | IsNotNullOp
     | IsNullOp
+    | CountStarOp
     | CountOp
     // comparison ops
     | EqOp
