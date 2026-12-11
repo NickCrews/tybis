@@ -59,7 +59,7 @@ console.log(toSql(result).sql)
 
 Tybis does NOT:
 - Provide DDL or DML constructs, eg `INSERT` or `CREATE TABLE`. We focus the equivalent of `SELECT`.
-  But, tybis is designed to be extensible, eg you can do `CREATE TABLE AS ${penguins.filter(r => r.bill_length_mm.gt(40)).toSql()}`
+  But, tybis is designed to be extensible, eg you can do `CREATE TABLE AS ${toSql(penguins.filter(r => r.bill_length_mm.gt(40))).sql}`
 
 ## Examples
 
