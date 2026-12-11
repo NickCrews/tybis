@@ -304,9 +304,9 @@ void canHandle(STRESS_RULES, deep, { dialect: 'spark', version: 3, flags: { stri
 // `MissingError` template literal. Cost of this call in isolation was not
 // measured separately; it's included in the +6.4s total for the 10 calls.
 // =============================================================================
-const dtLeaf = new Lit('2026-01-01T00:00:00Z', 'timestamp')
-const dtO1 = new Octo(leaf, leaf, leaf, leaf, leaf, leaf, leaf, dtLeaf)
-const dtO2 = new Octo(o1, o1, o1, o1, o1, o1, o1, dtO1)
-const dtDeep = new Add(new Add(new Add(o3, dtO2), o3), o3)
+const tsLeaf = new Lit('2026-01-01T00:00:00Z', 'timestamp')
+const tsO1 = new Octo(leaf, leaf, leaf, leaf, leaf, leaf, leaf, tsLeaf)
+const tsO2 = new Octo(o1, o1, o1, o1, o1, o1, o1, tsO1)
+const tsDeep = new Add(new Add(new Add(o3, tsO2), o3), o3)
 // @ts-expect-error — sqlite rejects timestamp; MissingError names it
-compile(dtDeep, { dialect: 'sqlite3', version: 3, flags: { strict: true, ansi: true, experimental: false } }, STRESS_RULES)
+compile(tsDeep, { dialect: 'sqlite3', version: 3, flags: { strict: true, ansi: true, experimental: false } }, STRESS_RULES)
