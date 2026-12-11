@@ -21,16 +21,22 @@ const packageDir = (name: string) => fileURLToPath(new URL(`../${name}/`, import
 
 const PACKAGES = [
     { exportName: 'TYBIS_DTS', moduleName: 'tybis', dir: packageDir('tybis') },
-    { exportName: 'TYBIS_SQL_COMPILER_DTS', moduleName: 'tybis-sql-compiler', dir: packageDir('sql-compiler') },
+    {
+        exportName: 'TYBIS_SQL_COMPILER_DTS',
+        moduleName: 'tybis-sql-compiler',
+        dir: packageDir('sql-compiler'),
+    },
 ]
 
-async function bundleDeclarations(packageDir: string): Promise<{ code: string; watchFiles: string[] }> {
+async function bundleDeclarations(
+    packageDir: string,
+): Promise<{ code: string; watchFiles: string[] }> {
     const bundle = await rollup({
         input: `${packageDir}src/index.ts`,
         plugins: [dts({ tsconfig: `${packageDir}tsconfig.json` })],
         // Bare imports (e.g. sql-compiler importing 'tybis') stay as imports;
         // Monaco resolves them to the other declared module.
-        external: (id) => !id.startsWith('.') && !id.startsWith('/') && !id.startsWith('\0'),
+        external: id => !id.startsWith('.') && !id.startsWith('/') && !id.startsWith('\0'),
     })
     try {
         const { output } = await bundle.generate({ format: 'es' })
@@ -48,7 +54,7 @@ export function tybisDts(): Plugin {
         },
         async load(id) {
             if (id !== RESOLVED_ID) return
-            const bundles = await Promise.all(PACKAGES.map((pkg) => bundleDeclarations(pkg.dir)))
+            const bundles = await Promise.all(PACKAGES.map(pkg => bundleDeclarations(pkg.dir)))
             const lines = PACKAGES.map((pkg, i) => {
                 for (const file of bundles[i].watchFiles) this.addWatchFile(file)
                 const declaration = `declare module "${pkg.moduleName}" {\n${bundles[i].code}\n}`

@@ -7,21 +7,16 @@ import { tybisDts } from './vite-plugin-tybis-dts'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  // Set base to your repo name for GitHub Pages deployment.
-  // Override with VITE_BASE env var: VITE_BASE=/my-repo/ pnpm build
-  base: process.env.VITE_BASE ?? '/tybis/',
-  plugins: [
-    react(),
-    wasm(),
-    topLevelAwait(),
-    tybisDts(),
-  ],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
+    // Set base to your repo name for GitHub Pages deployment.
+    // Override with VITE_BASE env var: VITE_BASE=/my-repo/ pnpm build
+    base: process.env.VITE_BASE ?? '/tybis/',
+    plugins: [react(), wasm(), topLevelAwait(), tybisDts()],
+    resolve: {
+        alias: {
+            '@': path.resolve(__dirname, './src'),
+        },
     },
-  },
-  worker: {
-    plugins: () => [wasm(), topLevelAwait()],
-  },
+    worker: {
+        plugins: () => [wasm(), topLevelAwait()],
+    },
 })

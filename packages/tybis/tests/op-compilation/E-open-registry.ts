@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-empty-object-type -- empty interfaces and `{}` are open registries filled by declaration merging */
 // =============================================================================
 // Approach E — Open op-shape registry via declaration merging
 //
@@ -28,7 +27,7 @@
 //     load. All downstream imports of that compiler value pick it up.
 // =============================================================================
 
-export { }   // module — required for `declare global` to work
+export {} // module — required for `declare global` to work
 
 // --- CORE PACKAGE ------------------------------------------------------------
 
@@ -66,11 +65,14 @@ type AnyOp = { [K in keyof OpRegistry]: Op<K> }[keyof OpRegistry]
 // TS hits "Type instantiation is excessively deep". 8 is enough for
 // realistic queries; deeper trees fall back to `string` (sound but
 // imprecise, the same trade-off D makes).
-type AllKindsOf<T, D extends unknown[] = []> =
-    D['length'] extends 8 ? string :
-    T extends { kind: infer K extends string }
-        ? K | { [P in keyof T]: T[P] extends { kind: string } ? AllKindsOf<T[P], [...D, 1]> : never }[keyof T]
-        : never
+type AllKindsOf<T, D extends unknown[] = []> = D['length'] extends 8
+    ? string
+    : T extends { kind: infer K extends string }
+      ? | K
+        | {
+              [P in keyof T]: T[P] extends { kind: string } ? AllKindsOf<T[P], [...D, 1]> : never
+          }[keyof T]
+      : never
 
 // R22 discoverability: "what does this compiler support?" as a type.
 type KindsHandledBy<H> = keyof H & keyof OpRegistry
@@ -112,7 +114,9 @@ function compile<T extends AnyOp>(
     compiler: DuckdbCompiler,
     ..._proof: [Exclude<EffectiveKinds<T>, keyof DuckdbHandlers>] extends [never]
         ? []
-        : [missing: `missing duckdb impl for: ${Exclude<EffectiveKinds<T>, keyof DuckdbHandlers> & string}`]
+        : [
+              missing: `missing duckdb impl for: ${Exclude<EffectiveKinds<T>, keyof DuckdbHandlers> & string}`,
+          ]
 ): string {
     return dispatch(tree, compiler)
 }
@@ -161,7 +165,10 @@ declare global {
     }
     interface DuckdbHandlers {
         '@acme/ml/cluster_id': (op: Op<'@acme/ml/cluster_id'>, rec: (o: AnyOp) => string) => string
-        '@beta/geo/cluster_id': (op: Op<'@beta/geo/cluster_id'>, rec: (o: AnyOp) => string) => string
+        '@beta/geo/cluster_id': (
+            op: Op<'@beta/geo/cluster_id'>,
+            rec: (o: AnyOp) => string,
+        ) => string
     }
 }
 
@@ -191,7 +198,10 @@ void _noUnscopedLeak
 // JSON (no general way to). This matches the PRD's framing of R5.
 
 class ParseError extends Error {
-    constructor(public path: string, public reason: string) {
+    constructor(
+        public path: string,
+        public reason: string,
+    ) {
         super(`parseOp at ${path || '<root>'}: ${reason}`)
     }
 }
@@ -243,13 +253,14 @@ declare global {
 duckdb.register('random', () => `random()`)
 
 // Lookup with a sensible empty default for ops that don't declare caps.
-type CapsOf<K extends keyof OpRegistry> =
-    K extends keyof OpCapabilities ? OpCapabilities[K] : {}
+type CapsOf<K extends keyof OpRegistry> = K extends keyof OpCapabilities ? OpCapabilities[K] : {}
 
 // Union of all capability keys required by the tree.
 type RequiredCaps<T> =
     EffectiveKinds<T> extends infer K
-        ? K extends keyof OpRegistry ? keyof CapsOf<K> & string : never
+        ? K extends keyof OpRegistry
+            ? keyof CapsOf<K> & string
+            : never
         : never
 
 // Compile with a capability allowlist. Caller declares which axes are
@@ -261,7 +272,9 @@ function compileWithCaps<T extends AnyOp, Allowed extends string>(
     ..._proof: [Exclude<RequiredCaps<T>, Allowed>] extends [never]
         ? [Exclude<EffectiveKinds<T>, keyof DuckdbHandlers>] extends [never]
             ? []
-            : [missing: `missing duckdb impl for: ${Exclude<EffectiveKinds<T>, keyof DuckdbHandlers> & string}`]
+            : [
+                  missing: `missing duckdb impl for: ${Exclude<EffectiveKinds<T>, keyof DuckdbHandlers> & string}`,
+              ]
         : [forbidden: `op requires forbidden capability: ${Exclude<RequiredCaps<T>, Allowed>}`]
 ): string {
     return dispatch(tree, compiler)
@@ -308,13 +321,17 @@ void _kindsProbe
 const _kindsBad: DuckdbKinds = 'not_a_kind'
 void _kindsBad
 // Runtime mirror.
-if (duckdb.supports('add')) { /* narrowed */ }
+if (duckdb.supports('add')) {
+    /* narrowed */
+}
 
 // R5 demo: parse a wire payload with a typed allowlist. The `Verified`
 // phantom flows into `compile`, which uses it instead of walking the
 // recursive `AnyOp` children — making the post-parse boundary check
 // precise rather than `string`-widened.
-const wire: unknown = JSON.parse('{"kind":"add","l":{"kind":"lit_int","value":1},"r":{"kind":"lit_int","value":2}}')
+const wire: unknown = JSON.parse(
+    '{"kind":"add","l":{"kind":"lit_int","value":1},"r":{"kind":"lit_int","value":2}}',
+)
 const parsed = parseOp(wire, ['add', 'lit_int'] as const)
 compile(parsed, duckdb)
 // @ts-expect-error — `parseOp` itself rejects kinds not in `OpRegistry`.
@@ -329,7 +346,11 @@ declare const rogue: AnyOp & Verified<'random'>
 compile(rogue, duckdb)
 
 // R13 demo: a materialized-view compile path forbids nondeterminism.
-const pure = { kind: 'add', l: { kind: 'lit_int', value: 1 }, r: { kind: 'lit_int', value: 2 } } as const
+const pure = {
+    kind: 'add',
+    l: { kind: 'lit_int', value: 1 },
+    r: { kind: 'lit_int', value: 2 },
+} as const
 compileWithCaps(pure, duckdb, [] as const)
 
 const impure = { kind: 'add', l: { kind: 'lit_int', value: 1 }, r: { kind: 'random' } } as const

@@ -27,7 +27,7 @@ function paren(s: Sql): Sql {
 // caused by inferring private/non-exported field types from `tybis`. The
 // `satisfies` clause inside enforces exhaustiveness — adding a new
 // `SqlVOp` kind without a handler is a compile error here.
-export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
+export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
     // ---- Column reference ----
     col_ref(op) {
         return [(this as SqlCompiler)['quoteIdent'](op.name)]
@@ -168,13 +168,13 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
     temporal_to_string(op) {
         return f`TO_CHAR(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
     },
-} satisfies VOpHandlers<SqlCompiler>)
+} satisfies VOpHandlers<SqlCompiler>
 
 // ---------------------------------------------------------------------------
 // ROp planner handlers — level-boundary rules
 // ---------------------------------------------------------------------------
 
-export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = ({
+export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
     from(_op, _ctx) {
         // Handled inline by SqlCompiler.planROp — the chain head is always FromOp
         // and is consumed before this dispatcher is invoked.
@@ -240,4 +240,4 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = ({
         }
         ctx.current.limit = op.n
     },
-} satisfies ROpPlanHandlers<SqlCompiler>)
+} satisfies ROpPlanHandlers<SqlCompiler>

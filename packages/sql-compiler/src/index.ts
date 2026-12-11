@@ -5,14 +5,7 @@ import { PostgresSqlCompiler } from './dialects/postgres.js'
 import { SqliteSqlCompiler } from './dialects/sqlite.js'
 import { CompiledQuery } from './types.js'
 
-export {
-    type Param,
-    type SqlFragment,
-    type Sql,
-    type CompiledQuery,
-    f,
-    param,
-} from './types.js'
+export { type Param, type SqlFragment, type Sql, type CompiledQuery, f, param } from './types.js'
 
 export {
     type SqlVOp,
@@ -39,11 +32,16 @@ export const DIALECT_TO_COMPILER_CLASS = {
     mysql: MySqlSqlCompiler,
     sqlite: SqliteSqlCompiler,
 } as const
-export const DIALECTS = Object.keys(DIALECT_TO_COMPILER_CLASS) as (keyof typeof DIALECT_TO_COMPILER_CLASS)[]
-export type Dialect = typeof DIALECTS[number]
+export const DIALECTS = Object.keys(
+    DIALECT_TO_COMPILER_CLASS,
+) as (keyof typeof DIALECT_TO_COMPILER_CLASS)[]
+export type Dialect = (typeof DIALECTS)[number]
 
 /** Compile a {@link Relation} to a SQL string and params. */
-export function toSql(relation: Relation<Schema, BuiltinROp>, dialect: Dialect = "duckdb"): CompiledQuery {
+export function toSql(
+    relation: Relation<Schema, BuiltinROp>,
+    dialect: Dialect = 'duckdb',
+): CompiledQuery {
     const compiler = new DIALECT_TO_COMPILER_CLASS[dialect]()
     return compiler.compileROp(relation._op)
 }

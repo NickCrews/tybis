@@ -85,40 +85,63 @@ interface IVOp<Kind extends string = string> {
 
 // Map a DataType to the JS value used by Lit. Lets handlers see
 // `op.value` as `string` for a string literal, `number` for an int, etc.
-type ValueOf<DT extends DataType> =
-    DT extends 'string' | 'timestamp' | 'uuid' ? string :
-    DT extends 'boolean' ? boolean :
-    number
+type ValueOf<DT extends DataType> = DT extends 'string' | 'timestamp' | 'uuid'
+    ? string
+    : DT extends 'boolean'
+      ? boolean
+      : number
 
 class Lit<DT extends DataType = DataType> implements IVOp<'lit'> {
     readonly kind = 'lit' as const
     readonly #dataType: DT
-    constructor(readonly value: ValueOf<DT>, dataType: DT) {
+    constructor(
+        readonly value: ValueOf<DT>,
+        dataType: DT,
+    ) {
         this.#dataType = dataType
     }
-    dtype(): DT { return this.#dataType }
-    dshape(): 'scalar' { return 'scalar' }
+    dtype(): DT {
+        return this.#dataType
+    }
+    dshape(): 'scalar' {
+        return 'scalar'
+    }
 }
 
 // dummy implementation for now
 type HighestDataType<_A extends DataType, _B extends DataType> = 'float'
-function highestDataType<A extends DataType, B extends DataType>(_a: A, _b: B): HighestDataType<A, B> {
+function highestDataType<A extends DataType, B extends DataType>(
+    _a: A,
+    _b: B,
+): HighestDataType<A, B> {
     return 'float' // placeholder
 }
 
 type HighestDataShape<_A extends DataShape, _B extends DataShape> = 'columnar'
-function highestDataShape<A extends DataShape, B extends DataShape>(_a: A, _b: B): HighestDataShape<A, B> {
+function highestDataShape<A extends DataShape, B extends DataShape>(
+    _a: A,
+    _b: B,
+): HighestDataShape<A, B> {
     return 'columnar' // placeholder
 }
 
 class Add<L extends IVOp, R extends IVOp> implements IVOp<'add'> {
     readonly kind = 'add' as const
-    constructor(readonly left: L, readonly right: R) { }
+    constructor(
+        readonly left: L,
+        readonly right: R,
+    ) {}
     dtype(): HighestDataType<ReturnType<L['dtype']>, ReturnType<R['dtype']>> {
-        return highestDataType(this.left.dtype(), this.right.dtype()) as HighestDataType<ReturnType<L['dtype']>, ReturnType<R['dtype']>>
+        return highestDataType(this.left.dtype(), this.right.dtype()) as HighestDataType<
+            ReturnType<L['dtype']>,
+            ReturnType<R['dtype']>
+        >
     }
     dshape(): HighestDataShape<ReturnType<L['dshape']>, ReturnType<R['dshape']>> {
-        return highestDataShape(this.left.dshape(), this.right.dshape()) as HighestDataShape<ReturnType<L['dshape']>, ReturnType<R['dshape']>>
+        return highestDataShape(this.left.dshape(), this.right.dshape()) as HighestDataShape<
+            ReturnType<L['dshape']>,
+            ReturnType<R['dshape']>
+        >
     }
 }
 
@@ -165,8 +188,8 @@ type MissingError<Missing extends IVOp> =
 // advertise restrictions on the FULL op, e.g. `Lit<'timestamp'>` can be
 // excluded for sqlite while `Lit<'int'>` is fine.
 type CompilationRule<Target, Out, Supported extends IVOp = IVOp> = {
-    name?: string;
-    canHandle: (op: IVOp, target: Target, canHandleChild: CanHandleChild) => op is Supported;
+    name?: string
+    canHandle: (op: IVOp, target: Target, canHandleChild: CanHandleChild) => op is Supported
     handle: (op: OpFor<Supported>, target: Target, visit: VisitNext<Out, Target>) => Out
 }
 
@@ -186,18 +209,35 @@ type AnyArgs = any[]
 // target. The default `T = never` reproduces the old target-agnostic union
 // (`never` is assignable to every target), so callers that don't care about
 // the target still see every rule.
-type OpsHandledBy<R, T = never> = R extends readonly unknown[] ? {
-    [K in keyof R]: R[K] extends { canHandle: (op: IVOp, target: infer RT, ...rest: AnyArgs) => op is infer O extends IVOp }
-    ? [T] extends [RT] ? O : never
+type OpsHandledBy<R, T = never> = R extends readonly unknown[]
+    ? {
+          [K in keyof R]: R[K] extends {
+              canHandle: (
+                  op: IVOp,
+                  target: infer RT,
+                  ...rest: AnyArgs
+              ) => op is infer O extends IVOp
+          }
+              ? [T] extends [RT]
+                  ? O
+                  : never
+              : never
+      }[number]
     : never
-}[number] : never
-type TargetOf<R> = R extends readonly unknown[] ? {
-    [K in keyof R]: R[K] extends { handle: (op: any, target: infer T, ...rest: AnyArgs) => unknown }
-    ? T : never
-}[number] : never
-type OutOf<R> = R extends readonly unknown[] ? {
-    [K in keyof R]: R[K] extends { handle: (...args: AnyArgs) => infer O } ? O : never
-}[number] : never
+type TargetOf<R> = R extends readonly unknown[]
+    ? {
+          [K in keyof R]: R[K] extends {
+              handle: (op: any, target: infer T, ...rest: AnyArgs) => unknown
+          }
+              ? T
+              : never
+      }[number]
+    : never
+type OutOf<R> = R extends readonly unknown[]
+    ? {
+          [K in keyof R]: R[K] extends { handle: (...args: AnyArgs) => infer O } ? O : never
+      }[number]
+    : never
 
 // The type-level twin of the runtime `canHandle` walk, and the single
 // source of truth for "is this tree handleable?". An op is handleable
@@ -219,13 +259,13 @@ type OutOf<R> = R extends readonly unknown[] ? {
 //
 // `Depth` bounds the structural recursion so the type checker can see it terminates.
 type Decr = [never, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-type UnhandledOps<R, O extends IVOp, T = never, Depth extends number = 16> =
-    [Depth] extends [never] ? never
+type UnhandledOps<R, O extends IVOp, T = never, Depth extends number = 16> = [Depth] extends [never]
+    ? never
     : O extends IVOp
-    ? O extends OpsHandledBy<R, T>
-    ? UnhandledOps<R, DirectChildren<O>, T, Decr[Depth]>
-    : O
-    : never
+      ? O extends OpsHandledBy<R, T>
+          ? UnhandledOps<R, DirectChildren<O>, T, Decr[Depth]>
+          : O
+      : never
 
 // `T` captures the ACTUAL target passed at the call site (e.g.
 // `SqlTarget<'sqlite'>`, not the rule set's full `SqlTarget<SqlDialect>`),
@@ -256,12 +296,14 @@ function compile<O extends IVOp, R extends readonly unknown[], const T extends T
     // (This re-verifies subtrees during dispatch — minor redundancy, fine
     // for this exploration file.)
     const makeCanHandleChild = (t: Tgt): CanHandleChild => {
-        const fn: CanHandleChild = (child) => handlers.some(r => r.canHandle(child, t, fn))
+        const fn: CanHandleChild = child => handlers.some(r => r.canHandle(child, t, fn))
         return fn
     }
     const next: VisitNext<Out, Tgt> = (sub, passedTarget) => {
         const effectiveTarget = (passedTarget ?? target) as Tgt
-        const rule = handlers.find(r => r.canHandle(sub, effectiveTarget, makeCanHandleChild(effectiveTarget)))
+        const rule = handlers.find(r =>
+            r.canHandle(sub, effectiveTarget, makeCanHandleChild(effectiveTarget)),
+        )
         if (!rule) throw new Error(`No compilation rule handles op: ${sub.kind}`)
         return rule.handle(sub, effectiveTarget, next)
     }
@@ -276,24 +318,27 @@ function compile<O extends IVOp, R extends readonly unknown[], const T extends T
 // otherwise `false`. Same `UnhandledOps` machinery as `compile()`'s `_proof`
 // parameter, just exposed as a boolean instead of a `MissingError` template.
 // `T` defaults to `never`, which considers every rule regardless of target.
-type CanHandle<R, O extends IVOp, T = never> =
-    [UnhandledOps<R, O, T>] extends [never] ? true : false
+type CanHandle<R, O extends IVOp, T = never> = [UnhandledOps<R, O, T>] extends [never]
+    ? true
+    : false
 
 // Typed `IVOp` — return value is narrowed to `true` or `false` at compile
 // time via `CanHandle<R, O, T>`, where `T` is the type of the `target`
 // argument. The runtime walks the full op tree and requires every op be
 // handled by some rule for that target.
-function canHandle<R extends readonly unknown[], O extends IVOp, const T extends TargetOf<R> = never>(
-    rules: R,
-    op: O,
-    target?: T
-): CanHandle<R, O, T>
+function canHandle<
+    R extends readonly unknown[],
+    O extends IVOp,
+    const T extends TargetOf<R> = never,
+>(rules: R, op: O, target?: T): CanHandle<R, O, T>
 function canHandle(
-    rules: readonly { canHandle: (op: IVOp, target: unknown, canHandleChild: CanHandleChild) => boolean }[],
+    rules: readonly {
+        canHandle: (op: IVOp, target: unknown, canHandleChild: CanHandleChild) => boolean
+    }[],
     op: IVOp,
-    target?: unknown
+    target?: unknown,
 ): boolean {
-    const canHandleChild: CanHandleChild = (child) =>
+    const canHandleChild: CanHandleChild = child =>
         rules.some(r => r.canHandle(child, target, canHandleChild))
     return canHandleChild(op)
 }
@@ -336,8 +381,9 @@ const REPR_COMPILATION_RULES = [
     {
         name: 'add',
         canHandle: makeIsKind<Add<IVOp, IVOp>>('add', op => [op.left, op.right]),
-        handle: (op: Add<IVOp, IVOp>, _target: ReprTarget, next: VisitNext<string, ReprTarget>) => `(${next(op.left)} + ${next(op.right)})`,
-    }
+        handle: (op: Add<IVOp, IVOp>, _target: ReprTarget, next: VisitNext<string, ReprTarget>) =>
+            `(${next(op.left)} + ${next(op.right)})`,
+    },
 ] as const satisfies ReprCompilationRule[]
 
 interface EvaluateTarget {
@@ -355,7 +401,11 @@ const EVALUATE_COMPILATION_RULES = [
     {
         name: 'add',
         canHandle: makeIsKind<Add<IVOp, IVOp>>('add', op => [op.left, op.right]),
-        handle: (op: Add<IVOp, IVOp>, _t: EvaluateTarget, next: VisitNext<unknown, EvaluateTarget>) => {
+        handle: (
+            op: Add<IVOp, IVOp>,
+            _t: EvaluateTarget,
+            next: VisitNext<unknown, EvaluateTarget>,
+        ) => {
             const l = next(op.left) as number
             const r = next(op.right) as number
             return l + r
@@ -370,12 +420,20 @@ const EVALUATE_COMPILATION_RULES = [
 
 class Cov<L extends IVOp, R extends IVOp> implements IVOp<'@stats/cov'> {
     readonly kind = '@stats/cov' as const
-    constructor(readonly left: L, readonly right: R) { }
+    constructor(
+        readonly left: L,
+        readonly right: R,
+    ) {}
     dtype(): HighestDataType<ReturnType<L['dtype']>, ReturnType<R['dtype']>> {
-        return highestDataType(this.left.dtype(), this.right.dtype()) as HighestDataType<ReturnType<L['dtype']>, ReturnType<R['dtype']>>
+        return highestDataType(this.left.dtype(), this.right.dtype()) as HighestDataType<
+            ReturnType<L['dtype']>,
+            ReturnType<R['dtype']>
+        >
     }
     // covariance over two columns is a scalar
-    dshape(): 'scalar' { return 'scalar' }
+    dshape(): 'scalar' {
+        return 'scalar'
+    }
 }
 
 // Rules exported by the stats package: the core ones, taught about Cov.
@@ -386,8 +444,9 @@ const covStringCompilationRules = [
     {
         name: 'cov',
         canHandle: makeIsKind<Cov<IVOp, IVOp>>('@stats/cov', op => [op.left, op.right]),
-        handle: (op: Cov<IVOp, IVOp>, _t: ReprTarget, next: VisitNext<string, ReprTarget>) => `cov(${next(op.left)}, ${next(op.right)})`,
-    }
+        handle: (op: Cov<IVOp, IVOp>, _t: ReprTarget, next: VisitNext<string, ReprTarget>) =>
+            `cov(${next(op.left)}, ${next(op.right)})`,
+    },
 ] as const satisfies ReprCompilationRule[]
 
 const covEvaluateCompilationRules = [
@@ -395,7 +454,11 @@ const covEvaluateCompilationRules = [
     {
         name: 'cov',
         canHandle: makeIsKind<Cov<IVOp, IVOp>>('@stats/cov', op => [op.left, op.right]),
-        handle: (op: Cov<IVOp, IVOp>, _t: EvaluateTarget, next: VisitNext<unknown, EvaluateTarget>) => {
+        handle: (
+            op: Cov<IVOp, IVOp>,
+            _t: EvaluateTarget,
+            next: VisitNext<unknown, EvaluateTarget>,
+        ) => {
             const xs = next(op.left) as number[]
             const ys = next(op.right) as number[]
             if (xs.length !== ys.length || xs.length === 0) {
@@ -506,7 +569,11 @@ const SQL_COMPILATION_RULES = [
     {
         name: 'add',
         canHandle: makeIsKind<Add<IVOp, IVOp>>('add', op => [op.left, op.right]),
-        handle: (op: Add<IVOp, IVOp>, _t: SqlTarget, next: VisitNext<SqlOut, SqlTarget>): SqlOut => {
+        handle: (
+            op: Add<IVOp, IVOp>,
+            _t: SqlTarget,
+            next: VisitNext<SqlOut, SqlTarget>,
+        ): SqlOut => {
             const l = next(op.left)
             const r = next(op.right)
             return { sql: `(${l.sql} + ${r.sql})`, params: [...l.params, ...r.params] }
@@ -531,8 +598,13 @@ const SQL_COMPILATION_RULES = [
 // rule drops out under a sqlite target); the runtime `target.dialect` check
 // does the actual selection. Like `makeIsKind`, it recurses into children so
 // the rule only matches when both operands are themselves handleable.
-const isCovFor = <Ds extends SqlDialect[]>(dialects: Ds) =>
-    (op: IVOp, target: SqlTarget<Ds[number]>, canHandleChild: CanHandleChild): op is Cov<IVOp, IVOp> => {
+const isCovFor =
+    <Ds extends SqlDialect[]>(dialects: Ds) =>
+    (
+        op: IVOp,
+        target: SqlTarget<Ds[number]>,
+        canHandleChild: CanHandleChild,
+    ): op is Cov<IVOp, IVOp> => {
         if (op.kind !== '@stats/cov' || !dialects.includes(target.dialect)) return false
         const cov = op as Cov<IVOp, IVOp>
         return canHandleChild(cov.left) && canHandleChild(cov.right)
@@ -543,7 +615,11 @@ const userCompilationRules = [
     {
         name: '@stats/cov (postgres + duckdb)',
         canHandle: isCovFor(['postgres', 'duckdb']),
-        handle: (op: Cov<IVOp, IVOp>, _t: SqlTarget<'postgres' | 'duckdb'>, next: VisitNext<SqlOut, SqlTarget<'postgres' | 'duckdb'>>): SqlOut => {
+        handle: (
+            op: Cov<IVOp, IVOp>,
+            _t: SqlTarget<'postgres' | 'duckdb'>,
+            next: VisitNext<SqlOut, SqlTarget<'postgres' | 'duckdb'>>,
+        ): SqlOut => {
             const l = next(op.left)
             const r = next(op.right)
             return { sql: `covar_pop(${l.sql}, ${r.sql})`, params: [...l.params, ...r.params] }
@@ -552,7 +628,11 @@ const userCompilationRules = [
     {
         name: '@stats/cov (sqlite)',
         canHandle: isCovFor(['sqlite']),
-        handle: (op: Cov<IVOp, IVOp>, _t: SqlTarget<'sqlite'>, next: VisitNext<SqlOut, SqlTarget<'sqlite'>>): SqlOut => {
+        handle: (
+            op: Cov<IVOp, IVOp>,
+            _t: SqlTarget<'sqlite'>,
+            next: VisitNext<SqlOut, SqlTarget<'sqlite'>>,
+        ): SqlOut => {
             const l = next(op.left)
             const r = next(op.right)
             // Each child is referenced twice in the math, so its params have to
@@ -754,12 +834,16 @@ describe('R22 introspection', () => {
         // Same combined SQL list, asked about the same timestamp literal, but a
         // different target flips the answer: handleable on postgres, not on
         // sqlite. The target type drives both the static and runtime answers.
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof tsLit, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
+        expectTypeOf<
+            CanHandle<typeof SQL_COMPILATION_RULES, typeof tsLit, SqlTarget<'sqlite'>>
+        >().toEqualTypeOf<false>()
         const c = canHandle(SQL_COMPILATION_RULES, tsLit, { dialect: 'sqlite' })
         expectTypeOf(c).toEqualTypeOf<false>()
         expect(c).toBe(false)
 
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof tsLit, SqlTarget<'postgres'>>>().toEqualTypeOf<true>()
+        expectTypeOf<
+            CanHandle<typeof SQL_COMPILATION_RULES, typeof tsLit, SqlTarget<'postgres'>>
+        >().toEqualTypeOf<true>()
         const d = canHandle(SQL_COMPILATION_RULES, tsLit, { dialect: 'postgres' })
         expectTypeOf(d).toEqualTypeOf<true>()
         expect(d).toBe(true)
@@ -769,13 +853,17 @@ describe('R22 introspection', () => {
         // refuses the moment the timestamp lit is rejected — the runtime walk
         // and the recursive type-level check agree.
         const tsPlus = new Add(tsLit, new Lit(1, 'int'))
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof tsPlus, SqlTarget<'sqlite'>>>().toEqualTypeOf<false>()
+        expectTypeOf<
+            CanHandle<typeof SQL_COMPILATION_RULES, typeof tsPlus, SqlTarget<'sqlite'>>
+        >().toEqualTypeOf<false>()
         const e = canHandle(SQL_COMPILATION_RULES, tsPlus, { dialect: 'sqlite' })
         expectTypeOf(e).toEqualTypeOf<false>()
         expect(e).toBe(false)
 
         // ...but an all-int Add is handled.
-        expectTypeOf<CanHandle<typeof SQL_COMPILATION_RULES, typeof sum, SqlTarget<'sqlite'>>>().toEqualTypeOf<true>()
+        expectTypeOf<
+            CanHandle<typeof SQL_COMPILATION_RULES, typeof sum, SqlTarget<'sqlite'>>
+        >().toEqualTypeOf<true>()
         const f = canHandle(SQL_COMPILATION_RULES, sum, { dialect: 'sqlite' })
         expectTypeOf(f).toEqualTypeOf<true>()
         expect(f).toBe(true)
@@ -797,14 +885,25 @@ describe('R22 introspection', () => {
             },
             {
                 name: 'scalar-only add',
-                canHandle: (op: IVOp, _t: unknown, canHandleChild: CanHandleChild): op is Add<ScalarOp, ScalarOp> => {
+                canHandle: (
+                    op: IVOp,
+                    _t: unknown,
+                    canHandleChild: CanHandleChild,
+                ): op is Add<ScalarOp, ScalarOp> => {
                     if (op.kind !== 'add') return false
                     const add = op as Add<IVOp, IVOp>
-                    return canHandleChild(add.left) && canHandleChild(add.right)
-                        && add.left.dshape() === 'scalar' && add.right.dshape() === 'scalar'
+                    return (
+                        canHandleChild(add.left) &&
+                        canHandleChild(add.right) &&
+                        add.left.dshape() === 'scalar' &&
+                        add.right.dshape() === 'scalar'
+                    )
                 },
-                handle: (op: Add<ScalarOp, ScalarOp>, _t: unknown, next: VisitNext<unknown, unknown>) =>
-                    (next(op.left) as number) + (next(op.right) as number),
+                handle: (
+                    op: Add<ScalarOp, ScalarOp>,
+                    _t: unknown,
+                    next: VisitNext<unknown, unknown>,
+                ) => (next(op.left) as number) + (next(op.right) as number),
             },
         ] as const satisfies CompilationRule<unknown, unknown>[]
 

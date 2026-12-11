@@ -1,18 +1,24 @@
 {
   "name": "tybis-monorepo",
   "private": true,
-  "engines": {
-    "node": ">=20"
-  },
   "scripts": {
-    "lint": "pnpm --recursive run lint",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "build": "pnpm --recursive run build",
     "test": "pnpm --recursive run test",
     "typecheck": "pnpm --recursive run typecheck",
     "example": "pnpm --filter tybis-examples example",
-    "playground":"pnpm --filter tybis-playground dev",
+    "playground": "pnpm --filter tybis-playground dev",
     "playground:build": "pnpm build && pnpm --filter tybis-playground build",
     "playground:deploy": "pnpm playground:build && pnpm --filter tybis-playground deploy"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "pnpm": {
     "ignoredBuiltDependencies": [

@@ -1,4 +1,3 @@
-
 import { inferDtypeFromJs, type DataType, type InferrableJsType } from '../datatype.js'
 import * as dt from '../datatype.js'
 import { type IVOp } from './core.js'
@@ -23,7 +22,10 @@ function ensureIntLiteralValue(value: IntoIntLiteralValue): number {
 export class IntLiteralOp<DT extends dt.DTInt = dt.DTInt> extends BaseVOp<DT, 'scalar'> {
     readonly kind = 'int_literal' as const
     readonly value: number
-    constructor(readonly raw: IntoIntLiteralValue, dtype: DT = dt.DTInt(64) as DT) {
+    constructor(
+        readonly raw: IntoIntLiteralValue,
+        dtype: DT = dt.DTInt(64) as DT,
+    ) {
         super(dtype, 'scalar')
         this.value = ensureIntLiteralValue(raw)
     }
@@ -49,7 +51,10 @@ function ensureFloatLiteralValue(value: IntoFloatLiteralValue): number {
 export class FloatLiteralOp<DT extends dt.DTFloat = dt.DTFloat> extends BaseVOp<DT, 'scalar'> {
     readonly kind = 'float_literal' as const
     readonly value: number
-    constructor(readonly raw: IntoFloatLiteralValue, dtype: DT = dt.DTFloat(64) as DT) {
+    constructor(
+        readonly raw: IntoFloatLiteralValue,
+        dtype: DT = dt.DTFloat(64) as DT,
+    ) {
         super(dtype, 'scalar')
         this.value = ensureFloatLiteralValue(raw)
     }
@@ -105,7 +110,9 @@ export class BooleanLiteralOp extends BaseVOp<dt.DTBoolean, 'scalar'> {
 
 export class NullLiteralOp extends BaseVOp<dt.DTNull, 'scalar'> {
     readonly kind = 'null_literal' as const
-    constructor() { super(dt.DTNull(), 'scalar') }
+    constructor() {
+        super(dt.DTNull(), 'scalar')
+    }
 }
 
 type IntoTimestampLiteralValue = Date | string
@@ -150,7 +157,11 @@ function ensureDateLiteralValue(value: IntoDateLiteralValue): string {
             const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
             const probe = new Date(Date.UTC(y, mo - 1, d))
             probe.setUTCFullYear(y)
-            if (probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d) {
+            if (
+                probe.getUTCFullYear() === y &&
+                probe.getUTCMonth() === mo - 1 &&
+                probe.getUTCDate() === d
+            ) {
                 return value
             }
         }
@@ -238,23 +249,38 @@ export class UuidLiteralOp extends BaseVOp<dt.DTUUID, 'scalar'> {
     }
 }
 
-export type LiteralValueCoercibleTo<DT extends DataType> =
-    DT extends dt.DTInt ? IntoIntLiteralValue :
-    DT extends dt.DTFloat ? IntoFloatLiteralValue :
-    DT extends dt.DTString ? IntoStringLiteralValue :
-    DT extends dt.DTBoolean ? IntoBooleanLiteralValue :
-    DT extends dt.DTTimestamp ? IntoTimestampLiteralValue :
-    DT extends dt.DTDate ? IntoDateLiteralValue :
-    DT extends dt.DTTime ? IntoTimeLiteralValue :
-    DT extends dt.DTInterval ? IntoIntervalLiteralValue :
-    DT extends dt.DTUUID ? IntoUuidLiteralValue :
-    never
+export type LiteralValueCoercibleTo<DT extends DataType> = DT extends dt.DTInt
+    ? IntoIntLiteralValue
+    : DT extends dt.DTFloat
+      ? IntoFloatLiteralValue
+      : DT extends dt.DTString
+        ? IntoStringLiteralValue
+        : DT extends dt.DTBoolean
+          ? IntoBooleanLiteralValue
+          : DT extends dt.DTTimestamp
+            ? IntoTimestampLiteralValue
+            : DT extends dt.DTDate
+              ? IntoDateLiteralValue
+              : DT extends dt.DTTime
+                ? IntoTimeLiteralValue
+                : DT extends dt.DTInterval
+                  ? IntoIntervalLiteralValue
+                  : DT extends dt.DTUUID
+                    ? IntoUuidLiteralValue
+                    : never
 
-export type AcceptableJsVal<DT extends dt.IntoDtype | undefined = undefined> = DT extends dt.IntoDtype ? LiteralValueCoercibleTo<dt.InferDtype<DT>> : InferrableJsType
-export type ExplicitOrInferredDtype<JS extends InferrableJsType, DT extends dt.IntoDtype | undefined> = DT extends dt.IntoDtype ? dt.InferDtype<DT> : dt.InferDtypeFromJs<JS>
+export type AcceptableJsVal<DT extends dt.IntoDtype | undefined = undefined> =
+    DT extends dt.IntoDtype ? LiteralValueCoercibleTo<dt.InferDtype<DT>> : InferrableJsType
+export type ExplicitOrInferredDtype<
+    JS extends InferrableJsType,
+    DT extends dt.IntoDtype | undefined,
+> = DT extends dt.IntoDtype ? dt.InferDtype<DT> : dt.InferDtypeFromJs<JS>
 
 /** Create a literal Op from a JS value. */
-export function litOp<JS extends AcceptableJsVal<DT>, DT extends dt.IntoDtype | undefined = undefined>(value: JS, dtype?: DT): IVOp<ExplicitOrInferredDtype<JS, DT>, 'scalar'> {
+export function litOp<
+    JS extends AcceptableJsVal<DT>,
+    DT extends dt.IntoDtype | undefined = undefined,
+>(value: JS, dtype?: DT): IVOp<ExplicitOrInferredDtype<JS, DT>, 'scalar'> {
     const finalDtype = dtype ? dt.dtype(dtype) : inferDtypeFromJs(value)
     type R = IVOp<ExplicitOrInferredDtype<JS, DT>, 'scalar'>
     const tc = finalDtype.typecode

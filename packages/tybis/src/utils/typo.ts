@@ -18,7 +18,9 @@ export function suggestColumnName(input: string, candidates: string[]): string |
             !best ||
             adjustedDistance < best.distance ||
             (adjustedDistance === best.distance && candidate.length < best.length) ||
-            (adjustedDistance === best.distance && candidate.length === best.length && candidate < best.name)
+            (adjustedDistance === best.distance &&
+                candidate.length === best.length &&
+                candidate < best.name)
         ) {
             best = { name: candidate, distance: adjustedDistance, length: candidate.length }
         }

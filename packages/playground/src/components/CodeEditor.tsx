@@ -4,82 +4,82 @@ import type * as Monaco from 'monaco-editor'
 import { TYBIS_DTS, TYBIS_SQL_COMPILER_DTS } from 'virtual:tybis-dts'
 
 interface CodeEditorProps {
-  value: string
-  onChange: (value: string) => void
+    value: string
+    onChange: (value: string) => void
 }
 
 export function CodeEditor({ value, onChange }: CodeEditorProps) {
-  const monacoRef = useRef<typeof Monaco | null>(null)
+    const monacoRef = useRef<typeof Monaco | null>(null)
 
-  const handleMount: OnMount = (_editor, monaco) => {
-    monacoRef.current = monaco
+    const handleMount: OnMount = (_editor, monaco) => {
+        monacoRef.current = monaco
 
-    // Inject tybis type declarations so users get autocomplete + type errors.
-    monaco.languages.typescript.typescriptDefaults.addExtraLib(
-      TYBIS_DTS,
-      'file:///node_modules/tybis/index.d.ts'
+        // Inject tybis type declarations so users get autocomplete + type errors.
+        monaco.languages.typescript.typescriptDefaults.addExtraLib(
+            TYBIS_DTS,
+            'file:///node_modules/tybis/index.d.ts',
+        )
+        monaco.languages.typescript.typescriptDefaults.addExtraLib(
+            TYBIS_SQL_COMPILER_DTS,
+            'file:///node_modules/tybis-sql-compiler/index.d.ts',
+        )
+
+        // Relax some TS checks that don't apply to code run in the playground.
+        monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
+            target: monaco.languages.typescript.ScriptTarget.ES2020,
+            allowNonTsExtensions: true,
+            // moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
+            moduleResolution: monaco.languages.typescript.ModuleResolutionKind.Classic,
+            noEmit: true,
+            strict: true,
+            module: monaco.languages.typescript.ModuleKind.ESNext,
+            sourceType: 'module',
+        })
+
+        monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
+            noSemanticValidation: false,
+            noSyntaxValidation: false,
+        })
+    }
+
+    // Keep the extra libs fresh if the generated DTS ever changes (HMR during dev).
+    useEffect(() => {
+        if (!monacoRef.current) return
+        monacoRef.current.languages.typescript.typescriptDefaults.addExtraLib(
+            TYBIS_DTS,
+            'file:///node_modules/tybis/index.d.ts',
+        )
+        monacoRef.current.languages.typescript.typescriptDefaults.addExtraLib(
+            TYBIS_SQL_COMPILER_DTS,
+            'file:///node_modules/tybis-sql-compiler/index.d.ts',
+        )
+    }, [])
+
+    return (
+        <MonacoEditor
+            height="100%"
+            defaultLanguage="typescript"
+            value={value}
+            onChange={v => onChange(v ?? '')}
+            onMount={handleMount}
+            theme="vs-dark"
+            options={{
+                fontSize: 14,
+                fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", monospace',
+                fontLigatures: true,
+                minimap: { enabled: false },
+                scrollBeyondLastLine: false,
+                lineNumbers: 'on',
+                renderLineHighlight: 'gutter',
+                tabSize: 2,
+                wordWrap: 'off',
+                automaticLayout: true,
+                padding: { top: 12, bottom: 12 },
+                suggest: {
+                    showKeywords: true,
+                    showSnippets: true,
+                },
+            }}
+        />
     )
-    monaco.languages.typescript.typescriptDefaults.addExtraLib(
-      TYBIS_SQL_COMPILER_DTS,
-      'file:///node_modules/tybis-sql-compiler/index.d.ts'
-    )
-
-    // Relax some TS checks that don't apply to code run in the playground.
-    monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
-      target: monaco.languages.typescript.ScriptTarget.ES2020,
-      allowNonTsExtensions: true,
-      // moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
-      moduleResolution: monaco.languages.typescript.ModuleResolutionKind.Classic,
-      noEmit: true,
-      strict: true,
-      module: monaco.languages.typescript.ModuleKind.ESNext,
-      sourceType: 'module',
-    })
-
-    monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
-      noSemanticValidation: false,
-      noSyntaxValidation: false,
-    })
-  }
-
-  // Keep the extra libs fresh if the generated DTS ever changes (HMR during dev).
-  useEffect(() => {
-    if (!monacoRef.current) return
-    monacoRef.current.languages.typescript.typescriptDefaults.addExtraLib(
-      TYBIS_DTS,
-      'file:///node_modules/tybis/index.d.ts'
-    )
-    monacoRef.current.languages.typescript.typescriptDefaults.addExtraLib(
-      TYBIS_SQL_COMPILER_DTS,
-      'file:///node_modules/tybis-sql-compiler/index.d.ts'
-    )
-  }, [])
-
-  return (
-    <MonacoEditor
-      height="100%"
-      defaultLanguage="typescript"
-      value={value}
-      onChange={(v) => onChange(v ?? '')}
-      onMount={handleMount}
-      theme="vs-dark"
-      options={{
-        fontSize: 14,
-        fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", monospace',
-        fontLigatures: true,
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        lineNumbers: 'on',
-        renderLineHighlight: 'gutter',
-        tabSize: 2,
-        wordWrap: 'off',
-        automaticLayout: true,
-        padding: { top: 12, bottom: 12 },
-        suggest: {
-          showKeywords: true,
-          showSnippets: true,
-        },
-      }}
-    />
-  )
 }

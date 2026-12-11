@@ -1,4 +1,4 @@
-import { DataType, dtype, InferDtype, IntoDtype, JSTypeFromDtype } from "../datatype.js"
+import { DataType, dtype, InferDtype, IntoDtype, JSTypeFromDtype } from '../datatype.js'
 
 // Forces TS to display a computed type as a flat object literal in IDE hovers,
 // rather than the raw `InferSchema<...>` / mapped-type expression.
@@ -10,9 +10,11 @@ export type SchemaToJS<S extends Schema> = Prettify<{
 }>
 export type IntoSchema = Schema | Record<string, IntoDtype>
 export type InferSchema<T extends IntoSchema> = Prettify<
-    T extends Schema ? T :
-    T extends Record<string, IntoDtype> ? { [K in keyof T]: InferDtype<T[K]> } :
-    never
+    T extends Schema
+        ? T
+        : T extends Record<string, IntoDtype>
+          ? { [K in keyof T]: InferDtype<T[K]> }
+          : never
 >
 
 export function schema<T extends IntoSchema>(s: T): InferSchema<T> {

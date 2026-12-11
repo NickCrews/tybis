@@ -4,7 +4,10 @@ import { IVOp } from '../value/core.js'
 import type { DTBoolean } from '../datatype.js'
 import type { SortSpec } from '../value/ops.js'
 
-export abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<S, K> {
+export abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<
+    S,
+    K
+> {
     [IsROpSymbol] = true as const
     abstract readonly kind: K
 
@@ -28,14 +31,19 @@ export type TablePath = readonly [string, ...string[]]
 
 export class FromOp<S extends Schema> extends BaseROp<S, 'from'> {
     readonly kind = 'from' as const
-    constructor(readonly path: TablePath, private readonly _initialSchema: S) {
+    constructor(
+        readonly path: TablePath,
+        private readonly _initialSchema: S,
+    ) {
         super()
         if (path.length === 0) {
             throw new Error('Table path must have at least one part')
         }
         for (const part of path) {
             if (typeof part !== 'string' || part === '') {
-                throw new Error(`Table path parts must be non-empty strings, got ${JSON.stringify(path)}`)
+                throw new Error(
+                    `Table path parts must be non-empty strings, got ${JSON.stringify(path)}`,
+                )
             }
         }
     }
@@ -46,7 +54,10 @@ export class FromOp<S extends Schema> extends BaseROp<S, 'from'> {
 
 export class FilterOp<S extends Schema> extends BaseROp<S, 'filter'> {
     readonly kind = 'filter' as const
-    constructor(readonly source: IROp<S>, readonly condition: IVOp<DTBoolean>) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly condition: IVOp<DTBoolean>,
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -54,12 +65,19 @@ export class FilterOp<S extends Schema> extends BaseROp<S, 'filter'> {
     }
 }
 
-type DeriveOpSchema<S extends Schema, D extends Record<string, IVOp>> =
-    Omit<S, keyof D> & { [K in keyof D]: ReturnType<D[K]['dtype']> }
+type DeriveOpSchema<S extends Schema, D extends Record<string, IVOp>> = Omit<S, keyof D> & {
+    [K in keyof D]: ReturnType<D[K]['dtype']>
+}
 
-export class DeriveOp<S extends Schema, D extends Record<string, IVOp>> extends BaseROp<DeriveOpSchema<S, D>, 'derive'> {
+export class DeriveOp<S extends Schema, D extends Record<string, IVOp>> extends BaseROp<
+    DeriveOpSchema<S, D>,
+    'derive'
+> {
     readonly kind = 'derive' as const
-    constructor(readonly source: IROp<S>, readonly derivations: [string, IVOp][]) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly derivations: [string, IVOp][],
+    ) {
         super()
     }
     protected computeSchema(): DeriveOpSchema<S, D> {
@@ -73,7 +91,10 @@ export class DeriveOp<S extends Schema, D extends Record<string, IVOp>> extends 
 
 export class SelectOp<S extends Schema> extends BaseROp<S, 'select'> {
     readonly kind = 'select' as const
-    constructor(readonly source: IROp<any>, readonly selections: [string, IVOp][]) {
+    constructor(
+        readonly source: IROp<any>,
+        readonly selections: [string, IVOp][],
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -87,7 +108,11 @@ export class SelectOp<S extends Schema> extends BaseROp<S, 'select'> {
 
 export class GroupOp<S extends Schema> extends BaseROp<S, 'group'> {
     readonly kind = 'group' as const
-    constructor(readonly source: IROp<any>, readonly keys: [string, IVOp][], readonly aggregations: [string, IVOp][]) {
+    constructor(
+        readonly source: IROp<any>,
+        readonly keys: [string, IVOp][],
+        readonly aggregations: [string, IVOp][],
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -104,7 +129,10 @@ export class GroupOp<S extends Schema> extends BaseROp<S, 'group'> {
 
 export class SortOp<S extends Schema> extends BaseROp<S, 'sort'> {
     readonly kind = 'sort' as const
-    constructor(readonly source: IROp<S>, readonly keys: SortSpec[]) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly keys: SortSpec[],
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -114,7 +142,10 @@ export class SortOp<S extends Schema> extends BaseROp<S, 'sort'> {
 
 export class TakeOp<S extends Schema> extends BaseROp<S, 'take'> {
     readonly kind = 'take' as const
-    constructor(readonly source: IROp<S>, readonly n: number) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly n: number,
+    ) {
         if (n < 0) {
             throw new Error('TakeOp requires a non-negative integer for n, got ' + n)
         }
@@ -133,4 +164,3 @@ export type BuiltinROp =
     | GroupOp<any>
     | SortOp<any>
     | TakeOp<any>
-

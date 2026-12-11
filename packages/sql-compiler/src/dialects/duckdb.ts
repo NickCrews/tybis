@@ -1,9 +1,4 @@
-import {
-    type ROpPlanHandlers,
-    type SqlVOp,
-    type VOpHandlers,
-    SqlCompiler,
-} from '../compiler.js'
+import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from '../compiler.js'
 import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
 import { f, param } from '../types.js'
 
