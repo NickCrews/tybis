@@ -216,10 +216,15 @@ describe('lit()', () => {
             expect(litValue(e)).toBe('12:34:56')
         })
 
-        it('normalizes to HH:MM:SS, keeping fractional seconds as given', () => {
+        it('normalizes to HH:MM:SS with no trailing zeros in the fraction', () => {
             expect(litValue(ty.lit('12:34', 'time'))).toBe('12:34:00')
             expect(litValue(ty.lit('00:00:00.5', 'time'))).toBe('00:00:00.5')
             expect(litValue(ty.lit('23:59:59.123456789', 'time'))).toBe('23:59:59.123456789')
+            expect(litValue(ty.lit('12:34:56.500', 'time'))).toBe('12:34:56.5')
+            expect(litValue(ty.lit('12:34:56.000', 'time'))).toBe('12:34:56')
+            expect(litValue(ty.lit('12:34:56.0', 'time'))).toBe('12:34:56')
+            expect(litValue(ty.lit('12:34:50.100', 'time'))).toBe('12:34:50.1')
+            expect(litValue(ty.lit('10:00:00.050', 'time'))).toBe('10:00:00.05')
         })
 
         it('rejects malformed times and timezones', () => {
