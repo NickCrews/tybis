@@ -9,6 +9,8 @@ export {
     TakeOp,
     FromOp,
     type TablePath,
+    JoinOp,
+    type JoinHow,
     type BuiltinROp,
 } from './rops.js'
 export { Relation, table } from './relation.js'

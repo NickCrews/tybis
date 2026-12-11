@@ -29,19 +29,46 @@ export function toOpValue<T extends IVExpr | IVOp | InferrableJsType>(
 // Column reference
 // ---------------------------------------------------------------------------
 
+/** Which input of a join a column reference reads from. */
+export type JoinSide = 'left' | 'right'
+
+/**
+ * A reference to the column `name` of the relation the enclosing relational op reads.
+ *
+ * Inside a join predicate or a join's outputs, `side` says which of the two inputs
+ * the column belongs to. Everywhere else `side` is absent.
+ */
 export class ColRefOp<
     N extends string = string,
     DT extends dt.IntoDtype = DataType,
 > extends BaseVOp<dt.InferDtype<DT>, 'columnar'> {
     readonly kind = 'col_ref' as const
+    declare readonly side?: JoinSide
     constructor(
         readonly name: N,
         dtype: DT,
+        side?: JoinSide,
     ) {
         super(dt.dtype(dtype), 'columnar')
+        if (side !== undefined) this.side = side
     }
     getName(): string {
         return this.name
+    }
+}
+
+/** The first non-null value of `operands`, like SQL's COALESCE. */
+export class CoalesceOp<
+    DT extends DataType = DataType,
+    DS extends DataShape = DataShape,
+> extends BaseVOp<DT, DS> {
+    readonly kind = 'coalesce' as const
+    constructor(
+        readonly operands: IVOp<DT, DataShape>[],
+        dtype: DT,
+        dshape: DS,
+    ) {
+        super(dtype, dshape)
     }
 }
 
@@ -302,6 +329,16 @@ export class SumOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'>
     }
 }
 
+const AGGREGATE_KINDS = new Set(['count', 'sum', 'mean', 'min', 'max'])
+
+/**
+ * Whether `op` reduces many rows to one value, eg `sum`.
+ * Aggregates may appear only in `agg()` or under a window (`.over()`).
+ */
+export function isAggregateOp(op: IVOp): boolean {
+    return AGGREGATE_KINDS.has(op.kind)
+}
+
 export class MeanOp extends BaseVOp<dt.DTFloat<64>, 'scalar'> {
     readonly kind = 'mean' as const
     constructor(readonly operand: IVOp<any, any>) {
@@ -417,6 +454,7 @@ export type BuiltinVOp =
     // column reference
     | ColRefOp
     // generic
+    | CoalesceOp
     | IsNotNullOp
     | IsNullOp
     | CountStarOp

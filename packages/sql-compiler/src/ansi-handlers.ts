@@ -4,9 +4,10 @@ import {
     type VOpHandlers,
     type SqlCompiler,
     type QueryLevel,
+    JOIN_ALIASES,
     closeLevel,
 } from './compiler.js'
-import { f, param, type Sql } from './types.js'
+import { f, joinSql, param, type Sql } from './types.js'
 import { walkVOp, someVOp, type IVOp } from 'tybis'
 
 // ---------------------------------------------------------------------------
@@ -54,7 +55,9 @@ function hasWindow(ops: IVOp[]): boolean {
 export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
     // ---- Column reference ----
     col_ref(op) {
-        return [(this as SqlCompiler)['quoteIdent'](op.name)]
+        const quote = (name: string) => (this as SqlCompiler)['quoteIdent'](name)
+        if (op.side !== undefined) return [`${quote(JOIN_ALIASES[op.side])}.${quote(op.name)}`]
+        return [quote(op.name)]
     },
 
     // ---- Literals ----
@@ -98,6 +101,12 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
     },
     is_not_null(op) {
         return f`${this.compileVOp(op.operand as SqlVOp)} IS NOT NULL`
+    },
+    coalesce(op) {
+        return f`COALESCE(${joinSql(
+            op.operands.map(o => this.compileVOp(o as SqlVOp)),
+            ', ',
+        )})`
     },
     count_star(_op) {
         return ['COUNT(*)']
@@ -203,6 +212,11 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
         // Handled inline by SqlCompiler.planROp — the chain head is always FromOp
         // and is consumed before this dispatcher is invoked.
         throw new Error('FromOp must be the first op in the chain')
+    },
+
+    join(_op, _ctx) {
+        // A join starts a chain, so SqlCompiler.planInto plans it before dispatching.
+        throw new Error('JoinOp must be the first op in the chain')
     },
 
     filter(op, ctx) {

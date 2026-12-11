@@ -9,12 +9,25 @@ import {
     SortOp,
     TakeOp,
     FromOp,
+    JoinOp,
+    type JoinHow,
     type TablePath,
 } from './rops.js'
+import {
+    checkJoinPredicate,
+    joinOutputs,
+    keysPredicate,
+    type JoinKey,
+    type JoinSchema,
+    type KeysOf,
+    type PairJoinHow,
+    type SuffixClash,
+} from './join.js'
 import type { RCompiler } from '../compilers/base.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
-import { SortSpec, type NullsOrder } from '../value/ops.js'
-import { BooleanExpr, SortExpr, col, VExpr } from '../value/expr.js'
+import { ColRefOp, SortSpec, type JoinSide, type NullsOrder } from '../value/ops.js'
+import { BooleanExpr, SortExpr, VExpr, vOpToVExpr } from '../value/expr.js'
+import type * as dt from '../datatype.js'
 import { suggestColumnName } from '../utils/typo.js'
 
 // ---------------------------------------------------------------------------
@@ -34,10 +47,10 @@ export type Cols<S extends Schema> = {
     readonly [K in keyof S & string]: Col<S[K]>
 }
 
-function buildCols<S extends Schema>(sch: S): Cols<S> {
+function buildCols<S extends Schema>(sch: S, side?: JoinSide): Cols<S> {
     const target: Record<string, Col> = {}
     for (const name of Object.keys(sch)) {
-        target[name] = col(name, sch[name]!) as Col
+        target[name] = vOpToVExpr(new ColRefOp(name, sch[name]!, side)) as Col
     }
     return new Proxy(target, {
         get(t, prop) {
@@ -90,6 +103,26 @@ type SelectSchema<S extends Schema, D> = Prettify<{
               : never
           : never
 }>
+
+/** The `on` argument of a join: a predicate over both sides, or shared key column names. */
+type JoinOn<L extends Schema, R extends Schema> =
+    | ((l: Cols<L>, r: Cols<R>) => IVExpr<dt.DTBoolean, any>)
+    | JoinKey<L, R>
+    | readonly JoinKey<L, R>[]
+
+/** Turns a suffix collision into a type error on the `right` argument. */
+type NoSuffixClash<
+    L extends Schema,
+    R extends Schema,
+    Keys extends PropertyKey,
+    Suffix extends string,
+> = [SuffixClash<L, R, Keys, Suffix>] extends [never]
+    ? unknown
+    : {
+          [
+              K in `Renaming a right column to '${SuffixClash<L, R, Keys, Suffix> & string}' collides with another column; pass a different suffix`
+          ]: never
+      }
 
 type SortDir = 'asc' | 'desc'
 type SortKeyOpts = { dir: SortDir; nulls?: NullsOrder }
@@ -193,7 +226,9 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: A | ((r: Cols<S>) => A),
     ): Relation<Prettify<AggResultSchema<A>>, GroupOp<Prettify<AggResultSchema<A>>>> {
-        return new GroupedRelation<S, {}>(this, [], {}).agg(input as any) as any
+        return new GroupedRelation<S, Record<never, DataType>>(this, [], {}).agg(
+            input as any,
+        ) as any
     }
 
     /**
@@ -350,6 +385,110 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
      */
     take(n: number): Relation<S, TakeOp<S>> {
         return new Relation(new TakeOp(this._op, n))
+    }
+
+    /**
+     * Join with another relation.
+     *
+     * `on` is either a predicate callback, which receives the columns of each side,
+     * or the name (or names) of columns that both sides share, which are compared with `eq`.
+     *
+     * The result has every left column, then every right column.
+     * A right column whose name is also a left column gets `suffix` appended (default `'_right'`).
+     * With the shorthand, each key appears once:
+     * for `inner` and `left` it holds the left value, for `right` the right value,
+     * and for `full` the first non-null of the two.
+     *
+     * With `how: 'left'` the right columns become nullable, with `'right'` the left ones,
+     * and with `'full'` both.
+     *
+     * @example orders.join(customers, (o, c) => o.customer_id.eq(c.id))
+     * @example orders.join(shipments, 'order_id', { how: 'left' })
+     * @example employees.join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
+     */
+    join<
+        R extends Schema,
+        On extends JoinOn<S, R>,
+        How extends PairJoinHow = 'inner',
+        Suffix extends string = '_right',
+    >(
+        right: Relation<R, any> & NoSuffixClash<S, R, KeysOf<On>, Suffix>,
+        on: On,
+        opts?: { how?: How; suffix?: Suffix },
+    ): Relation<
+        JoinSchema<S, R, How, KeysOf<On>, Suffix>,
+        JoinOp<JoinSchema<S, R, How, KeysOf<On>, Suffix>>
+    > {
+        const how: PairJoinHow = opts?.how ?? 'inner'
+        return this._join(right, how, on, opts?.suffix ?? '_right') as any
+    }
+
+    /**
+     * Pair every left row with every right row.
+     * Column names are resolved as in {@link Relation.join}.
+     * @example sizes.crossJoin(colors)
+     */
+    crossJoin<R extends Schema, Suffix extends string = '_right'>(
+        right: Relation<R, any> & NoSuffixClash<S, R, never, Suffix>,
+        opts?: { suffix?: Suffix },
+    ): Relation<
+        JoinSchema<S, R, 'cross', never, Suffix>,
+        JoinOp<JoinSchema<S, R, 'cross', never, Suffix>>
+    > {
+        return this._join(right, 'cross', undefined, opts?.suffix ?? '_right') as any
+    }
+
+    /**
+     * Keep the rows that match at least one row of `right`, each once. Only the columns of this relation are kept.
+     * `on` is as in {@link Relation.join}.
+     * @example customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+     */
+    semiJoin<R extends Schema, On extends JoinOn<S, R>>(
+        right: Relation<R, any>,
+        on: On,
+    ): Relation<S, JoinOp<S>> {
+        return this._join(right, 'semi', on, '') as any
+    }
+
+    /**
+     * Keep the rows that match no row of `right`. Only the columns of this relation are kept.
+     * A row whose key is null matches nothing, so it is kept.
+     * `on` is as in {@link Relation.join}.
+     * @example customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+     */
+    antiJoin<R extends Schema, On extends JoinOn<S, R>>(
+        right: Relation<R, any>,
+        on: On,
+    ): Relation<S, JoinOp<S>> {
+        return this._join(right, 'anti', on, '') as any
+    }
+
+    private _join(
+        right: Relation<any, any>,
+        how: JoinHow,
+        on: unknown,
+        suffix: string,
+    ): Relation<Schema, JoinOp<Schema>> {
+        let predicate: IVOp<dt.DTBoolean> | undefined
+        let keys: string[] = []
+        if (typeof on === 'function') {
+            const result = on(
+                buildCols(this.schema, 'left'),
+                buildCols(right.schema, 'right'),
+            ) as IVExpr<dt.DTBoolean>
+            predicate = result.toOp()
+            if (predicate.dtype().typecode !== 'boolean') {
+                throw new Error(
+                    `A join predicate must be a boolean expression, got ${JSON.stringify(predicate.dtype())}`,
+                )
+            }
+            checkJoinPredicate(predicate)
+        } else if (on !== undefined) {
+            keys = Array.isArray(on) ? on : [on as string]
+            predicate = keysPredicate(this.schema, right.schema, keys)
+        }
+        const outputs = joinOutputs(this.schema, right.schema, how, keys, suffix)
+        return new Relation(new JoinOp(this._op, right._op, how, predicate, outputs))
     }
 
     compile<R>(compiler: RCompiler<R, O>): R {

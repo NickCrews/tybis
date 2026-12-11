@@ -1,4 +1,11 @@
-import { type BuiltinROp, type BuiltinVOp, type Compiler, type Schema, type IROp } from 'tybis'
+import {
+    type BuiltinROp,
+    type BuiltinVOp,
+    type Compiler,
+    type Schema,
+    type IROp,
+    type JoinOp,
+} from 'tybis'
 
 import { RawSqlOp } from './ops.js'
 
@@ -56,7 +63,12 @@ export type ROpPlanHandlers<Self> = {
 export type LevelSource = { kind: 'table'; path: readonly string[] } | { kind: 'cte'; name: string }
 
 export interface QueryLevel {
+    /** A table or CTE. Ignored when {@link QueryLevel.fromSql} is set. */
     from: LevelSource
+    /** A FROM clause body, eg a join of two aliased inputs. */
+    fromSql?: Sql
+    /** WHERE conditions that are already compiled, eg the EXISTS of a semi join. */
+    filterSql?: Sql[]
     /** Schema visible at the start of this level — used for derive-shadow detection. */
     derivesSourceSchema?: Schema
     filters: IVOpLike[]
@@ -75,6 +87,9 @@ export interface PlannerCtx {
     /** Monotonically increasing counter used to mint CTE names. */
     cteCounter: number
 }
+
+/** The source of a level whose FROM is set later, or replaced by `fromSql`. */
+const PENDING: LevelSource = { kind: 'cte', name: '' }
 
 function newLevel(from: LevelSource, sourceSchema?: Schema): QueryLevel {
     const lvl: QueryLevel = { from, filters: [], derives: [] }
@@ -127,16 +142,31 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
      * Walk the op chain leaf-first and produce a populated {@link PlannerCtx}.
      */
     protected planROp(rootOp: BuiltinROp): PlannerCtx {
+        const ctx: PlannerCtx = {
+            levels: [],
+            current: newLevel(PENDING),
+            cteCounter: 0,
+        }
+        this.planInto(ctx, rootOp)
+        return ctx
+    }
+
+    /**
+     * Plan `rootOp` into `ctx`: closed levels are appended to `ctx.levels`,
+     * and `ctx.current` becomes the level that produces `rootOp`.
+     */
+    protected planInto(ctx: PlannerCtx, rootOp: BuiltinROp): void {
         // Flatten the chain leaf-first.
         const chain = flattenChain(rootOp)
         const head = chain[0]
-        if (!head || head.kind !== 'from') {
-            throw new Error(`Expected ROp chain to begin with a FromOp, got: ${head?.kind}`)
-        }
-        const ctx: PlannerCtx = {
-            levels: [],
-            current: newLevel({ kind: 'table', path: head.path }, head.schema()),
-            cteCounter: 0,
+        if (head?.kind === 'from') {
+            ctx.current = newLevel({ kind: 'table', path: head.path }, head.schema())
+        } else if (head?.kind === 'join') {
+            ctx.current = this.planJoin(ctx, head)
+        } else {
+            throw new Error(
+                `Expected ROp chain to begin with a FromOp or JoinOp, got: ${head?.kind}`,
+            )
         }
         for (let i = 1; i < chain.length; i++) {
             const op = chain[i]!
@@ -148,7 +178,51 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
             if (!handler) throw new Error(`No handler for ROp kind: ${op.kind}`)
             handler.call(this, op, ctx)
         }
-        return ctx
+    }
+
+    /**
+     * Plan one input of a join and return what its FROM clause names:
+     * the table itself, or a CTE holding the planned relation.
+     */
+    protected planJoinInput(ctx: PlannerCtx, op: BuiltinROp): Sql {
+        if (op.kind === 'from') return [this.compileLevelSource({ kind: 'table', path: op.path })]
+        const outer = ctx.current
+        this.planInto(ctx, op)
+        const cteName = `_cte_${ctx.cteCounter++}`
+        ctx.levels.push(ctx.current)
+        ctx.current = outer
+        return [cteName]
+    }
+
+    /** The level that produces a join. Its inputs are aliased `l` and `r`. */
+    protected planJoin(ctx: PlannerCtx, op: JoinOp<Schema>): QueryLevel {
+        const left = this.planJoinInput(ctx, op.left as BuiltinROp)
+        const right = this.planJoinInput(ctx, op.right as BuiltinROp)
+        const l = f`${left} AS ${[this.quoteIdent(JOIN_ALIASES.left)]}`
+        const r = f`${right} AS ${[this.quoteIdent(JOIN_ALIASES.right)]}`
+        const level = newLevel(PENDING, op.schema())
+        const on = op.on === undefined ? undefined : this.compileVOp(op.on as SqlVOp)
+        switch (op.how) {
+            case 'semi':
+            case 'anti': {
+                const exists = f`EXISTS (SELECT 1 FROM ${r} WHERE ${on!})`
+                level.fromSql = l
+                level.filterSql = [op.how === 'anti' ? f`NOT ${exists}` : exists]
+                return level
+            }
+            case 'cross':
+                level.fromSql = f`${l} CROSS JOIN ${r}`
+                break
+            default:
+                level.fromSql = f`${l} ${[JOIN_KEYWORDS[op.how]]} ${r} ON ${on!}`
+        }
+        level.select = op.outputs.slice()
+        return level
+    }
+
+    /** Compile a relation used inside an expression, eg a scalar subquery, without parentheses. */
+    compileSubquery(op: IROp): Sql {
+        return this.emitLevels(this.planROp(op as BuiltinROp))
     }
 
     /** Compile a single {@link QueryLevel} into a SELECT statement (no semicolon). */
@@ -199,10 +273,13 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
 
         parts.push(f`SELECT `)
         parts.push(projection)
-        parts.push(f` FROM ${[this.compileLevelSource(level.from)]}`)
+        parts.push(f` FROM ${level.fromSql ?? [this.compileLevelSource(level.from)]}`)
 
-        if (level.filters.length > 0) {
-            const conds: Sql[] = level.filters.map(c => this.compileVOp(c as SqlVOp))
+        if (level.filters.length > 0 || level.filterSql) {
+            const conds: Sql[] = [
+                ...(level.filterSql ?? []),
+                ...level.filters.map(c => this.compileVOp(c as SqlVOp)),
+            ]
             const wrapped: Sql[] = conds.length === 1 ? [conds[0]!] : conds.map(c => f`(${c})`)
             parts.push(f` WHERE `)
             parts.push(joinSql(wrapped, ' AND '))
@@ -298,13 +375,24 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** The table aliases of the two inputs of a join, which side-tagged column references use. */
+export const JOIN_ALIASES = { left: 'l', right: 'r' } as const
+
+const JOIN_KEYWORDS = {
+    inner: 'INNER JOIN',
+    left: 'LEFT JOIN',
+    right: 'RIGHT JOIN',
+    full: 'FULL JOIN',
+} as const
+
 /** Walk a chained ROp leaf-first; returns ops in [leaf, …, root] order. */
 function flattenChain(rootOp: BuiltinROp): BuiltinROp[] {
     const out: BuiltinROp[] = []
     let cur: BuiltinROp | undefined = rootOp
     while (cur) {
         out.push(cur)
-        if (cur.kind === 'from') break
+        // A join has two inputs, so it starts a chain; SqlCompiler.planJoin plans its inputs.
+        if (cur.kind === 'from' || cur.kind === 'join') break
         // All non-from ROps have a `source` field of type IROp.
         cur = (cur as unknown as { source: BuiltinROp }).source
     }

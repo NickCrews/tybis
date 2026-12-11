@@ -156,6 +156,49 @@ export class TakeOp<S extends Schema> extends BaseROp<S, 'take'> {
     }
 }
 
+/**
+ * How a {@link JoinOp} combines its inputs.
+ * - `inner`, `left`, `right`, `full`: the SQL joins of those names.
+ * - `cross`: every pair of rows; there is no predicate.
+ * - `semi`: the left rows that match at least one right row, each once.
+ * - `anti`: the left rows that match no right row.
+ */
+export type JoinHow = 'inner' | 'left' | 'right' | 'full' | 'cross' | 'semi' | 'anti'
+
+/**
+ * Combine two relations.
+ *
+ * `on` and `outputs` are evaluated over both inputs, so every column reference in
+ * them carries a `side`. `outputs` names the columns of the result; for `semi` and
+ * `anti` they are the left columns.
+ */
+export class JoinOp<S extends Schema> extends BaseROp<S, 'join'> {
+    readonly kind = 'join' as const
+    constructor(
+        readonly left: IROp,
+        readonly right: IROp,
+        readonly how: JoinHow,
+        readonly on: IVOp<DTBoolean> | undefined,
+        readonly outputs: [string, IVOp][],
+    ) {
+        super()
+        if ((how === 'cross') !== (on === undefined)) {
+            throw new Error(
+                how === 'cross'
+                    ? 'A cross join takes no predicate'
+                    : `A ${how} join needs a predicate`,
+            )
+        }
+    }
+    protected computeSchema(): S {
+        const s: any = {}
+        for (const [k, v] of this.outputs) {
+            s[k] = v.dtype()
+        }
+        return s
+    }
+}
+
 export type BuiltinROp =
     | FromOp<any>
     | FilterOp<any>
@@ -164,3 +207,4 @@ export type BuiltinROp =
     | GroupOp<any>
     | SortOp<any>
     | TakeOp<any>
+    | JoinOp<any>

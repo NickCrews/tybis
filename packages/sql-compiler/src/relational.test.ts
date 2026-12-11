@@ -24,3 +24,112 @@ describe('whole-relation agg()', () => {
         `)
     })
 })
+
+const customers = ty.table('customers', { id: 'int64', name: 'string' })
+const shipments = ty.table('shipments', { order_id: 'int64', amount: 'float64' })
+const employees = ty.table('employees', { id: 'int64', name: 'string', manager_id: 'int64' })
+
+describe('joins', () => {
+    it('inner join with a predicate', () => {
+        const q = orders.join(customers, (o, c) => o.customer_id.eq(c.id))
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."id" AS "id", "r"."name" AS "name" FROM "orders" AS "l" INNER JOIN "customers" AS "r" ON "l"."customer_id" = "r"."id"",
+            "sqlite": "SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."id" AS "id", "r"."name" AS "name" FROM "orders" AS "l" INNER JOIN "customers" AS "r" ON "l"."customer_id" = "r"."id"",
+          }
+        `)
+    })
+
+    it('left join on a shared key, with a suffixed collision', () => {
+        const q = orders.join(shipments, 'order_id', { how: 'left' })
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."amount" AS "amount_right" FROM "orders" AS "l" LEFT JOIN "shipments" AS "r" ON "l"."order_id" = "r"."order_id"",
+            "sqlite": "SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."amount" AS "amount_right" FROM "orders" AS "l" LEFT JOIN "shipments" AS "r" ON "l"."order_id" = "r"."order_id"",
+          }
+        `)
+    })
+
+    it('full join coalesces a shared key', () => {
+        const q = orders.join(shipments, 'order_id', { how: 'full' })
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"SELECT COALESCE("l"."order_id", "r"."order_id") AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."amount" AS "amount_right" FROM "orders" AS "l" FULL JOIN "shipments" AS "r" ON "l"."order_id" = "r"."order_id""`,
+        )
+    })
+
+    it('right join reads a shared key from the right', () => {
+        const q = orders.join(shipments, 'order_id', { how: 'right' })
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"SELECT "r"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."amount" AS "amount_right" FROM "orders" AS "l" RIGHT JOIN "shipments" AS "r" ON "l"."order_id" = "r"."order_id""`,
+        )
+    })
+
+    it('cross join', () => {
+        const q = customers.crossJoin(employees)
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"SELECT "l"."id" AS "id", "l"."name" AS "name", "r"."id" AS "id_right", "r"."name" AS "name_right", "r"."manager_id" AS "manager_id" FROM "customers" AS "l" CROSS JOIN "employees" AS "r""`,
+        )
+    })
+
+    it('self-join', () => {
+        const q = employees.join(employees, (e, m) => e.manager_id.eq(m.id), {
+            how: 'left',
+            suffix: '_manager',
+        })
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"SELECT "l"."id" AS "id", "l"."name" AS "name", "l"."manager_id" AS "manager_id", "r"."id" AS "id_manager", "r"."name" AS "name_manager", "r"."manager_id" AS "manager_id_manager" FROM "employees" AS "l" LEFT JOIN "employees" AS "r" ON "l"."manager_id" = "r"."id""`,
+        )
+    })
+
+    it('a join input that is not a table becomes a CTE', () => {
+        const big = orders.filter(r => r.amount.gt(100))
+        const q = big.join(
+            customers.filter(r => r.name.startsWith('A')),
+            (o, c) => o.customer_id.eq(c.id),
+        )
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "WITH _cte_0 AS (SELECT * FROM "orders" WHERE "amount" > 100), _cte_1 AS (SELECT * FROM "customers" WHERE starts_with("name", $1)) SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."id" AS "id", "r"."name" AS "name" FROM _cte_0 AS "l" INNER JOIN _cte_1 AS "r" ON "l"."customer_id" = "r"."id"",
+            "sqlite": "WITH _cte_0 AS (SELECT * FROM "orders" WHERE "amount" > 100), _cte_1 AS (SELECT * FROM "customers" WHERE substr("name", 1, length(?)) = ?) SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."id" AS "id", "r"."name" AS "name" FROM _cte_0 AS "l" INNER JOIN _cte_1 AS "r" ON "l"."customer_id" = "r"."id"",
+          }
+        `)
+    })
+
+    it('ops after a join read its output names from a CTE', () => {
+        const q = orders
+            .join(shipments, (o, s) => o.order_id.eq(s.order_id))
+            .filter(r => r.amount_right.gt(r.amount))
+            .sort({ order_id: 'asc' })
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."order_id" AS "order_id_right", "r"."amount" AS "amount_right" FROM "orders" AS "l" INNER JOIN "shipments" AS "r" ON "l"."order_id" = "r"."order_id") SELECT * FROM _cte_0 WHERE "amount_right" > "amount" ORDER BY "order_id""`,
+        )
+    })
+
+    it('a join of a join', () => {
+        const q = orders
+            .join(customers, (o, c) => o.customer_id.eq(c.id))
+            .join(shipments, 'order_id', { how: 'left' })
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."id" AS "id", "r"."name" AS "name" FROM "orders" AS "l" INNER JOIN "customers" AS "r" ON "l"."customer_id" = "r"."id") SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "l"."id" AS "id", "l"."name" AS "name", "r"."amount" AS "amount_right" FROM _cte_0 AS "l" LEFT JOIN "shipments" AS "r" ON "l"."order_id" = "r"."order_id""`,
+        )
+    })
+
+    it('semi join compiles to EXISTS', () => {
+        const q = customers
+            .semiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+            .filter(r => r.name.eq('Ann'))
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT * FROM "customers" AS "l" WHERE (EXISTS (SELECT 1 FROM "orders" AS "r" WHERE "l"."id" = "r"."customer_id")) AND ("name" = $1)",
+            "sqlite": "SELECT * FROM "customers" AS "l" WHERE (EXISTS (SELECT 1 FROM "orders" AS "r" WHERE "l"."id" = "r"."customer_id")) AND ("name" = ?)",
+          }
+        `)
+    })
+
+    it('anti join compiles to NOT EXISTS', () => {
+        const q = customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+        expect(toSql(q).sql).toMatchInlineSnapshot(
+            `"SELECT * FROM "customers" AS "l" WHERE NOT EXISTS (SELECT 1 FROM "orders" AS "r" WHERE "l"."id" = "r"."customer_id")"`,
+        )
+    })
+})

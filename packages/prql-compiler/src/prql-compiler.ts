@@ -1,4 +1,7 @@
-import type { Compiler, BuiltinROp, BuiltinVOp, IROp } from 'tybis'
+import type { Compiler, BuiltinROp, BuiltinVOp, IROp, JoinOp, Schema } from 'tybis'
+
+/** The names a join gives its inputs, which side-tagged column references use. */
+const JOIN_ALIASES = { left: 'l', right: 'r' } as const
 import { type RawSqlOp } from 'tybis-sql-compiler/ops'
 
 export type SupportedPrqlVops =
@@ -10,7 +13,9 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
         const kind = op.kind
         switch (kind) {
             case 'col_ref':
-                return op.name
+                return op.side === undefined ? op.name : `${JOIN_ALIASES[op.side]}.${op.name}`
+            case 'coalesce':
+                return op.operands.map(o => this.compileVOp(o as SupportedPrqlVops)).join(' ?? ')
             case 'int_literal':
                 return String(op.value)
             case 'float_literal':
@@ -108,6 +113,36 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
         return spec.direction === 'desc' ? `-${inner}` : inner
     }
 
+    /** A join input: a table name, or a parenthesized pipeline. */
+    private compileJoinInput(op: IROp): string {
+        const node = op as SupportedPrqlROps
+        if (node.kind === 'from') return node.name
+        const inner = this.compileROp(node)
+            .split('\n')
+            .map(line => `  ${line}`)
+            .join('\n')
+        return `(\n${inner}\n)`
+    }
+
+    private compileJoin(op: JoinOp<Schema>): string {
+        if (op.how === 'semi' || op.how === 'anti') {
+            throw new Error(`PRQL has no ${op.how} join`)
+        }
+        const left = `from ${JOIN_ALIASES.left} = ${this.compileJoinInput(op.left)}`
+        const side = op.how === 'cross' || op.how === 'inner' ? '' : ` side:${op.how}`
+        const on = op.on === undefined ? 'true' : `(${this.compileVOp(op.on as SupportedPrqlVops)})`
+        const join = `join${side} ${JOIN_ALIASES.right} = ${this.compileJoinInput(op.right)} ${on}`
+        const outputs = op.outputs
+            .map(([name, v]) => {
+                const compiled = this.compileVOp(v as SupportedPrqlVops)
+                return v.kind === 'col_ref' && (v as unknown as { name: string }).name === name
+                    ? `  ${compiled}`
+                    : `  ${name} = ${compiled}`
+            })
+            .join(',\n')
+        return `${left}\n${join}\nselect {\n${outputs}\n}`
+    }
+
     compileROp(op: IROp): string {
         const node = op as SupportedPrqlROps
         switch (node.kind) {
@@ -163,6 +198,8 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             }
             case 'take':
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\ntake ${node.n}`
+            case 'join':
+                return this.compileJoin(node)
             default:
                 throw new Error(`Unhandled IR node: ${node satisfies never as any}`)
         }

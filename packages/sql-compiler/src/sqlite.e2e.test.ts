@@ -37,3 +37,104 @@ describe('whole-relation agg(), run on SQLite', () => {
         expect(db.run(q)).toEqual([{ n: 4, total: 10 }])
     })
 })
+
+describe('joins, run on SQLite', () => {
+    const orders = ty.table('orders', {
+        order_id: 'int64',
+        customer_id: 'int64',
+        amount: 'float64',
+    })
+    const customers = ty.table('customers', { id: 'int64', name: 'string' })
+    const employees = ty.table('employees', { id: 'int64', name: 'string', manager_id: 'int64' })
+    const db = sqliteDb({
+        orders: [
+            { order_id: 1, customer_id: 1, amount: 10 },
+            { order_id: 2, customer_id: 1, amount: 20 },
+            { order_id: 3, customer_id: 2, amount: 30 },
+            { order_id: 4, customer_id: 9, amount: 40 },
+        ],
+        customers: [
+            { id: 1, name: 'Ann' },
+            { id: 2, name: 'Bo' },
+            { id: 3, name: 'Cy' },
+        ],
+        employees: [
+            { id: 1, name: 'Boss', manager_id: null },
+            { id: 2, name: 'Mid', manager_id: 1 },
+            { id: 3, name: 'Low', manager_id: 2 },
+        ],
+    })
+    const byOrder = { order_id: 'asc' } as const
+
+    it('inner', () => {
+        const q = orders.join(customers, (o, c) => o.customer_id.eq(c.id)).sort(byOrder)
+        expect(db.run(q).map(r => [r.order_id, r.name])).toEqual([
+            [1, 'Ann'],
+            [2, 'Ann'],
+            [3, 'Bo'],
+        ])
+    })
+
+    it('left keeps unmatched left rows with nulls', () => {
+        const q = orders
+            .join(customers, (o, c) => o.customer_id.eq(c.id), { how: 'left' })
+            .sort(byOrder)
+        expect(db.run(q).map(r => r.name)).toEqual(['Ann', 'Ann', 'Bo', null])
+    })
+
+    it('full on a shared key coalesces the key', () => {
+        const a = ty.table('orders', { customer_id: 'int64', amount: 'float64' })
+        const b = customers.select(r => ({ customer_id: r.id, name: true }))
+        const q = a
+            .join(b, 'customer_id', { how: 'full' })
+            .sort({ customer_id: 'asc', amount: 'asc' })
+        expect(db.run(q).map(r => [r.customer_id, r.name])).toEqual([
+            [1, 'Ann'],
+            [1, 'Ann'],
+            [2, 'Bo'],
+            [3, 'Cy'],
+            [9, null],
+        ])
+    })
+
+    it('cross pairs every row', () => {
+        expect(db.run(customers.crossJoin(customers))).toHaveLength(9)
+    })
+
+    it('self-join', () => {
+        const q = employees
+            .join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
+            .sort({ id: 'asc' })
+        expect(db.run(q).map(r => [r.name, r.name_manager])).toEqual([
+            ['Boss', null],
+            ['Mid', 'Boss'],
+            ['Low', 'Mid'],
+        ])
+    })
+
+    it('semi keeps each matching left row once', () => {
+        const q = customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)).sort({ id: 'asc' })
+        expect(db.run(q)).toEqual([
+            { id: 1, name: 'Ann' },
+            { id: 2, name: 'Bo' },
+        ])
+    })
+
+    it('anti keeps the left rows with no match', () => {
+        const q = customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+        expect(db.run(q)).toEqual([{ id: 3, name: 'Cy' }])
+    })
+
+    it('filter and group after a join', () => {
+        const q = orders
+            .join(customers, (o, c) => o.customer_id.eq(c.id))
+            .filter(r => r.amount.gt(15))
+            .groupBy({ name: true })
+            .agg(r => ({ total: r.amount.sum() }))
+            .sort({ name: 'asc' })
+        expect(db.run(q)).toEqual([
+            { name: 'Ann', total: 20 },
+            { name: 'Bo', total: 30 },
+        ])
+    })
+})

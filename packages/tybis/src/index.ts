@@ -7,6 +7,8 @@ export {
     schema,
     type Schema,
     type InferSchema,
+    JoinOp,
+    type JoinHow,
 } from './relation/index.js'
 export type { Compiler } from './compilers/base.js'
 export {
