@@ -1,7 +1,7 @@
 import { useRef, useEffect } from 'react'
 import MonacoEditor, { type OnMount } from '@monaco-editor/react'
 import type * as Monaco from 'monaco-editor'
-import { TYBIS_DTS, TYBIS_SQL_COMPILER_DTS } from '@/lib/tybis-dts.generated'
+import { TYBIS_DTS, TYBIS_SQL_COMPILER_DTS } from 'virtual:tybis-dts'
 
 interface CodeEditorProps {
   value: string

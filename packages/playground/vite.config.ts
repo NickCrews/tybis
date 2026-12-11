@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import wasm from 'vite-plugin-wasm'
 import topLevelAwait from 'vite-plugin-top-level-await'
 import path from 'node:path'
+import { tybisDts } from './vite-plugin-tybis-dts'
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -13,6 +14,7 @@ export default defineConfig({
     react(),
     wasm(),
     topLevelAwait(),
+    tybisDts(),
   ],
   resolve: {
     alias: {

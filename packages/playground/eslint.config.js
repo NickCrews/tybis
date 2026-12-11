@@ -12,7 +12,7 @@ export default defineConfig(
   reactPlugin.configs.flat['jsx-runtime'],
   reactHooksPlugin.configs.flat.recommended,
   {
-    ignores: ['dist/', 'node_modules/', 'src/lib/tybis-dts.generated.ts', 'src/components/ui/'],
+    ignores: ['dist/', 'node_modules/', 'src/components/ui/'],
   },
   {
     settings: {
