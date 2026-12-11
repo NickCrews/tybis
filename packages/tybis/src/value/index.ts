@@ -15,6 +15,10 @@ export {
     SortExpr,
     col,
     count,
+    sum,
+    mean,
+    min,
+    max,
     vOpToVExpr,
     lit,
 } from './expr.js'
