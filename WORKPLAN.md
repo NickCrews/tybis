@@ -52,11 +52,12 @@ tybis/
 - `sql(rawSql, dtype)`: embed raw SQL with explicit type
 
 ### ✅ 4. Table API (`src/table.ts`)
-- Internal IR: simple discriminated union (`table | filter | derive | group | sort | take`)
+- Internal IR: simple discriminated union (`table | filter | derive | group | aggregate | sort | take`)
 - `toPRQL(node)`: compiles IR to PRQL text string
 - `Table<S>` methods:
   - `.filter(r => BoolExpr)` → `Table<S>`
-  - `.group(r => Col[], g => g.agg({}))` → `Table<KeySchema & AggSchema>`
+  - `.group(r => Col[], g => g.agg({}))` → `Table<KeySchema & AggSchema>`; empty keys delegate to `.agg()`
+  - `.agg(r => Record<string, AggExpr>)` → `Table<AggSchema>` (one row for the whole table)
   - `.derive(r => Record<string, Expr>)` → `Table<S & DerivedSchema>`
   - `.sort(r => SortExpr | Expr | array)` → `Table<S>`
   - `.take(n)` → `Table<S>`
@@ -64,8 +65,8 @@ tybis/
   - `.toSql()` → SQL string (via `prqlc.compile()`)
 - `table(name, schema)`: public factory function
 
-### ✅ 5. Testing (15 tests, all passing)
-- `types.test.ts`: compile-time schema tracking for table, group+agg, derive
+### ✅ 5. Testing (20 tests, all passing)
+- `types.test.ts`: compile-time schema tracking for table, group+agg, agg, derive
 - `integration.test.ts`: PRQL text output and SQL generation for all operations
 
 ## Key Design Decisions
