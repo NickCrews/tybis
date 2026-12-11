@@ -38,12 +38,17 @@ export class DuckDbSqlCompiler extends SqlCompiler {
         csv_file(op) {
             const sch: Schema = op.schema()
             const columns = Object.entries(sch)
-                .map(([name, dtype]) => `${sqlStringLiteral(name)}: ${sqlStringLiteral(duckDbTypeName(dtype))}`)
+                .map(
+                    ([name, dtype]) =>
+                        `${sqlStringLiteral(name)}: ${sqlStringLiteral(duckDbTypeName(dtype))}`,
+                )
                 .join(', ')
             const args = [sqlStringLiteral(op.path), `columns = {${columns}}`]
             if (op.options.header !== undefined) args.push(`header = ${op.options.header}`)
-            if (op.options.delimiter !== undefined) args.push(`delim = ${sqlStringLiteral(op.options.delimiter)}`)
-            if (op.options.nullString !== undefined) args.push(`nullstr = ${sqlStringLiteral(op.options.nullString)}`)
+            if (op.options.delimiter !== undefined)
+                args.push(`delim = ${sqlStringLiteral(op.options.delimiter)}`)
+            if (op.options.nullString !== undefined)
+                args.push(`nullstr = ${sqlStringLiteral(op.options.nullString)}`)
             return { kind: 'expr', sql: [`read_csv(${args.join(', ')})`], alias: SOURCE_ALIAS }
         },
     }

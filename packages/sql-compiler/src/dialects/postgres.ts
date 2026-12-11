@@ -31,18 +31,29 @@ export class PostgresSqlCompiler extends SqlCompiler {
 
     protected override castTypeName(dtype: DataType): string | undefined {
         switch (dtype.typecode) {
-            case 'string': return 'TEXT'
-            case 'boolean': return 'BOOLEAN'
+            case 'string':
+                return 'TEXT'
+            case 'boolean':
+                return 'BOOLEAN'
             // Postgres has no 1-byte integer, so int8 widens to SMALLINT.
-            case 'int': return { 8: 'SMALLINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
-            case 'float': return dtype.size === 64 ? 'DOUBLE PRECISION' : 'REAL'
-            case 'date': return 'DATE'
-            case 'time': return 'TIME'
-            case 'timestamp': return 'TIMESTAMP'
-            case 'interval': return 'INTERVAL'
-            case 'uuid': return 'UUID'
-            case 'null': return undefined
-            case 'custom': return undefined
+            case 'int':
+                return { 8: 'SMALLINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
+            case 'float':
+                return dtype.size === 64 ? 'DOUBLE PRECISION' : 'REAL'
+            case 'date':
+                return 'DATE'
+            case 'time':
+                return 'TIME'
+            case 'timestamp':
+                return 'TIMESTAMP'
+            case 'interval':
+                return 'INTERVAL'
+            case 'uuid':
+                return 'UUID'
+            case 'null':
+                return undefined
+            case 'custom':
+                return undefined
         }
     }
 }

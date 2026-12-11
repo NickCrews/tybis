@@ -7,7 +7,6 @@ import type { BuiltinROp } from '../relation/index.js'
 const penguins = table('penguins', { species: 'string', bill_length_mm: 'float64' })
 
 describe('Compiler<Result>', () => {
-
     it('rel.compile returns R for an arbitrary RCompiler<R>', () => {
         type CompiledQuery = { sql: string; params: unknown[] }
 
@@ -26,7 +25,7 @@ describe('Compiler<Result>', () => {
     it('Compiler<Result> requires only compileROp', () => {
         // A minimal object with just compileROp satisfies the interface
         const minimal: RCompiler<number> = {
-            compileROp: (_op) => 42,
+            compileROp: _op => 42,
         }
         expectTypeOf(penguins.compile(minimal)).toEqualTypeOf<number>()
     })

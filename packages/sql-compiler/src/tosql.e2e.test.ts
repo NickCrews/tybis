@@ -25,6 +25,6 @@ describe('End-to-end SQL compilation', () => {
             "params": [],
             "sql": "WITH _cte_0 AS (SELECT "species", "year", COUNT(*) AS "count", AVG("bill_length_mm") AS "mean_bill" FROM "penguins" WHERE ("year" = 2018) OR ("year" > 2024) GROUP BY "species", "year") SELECT * FROM _cte_0 WHERE "mean_bill" <= 47 ORDER BY "count" DESC LIMIT 10",
           }
-        `);
+        `)
     })
 })

@@ -13,7 +13,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
         })
 
         it('should work with scalar strings', () => {
@@ -22,7 +22,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
         })
 
         it('on a relation column produces a columnar string expr', () => {
@@ -30,7 +30,7 @@ describe('String Operations', () => {
             const e = r.cols.name.upper()
             expect(e.dtype()).toEqual({ typecode: 'string', nullable: true })
             expect(e.dshape()).toBe('columnar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -38,7 +38,7 @@ describe('String Operations', () => {
             const e = ty.lit('hello').upper()
             expect(e.dtype()).toEqual({ typecode: 'string', nullable: true })
             expect(e.dshape()).toBe('scalar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
         })
     })
@@ -50,7 +50,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
         })
 
         it('should work with scalar strings', () => {
@@ -59,7 +59,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
         })
 
         it('on a relation column produces a columnar string expr', () => {
@@ -67,7 +67,7 @@ describe('String Operations', () => {
             const e = r.cols.name.lower()
             expect(e.dtype()).toEqual({ typecode: 'string', nullable: true })
             expect(e.dshape()).toBe('columnar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -75,7 +75,7 @@ describe('String Operations', () => {
             const e = ty.lit('HELLO').lower()
             expect(e.dtype()).toEqual({ typecode: 'string', nullable: true })
             expect(e.dshape()).toBe('scalar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'string'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
         })
     })
@@ -104,14 +104,13 @@ describe('String Operations', () => {
             const e = r.cols.name.contains('x')
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e.dshape()).toBe('columnar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'columnar'>()
-
 
             const e2 = r.cols.name.contains(r.cols.other)
             expect(e2.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e2.dshape()).toBe('columnar')
-            expectTypeOf(e2.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e2.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             expectTypeOf(e2.dshape()).toEqualTypeOf<'columnar'>()
         })
 
@@ -134,7 +133,7 @@ describe('String Operations', () => {
             const e = ty.lit('hello').contains('ell')
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e.dshape()).toBe('scalar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
         })
 
@@ -145,7 +144,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
     })
 
@@ -157,7 +156,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should have scalar shape when operand is scalar', () => {
@@ -167,7 +166,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should work with a non-literal prefix', () => {
@@ -177,7 +176,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('on a relation column produces a columnar boolean expr', () => {
@@ -186,19 +185,19 @@ describe('String Operations', () => {
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e.dshape()).toBe('columnar')
             expectTypeOf(e).toMatchTypeOf<ty.IVExpr<dt.DTBoolean, 'columnar'>>()
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             const e2 = r.cols.name.startsWith(r.cols.title)
             expect(e2.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e2.dshape()).toBe('columnar')
             expectTypeOf(e2).toMatchTypeOf<ty.IVExpr<dt.DTBoolean, 'columnar'>>()
-            expectTypeOf(e2.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e2.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('on a literal produces a scalar boolean expr', () => {
             const e = ty.lit('Dr. Smith').startsWith('Dr.')
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e.dshape()).toBe('scalar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
         })
     })
@@ -211,7 +210,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should have scalar shape when operand is scalar', () => {
@@ -221,7 +220,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('should work with a non-literal suffix', () => {
@@ -231,7 +230,7 @@ describe('String Operations', () => {
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
-            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(op.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('on a relation column produces a columnar boolean expr', () => {
@@ -240,19 +239,19 @@ describe('String Operations', () => {
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e.dshape()).toBe('columnar')
             expectTypeOf(e).toMatchTypeOf<ty.IVExpr<dt.DTBoolean, 'columnar'>>()
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             const e2 = r.cols.name.endsWith(r.cols.suffix)
             expect(e2.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e2.dshape()).toBe('columnar')
             expectTypeOf(e2).toMatchTypeOf<ty.IVExpr<dt.DTBoolean, 'columnar'>>()
-            expectTypeOf(e2.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e2.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
         })
 
         it('on a literal produces a scalar boolean expr', () => {
             const e = ty.lit('John Smith Jr.').endsWith('Jr.')
             expect(e.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expect(e.dshape()).toBe('scalar')
-            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean', nullable: boolean }>()
+            expectTypeOf(e.dtype()).toEqualTypeOf<{ typecode: 'boolean'; nullable: boolean }>()
             expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
         })
     })

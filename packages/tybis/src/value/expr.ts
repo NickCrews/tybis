@@ -12,51 +12,77 @@ import { AcceptableJsVal, litOp } from './lit.js'
 // opToExpr — wraps an IVOp in the appropriate Expr subclass
 // ---------------------------------------------------------------------------
 
-export type VExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> =
-    DT extends { typecode: 'null' } ? NullExpr<DS> :
-    DT extends { typecode: 'string' } ? StringExpr<DS> :
-    DT extends dt.NumericDataType ? NumericExpr<DT, DS> :
-    DT extends { typecode: 'boolean' } ? BooleanExpr<DS> :
-    DT extends { typecode: 'date' } ? DateExpr<DS> :
-    DT extends { typecode: 'time' } ? TimeExpr<DS> :
-    DT extends { typecode: 'timestamp' } ? TimestampExpr<DS> :
-    DT extends { typecode: 'uuid' } ? UUIDExpr<DS> :
-    DT extends { typecode: 'interval' } ? IntervalExpr<DS> :
-    never
+export type VExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> = DT extends {
+    typecode: 'null'
+}
+    ? NullExpr<DS>
+    : DT extends { typecode: 'string' }
+      ? StringExpr<DS>
+      : DT extends dt.NumericDataType
+        ? NumericExpr<DT, DS>
+        : DT extends { typecode: 'boolean' }
+          ? BooleanExpr<DS>
+          : DT extends { typecode: 'date' }
+            ? DateExpr<DS>
+            : DT extends { typecode: 'time' }
+              ? TimeExpr<DS>
+              : DT extends { typecode: 'timestamp' }
+                ? TimestampExpr<DS>
+                : DT extends { typecode: 'uuid' }
+                  ? UUIDExpr<DS>
+                  : DT extends { typecode: 'interval' }
+                    ? IntervalExpr<DS>
+                    : never
 
-export function vOpToVExpr<DT extends DataType, DS extends DataShape>(op: IVOp<DT, DS>): VExpr<DT, DS> {
+export function vOpToVExpr<DT extends DataType, DS extends DataShape>(
+    op: IVOp<DT, DS>,
+): VExpr<DT, DS> {
     const d = op.dtype()
     if (d.typecode === 'null') return new NullExpr(op as IVOp<dt.DTNull, DS>) as VExpr<DT, DS>
     if (d.typecode === 'string') return new StringExpr(op as IVOp<dt.DTString, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'int') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'float') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'boolean') return new BooleanExpr(op as IVOp<dt.DTBoolean, DS>) as VExpr<DT, DS>
+    if (d.typecode === 'int')
+        return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as VExpr<DT, DS>
+    if (d.typecode === 'float')
+        return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as VExpr<DT, DS>
+    if (d.typecode === 'boolean')
+        return new BooleanExpr(op as IVOp<dt.DTBoolean, DS>) as VExpr<DT, DS>
     if (d.typecode === 'date') return new DateExpr(op as IVOp<dt.DTDate, DS>) as VExpr<DT, DS>
     if (d.typecode === 'time') return new TimeExpr(op as IVOp<dt.DTTime, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'timestamp') return new TimestampExpr(op as IVOp<dt.DTTimestamp, DS>) as VExpr<DT, DS>
+    if (d.typecode === 'timestamp')
+        return new TimestampExpr(op as IVOp<dt.DTTimestamp, DS>) as VExpr<DT, DS>
     if (d.typecode === 'uuid') return new UUIDExpr(op as IVOp<dt.DTUUID, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'interval') return new IntervalExpr(op as IVOp<dt.DTInterval, DS>) as VExpr<DT, DS>
+    if (d.typecode === 'interval')
+        return new IntervalExpr(op as IVOp<dt.DTInterval, DS>) as VExpr<DT, DS>
     if (d.typecode === 'custom') return new GenericVExpr(op) as VExpr<DT, DS>
-    throw new Error(`Unsupported dtype in opToExpr: ${((d as never) satisfies never)}`)
+    throw new Error(`Unsupported dtype in opToExpr: ${d as never satisfies never}`)
 }
 registerVOpToVExpr(vOpToVExpr)
-
-
 
 // ---------------------------------------------------------------------------
 // Abstract Expression classes (public-facing API)
 // ---------------------------------------------------------------------------
 
-export abstract class BaseVExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> implements IVExpr<DT, DS> {
-    constructor(private readonly _op: IVOp<DT, DS>) { }
+export abstract class BaseVExpr<
+    DT extends DataType = DataType,
+    DS extends DataShape = DataShape,
+> implements IVExpr<DT, DS> {
+    constructor(private readonly _op: IVOp<DT, DS>) {}
     [IsVExprSymbol] = true as const
-    dtype() { return this._op.dtype() }
-    dshape() { return this._op.dshape() }
-    toOp() { return this._op }
+    dtype() {
+        return this._op.dtype()
+    }
+    dshape() {
+        return this._op.dshape()
+    }
+    toOp() {
+        return this._op
+    }
 }
 
-export class GenericVExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> extends BaseVExpr<DT, DS> {
-
+export class GenericVExpr<
+    DT extends DataType = DataType,
+    DS extends DataShape = DataShape,
+> extends BaseVExpr<DT, DS> {
     isNotNull() {
         return vOpToVExpr(new ops.IsNotNullOp(this.toOp()))
     }
@@ -110,7 +136,10 @@ export class NullExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.
 // Numeric expressions (int32, int64, float32, float64)
 // ---------------------------------------------------------------------------
 
-export class NumericExpr<DT extends dt.NumericDataType = dt.NumericDataType, DS extends DataShape = DataShape> extends GenericVExpr<DT, DS> {
+export class NumericExpr<
+    DT extends dt.NumericDataType = dt.NumericDataType,
+    DS extends DataShape = DataShape,
+> extends GenericVExpr<DT, DS> {
     add<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
         return vOpToVExpr(new ops.AddOp(this.toOp(), ops.toOpValue(other)))
     }
@@ -160,21 +189,26 @@ type IntoValueOfType<DT extends dt.IntoDtype, DS extends DataShape = DataShape> 
     | IVExpr<dt.InferDtype<DT>, DS>
     | IVOp<dt.InferDtype<DT>, DS, any>
 
-function intoValueOfType<TargetDT extends dt.IntoDtype, T extends IntoValueOfType<TargetDT, any>>(value: T, targetDtype: TargetDT): IVOp<dt.InferDtype<TargetDT>, InferDataShape<T>> {
+function intoValueOfType<TargetDT extends dt.IntoDtype, T extends IntoValueOfType<TargetDT, any>>(
+    value: T,
+    targetDtype: TargetDT,
+): IVOp<dt.InferDtype<TargetDT>, InferDataShape<T>> {
     const target = dt.dtype(targetDtype)
-    let vop: IVOp<any, any>;
+    let vop: IVOp<any, any>
     if (isVOp(value)) {
-        vop = value;
+        vop = value
     } else if (isVExpr(value)) {
-        vop = value.toOp();
+        vop = value.toOp()
     } else {
         vop = litOp(value as any, targetDtype)
     }
     const vtype = vop.dtype()
     if (dt.eq(vtype, target)) {
-        return vop as IVOp<dt.InferDtype<TargetDT>, InferDataShape<T>>;
+        return vop as IVOp<dt.InferDtype<TargetDT>, InferDataShape<T>>
     } else {
-        throw new Error(`Expected a value of type ${JSON.stringify(targetDtype)}, but got an IVOp with dtype ${JSON.stringify(vtype)}`)
+        throw new Error(
+            `Expected a value of type ${JSON.stringify(targetDtype)}, but got an IVOp with dtype ${JSON.stringify(vtype)}`,
+        )
     }
 }
 
@@ -214,13 +248,19 @@ export class TimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.
     }
 }
 
-export class TimestampExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTTimestamp, DS> {
+export class TimestampExpr<DS extends DataShape = DataShape> extends GenericVExpr<
+    dt.DTTimestamp,
+    DS
+> {
     toString(format: string) {
         return vOpToVExpr(new ops.TemporalToStringOp(this.toOp(), format))
     }
 }
 
-export class IntervalExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTInterval, DS> {
+export class IntervalExpr<DS extends DataShape = DataShape> extends GenericVExpr<
+    dt.DTInterval,
+    DS
+> {
     // could add interval-specific methods here, e.g. to extract components like years, months, etc.
 }
 
@@ -246,7 +286,7 @@ export class SortExpr {
         readonly expr: BaseVExpr,
         readonly direction: 'asc' | 'desc',
         readonly nulls?: ops.NullsOrder,
-    ) { }
+    ) {}
     toSortSpec() {
         return new ops.SortSpec(this.expr.toOp(), this.direction, this.nulls)
     }
@@ -300,16 +340,19 @@ export function max<DT extends DataType>(expr: IVExpr<DT>) {
 
 /**
  * Create a scalar value expression that represents a single literal value, eg `ty.lit(42)` or `ty.lit("hello")`.
- * 
+ *
  * The dtype can be inferred from the value, or explicitly provided if needed.
- * 
+ *
  * Note how `ty.lit("name")` represents a string literal value, which is different from `myrelation.cols.name`, which represents a reference to a column named "name".
- * 
+ *
  * @param value The literal value to use.
  * @param dtype The optional data type of the literal. If not provided, it will be inferred from the value.
  * @returns A VExpr representing the literal value.
  */
-export function lit<JS extends AcceptableJsVal<DT>, DT extends dt.IntoDtype | undefined = undefined>(value: JS, dtype?: DT) {
+export function lit<
+    JS extends AcceptableJsVal<DT>,
+    DT extends dt.IntoDtype | undefined = undefined,
+>(value: JS, dtype?: DT) {
     const op = litOp(value, dtype)
     return vOpToVExpr(op)
 }

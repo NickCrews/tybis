@@ -20,7 +20,8 @@ describe('relation() source', () => {
     const q = penguins.filter(r => r.year.gt(2007)).select({ species: true })
 
     it('compiles the relation it was replaced with', () => {
-        expect(toSql(ty.replace(q, [[penguins, ty.table(['zoo', 'penguins'], penguinSchema)]]))).toMatchInlineSnapshot(`
+        expect(toSql(ty.replace(q, [[penguins, ty.table(['zoo', 'penguins'], penguinSchema)]])))
+            .toMatchInlineSnapshot(`
           {
             "params": [],
             "sql": "SELECT "species" FROM "zoo"."penguins" WHERE "year" > 2007",
@@ -29,15 +30,20 @@ describe('relation() source', () => {
     })
 
     it('throws while a placeholder remains', () => {
-        expect(() => toSql(q)).toThrowErrorMatchingInlineSnapshot(`[Error: Cannot compile a relation() placeholder (columns: species, year, bill_length_mm). Use replace(rel, [[placeholder, source]]) to say where its rows come from.]`)
+        expect(() => toSql(q)).toThrowErrorMatchingInlineSnapshot(
+            `[Error: Cannot compile a relation() placeholder (columns: species, year, bill_length_mm). Use replace(rel, [[placeholder, source]]) to say where its rows come from.]`,
+        )
     })
 })
 
 describe('memTable() source', () => {
-    const t = ty.memTable([
-        { species: 'Adelie', year: 2007, seen: '2007-11-10' },
-        { species: "O'Brien", year: null, seen: '2008-01-02' },
-    ], { species: 'string', year: 'int32', seen: 'date' })
+    const t = ty.memTable(
+        [
+            { species: 'Adelie', year: 2007, seen: '2007-11-10' },
+            { species: "O'Brien", year: null, seen: '2008-01-02' },
+        ],
+        { species: 'string', year: 'int32', seen: 'date' },
+    )
 
     it('selects from a UNION ALL subquery with column names on the first row', () => {
         expect(toSql(t)).toMatchInlineSnapshot(`
@@ -54,7 +60,14 @@ describe('memTable() source', () => {
     })
 
     it('feeds the ops above it', () => {
-        expect(toSql(t.filter(r => r.year.gt(2000)).groupBy({ species: true }).agg({ n: ty.count() }))).toMatchInlineSnapshot(`
+        expect(
+            toSql(
+                t
+                    .filter(r => r.year.gt(2000))
+                    .groupBy({ species: true })
+                    .agg({ n: ty.count() }),
+            ),
+        ).toMatchInlineSnapshot(`
           {
             "params": [
               "Adelie",
@@ -77,11 +90,23 @@ describe('memTable() source', () => {
     })
 
     it('casts each column to its dtype in every dialect that has the types', () => {
-        const typed = ty.memTable([{ d: '2024-01-02', n: 1, b: true }], { d: 'date', n: 'int8', b: 'boolean' })
-        expect(toSql(typed, 'duckdb').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS TINYINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`)
-        expect(toSql(typed, 'postgres').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS SMALLINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`)
-        expect(toSql(typed, 'mysql').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT CAST(\`d\` AS DATE) AS \`d\`, CAST(\`n\` AS SIGNED) AS \`n\`, \`b\` FROM (SELECT ? AS \`d\`, 1 AS \`n\`, TRUE AS \`b\`) AS _rows) AS _src"`)
-        expect(toSql(typed, 'sqlite').sql).toMatchInlineSnapshot(`"SELECT * FROM (SELECT ? AS "d", 1 AS "n", TRUE AS "b") AS _src"`)
+        const typed = ty.memTable([{ d: '2024-01-02', n: 1, b: true }], {
+            d: 'date',
+            n: 'int8',
+            b: 'boolean',
+        })
+        expect(toSql(typed, 'duckdb').sql).toMatchInlineSnapshot(
+            `"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS TINYINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`,
+        )
+        expect(toSql(typed, 'postgres').sql).toMatchInlineSnapshot(
+            `"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS SMALLINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`,
+        )
+        expect(toSql(typed, 'mysql').sql).toMatchInlineSnapshot(
+            `"SELECT * FROM (SELECT CAST(\`d\` AS DATE) AS \`d\`, CAST(\`n\` AS SIGNED) AS \`n\`, \`b\` FROM (SELECT ? AS \`d\`, 1 AS \`n\`, TRUE AS \`b\`) AS _rows) AS _src"`,
+        )
+        expect(toSql(typed, 'sqlite').sql).toMatchInlineSnapshot(
+            `"SELECT * FROM (SELECT ? AS "d", 1 AS "n", TRUE AS "b") AS _src"`,
+        )
     })
 
     it('quotes column names per dialect', () => {
@@ -97,10 +122,19 @@ describe('memTable() source', () => {
 })
 
 describe('csvFile() source', () => {
-    const t = ty.csvFile("data/o'brien.csv", penguinSchema, { header: true, delimiter: '\t', nullString: 'NA' })
+    const t = ty.csvFile("data/o'brien.csv", penguinSchema, {
+        header: true,
+        delimiter: '\t',
+        nullString: 'NA',
+    })
 
     it('DuckDB calls read_csv with the schema as columns', () => {
-        expect(toSql(t.filter(r => r.year.gt(2007)), 'duckdb')).toMatchInlineSnapshot(`
+        expect(
+            toSql(
+                t.filter(r => r.year.gt(2007)),
+                'duckdb',
+            ),
+        ).toMatchInlineSnapshot(`
           {
             "params": [],
             "sql": "SELECT * FROM read_csv('data/o''brien.csv', columns = {'species': 'VARCHAR', 'year': 'INTEGER', 'bill_length_mm': 'DOUBLE'}, header = true, delim = '	', nullstr = 'NA') AS _src WHERE "year" > 2007",
@@ -109,7 +143,8 @@ describe('csvFile() source', () => {
     })
 
     it('DuckDB passes only the options that are set', () => {
-        expect(toSql(ty.csvFile('a.csv', { a: 'int8', b: 'float32', c: 'timestamp' }), 'duckdb')).toMatchInlineSnapshot(`
+        expect(toSql(ty.csvFile('a.csv', { a: 'int8', b: 'float32', c: 'timestamp' }), 'duckdb'))
+            .toMatchInlineSnapshot(`
           {
             "params": [],
             "sql": "SELECT * FROM read_csv('a.csv', columns = {'a': 'TINYINT', 'b': 'FLOAT', 'c': 'TIMESTAMP'}) AS _src",

@@ -29,7 +29,7 @@ function paren(s: Sql): Sql {
 // caused by inferring private/non-exported field types from `tybis`. The
 // `satisfies` clause inside enforces exhaustiveness — adding a new
 // `SqlVOp` kind without a handler is a compile error here.
-export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
+export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
     // ---- Column reference ----
     col_ref(op) {
         return [(this as SqlCompiler)['quoteIdent'](op.name)]
@@ -170,13 +170,13 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = ({
     temporal_to_string(op) {
         return f`TO_CHAR(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
     },
-} satisfies VOpHandlers<SqlCompiler>)
+} satisfies VOpHandlers<SqlCompiler>
 
 // ---------------------------------------------------------------------------
 // ROp planner handlers — level-boundary rules
 // ---------------------------------------------------------------------------
 
-export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = ({
+export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
     filter(op, ctx) {
         const lvl = ctx.current
         // Boundary: filter cannot follow group or an explicit select.
@@ -236,7 +236,7 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = ({
         }
         ctx.current.limit = op.n
     },
-} satisfies ROpPlanHandlers<SqlCompiler>)
+} satisfies ROpPlanHandlers<SqlCompiler>
 
 // ---------------------------------------------------------------------------
 // Source handlers — what the first level selects from
@@ -245,7 +245,7 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = ({
 /** Alias given to a source emitted as a subquery or table function. */
 export const SOURCE_ALIAS = '_src'
 
-export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = ({
+export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = {
     from(op) {
         return { kind: 'table', path: op.path }
     },
@@ -254,7 +254,7 @@ export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = ({
         const columns = Object.keys(op.schema()).join(', ')
         throw new Error(
             `Cannot compile a relation() placeholder (columns: ${columns}). ` +
-            `Use replace(rel, [[placeholder, source]]) to say where its rows come from.`
+                `Use replace(rel, [[placeholder, source]]) to say where its rows come from.`,
         )
     },
 
@@ -292,13 +292,19 @@ export const ANSI_SOURCE_HANDLERS: SourceHandlers<SqlCompiler> = ({
                 ? [quote(name)]
                 : [`CAST(${quote(name)} AS ${typeName}) AS ${quote(name)}`]
         })
-        return { kind: 'expr', sql: f`(SELECT ${joinSql(items, ', ')} FROM ${rows} AS _rows)`, alias: SOURCE_ALIAS }
+        return {
+            kind: 'expr',
+            sql: f`(SELECT ${joinSql(items, ', ')} FROM ${rows} AS _rows)`,
+            alias: SOURCE_ALIAS,
+        }
     },
 
     csv_file(_op) {
-        throw new Error(`${this.constructor.name} cannot read CSV files; bind the csvFile() to a table instead, or use a dialect that reads files, eg DuckDB`)
+        throw new Error(
+            `${this.constructor.name} cannot read CSV files; bind the csvFile() to a table instead, or use a dialect that reads files, eg DuckDB`,
+        )
     },
-} satisfies SourceHandlers<SqlCompiler>)
+} satisfies SourceHandlers<SqlCompiler>
 
 /** Quote a string as a SQL string literal, doubling single quotes. */
 export function sqlStringLiteral(value: string): string {
@@ -308,19 +314,29 @@ export function sqlStringLiteral(value: string): string {
 /** The DuckDB name for a tybis dtype, eg for `CAST` or `read_csv(columns = ...)`. */
 export function duckDbTypeName(dtype: DataType): string {
     switch (dtype.typecode) {
-        case 'string': return 'VARCHAR'
-        case 'boolean': return 'BOOLEAN'
-        case 'int': return { 8: 'TINYINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
+        case 'string':
+            return 'VARCHAR'
+        case 'boolean':
+            return 'BOOLEAN'
+        case 'int':
+            return { 8: 'TINYINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
         case 'float':
             if (dtype.size === 32) return 'FLOAT'
             if (dtype.size === 64) return 'DOUBLE'
             throw new Error(`DuckDB has no float${dtype.size} type`)
-        case 'date': return 'DATE'
-        case 'time': return 'TIME'
-        case 'timestamp': return 'TIMESTAMP'
-        case 'interval': return 'INTERVAL'
-        case 'uuid': return 'UUID'
-        case 'null': throw new Error('DuckDB cannot declare a column of dtype null')
-        case 'custom': throw new Error('DuckDB cannot declare a column of a custom dtype')
+        case 'date':
+            return 'DATE'
+        case 'time':
+            return 'TIME'
+        case 'timestamp':
+            return 'TIMESTAMP'
+        case 'interval':
+            return 'INTERVAL'
+        case 'uuid':
+            return 'UUID'
+        case 'null':
+            throw new Error('DuckDB cannot declare a column of dtype null')
+        case 'custom':
+            throw new Error('DuckDB cannot declare a column of a custom dtype')
     }
 }

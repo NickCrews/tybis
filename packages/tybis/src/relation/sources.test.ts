@@ -51,8 +51,14 @@ describe('ty.replace()', () => {
         expect(ty.replace(adults, [[people, peopleRows]])._op).not.toBe(adults._op)
         expect(ty.replace(pets, [[pets, petsTable]])._op).toBe(petsTable._op)
         // Only one of these is used in `adults`, so the other is rejected.
-        expect(() => ty.replace(adults, [[people, peopleRows], [pets, petsTable]]))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: replace() got 1 relation(s) that are not used in this relation, with columns {species}]`)
+        expect(() =>
+            ty.replace(adults, [
+                [people, peopleRows],
+                [pets, petsTable],
+            ]),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() got 1 relation(s) that are not used in this relation, with columns {species}]`,
+        )
     })
 
     it('replaces a relation that is not a placeholder', () => {
@@ -70,21 +76,32 @@ describe('ty.replace()', () => {
 
     it('rejects a new relation whose schema differs', () => {
         const wrong = ty.table('people', { name: 'string', age: 'int64' })
-        expect(() => ty.replace(adults, [[people, wrong as any]])).toThrowErrorMatchingInlineSnapshot(
-            `[Error: replace() new schema {name: string, age: int64} does not match old schema {name: string, age: int32}]`
+        expect(() =>
+            ty.replace(adults, [[people, wrong as any]]),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() new schema {name: string, age: int64} does not match old schema {name: string, age: int32}]`,
         )
     })
 
     it('rejects an old relation that is not used', () => {
         const other = ty.relation({ name: 'string', age: 'int32' })
-        expect(() => ty.replace(adults, [[other, ty.table('people', people.schema)]]))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: replace() got 1 relation(s) that are not used in this relation, with columns {name, age}]`)
+        expect(() =>
+            ty.replace(adults, [[other, ty.table('people', people.schema)]]),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() got 1 relation(s) that are not used in this relation, with columns {name, age}]`,
+        )
     })
 
     it('rejects the same old relation twice', () => {
         const t = ty.table('people', people.schema)
-        expect(() => ty.replace(adults, [[people, t], [people, t]]))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: replace() got the same relation to replace twice]`)
+        expect(() =>
+            ty.replace(adults, [
+                [people, t],
+                [people, t],
+            ]),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() got the same relation to replace twice]`,
+        )
     })
 })
 
@@ -93,24 +110,32 @@ describe('ty.memTable()', () => {
         const sch = { species: 'string', year: 'int32', seen: 'date' } as const
 
         it('accepts rows', () => {
-            const t = ty.memTable([
-                { species: 'Adelie', year: 2007, seen: '2007-11-10' },
-                { species: 'Gentoo', year: null, seen: '2008-01-02' },
-            ], sch)
+            const t = ty.memTable(
+                [
+                    { species: 'Adelie', year: 2007, seen: '2007-11-10' },
+                    { species: 'Gentoo', year: null, seen: '2008-01-02' },
+                ],
+                sch,
+            )
             expect(t._op.columns).toEqual(['species', 'year', 'seen'])
             expect(t._op.rows).toEqual([
                 ['Adelie', 2007, '2007-11-10'],
                 ['Gentoo', null, '2008-01-02'],
             ])
-            expectTypeOf(t).toMatchTypeOf<ty.Relation<{ species: dt.DTString; year: dt.DTInt<32>; seen: dt.DTDate }>>()
+            expectTypeOf(t).toMatchTypeOf<
+                ty.Relation<{ species: dt.DTString; year: dt.DTInt<32>; seen: dt.DTDate }>
+            >()
         })
 
         it('accepts columns', () => {
-            const t = ty.memTable({
-                species: ['Adelie', 'Gentoo'],
-                year: [2007, null],
-                seen: ['2007-11-10', '2008-01-02'],
-            }, sch)
+            const t = ty.memTable(
+                {
+                    species: ['Adelie', 'Gentoo'],
+                    year: [2007, null],
+                    seen: ['2007-11-10', '2008-01-02'],
+                },
+                sch,
+            )
             expect(t._op.rows).toEqual([
                 ['Adelie', 2007, '2007-11-10'],
                 ['Gentoo', null, '2008-01-02'],
@@ -129,43 +154,84 @@ describe('ty.memTable()', () => {
         })
 
         it('rejects a value of the wrong JS type', () => {
-            expect(() => ty.memTable([{ species: 'Adelie', year: 2007.5, seen: '2007-11-10' }], sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 0, column 'year' must be an integer number for dtype 'int', got number 2007.5]`)
-            expect(() => ty.memTable([{ species: 'Adelie', year: 2007, seen: 'Nov 10' }], sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 0, column 'seen' must be an ISO date string 'YYYY-MM-DD' for dtype 'date', got string "Nov 10"]`)
-            expect(() => ty.memTable([{ t: '2024-01-01' }] as any, { t: 'timestamp' } as const))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 0, column 't' must be a valid Date for dtype 'timestamp', got string "2024-01-01"]`)
+            expect(() =>
+                ty.memTable([{ species: 'Adelie', year: 2007.5, seen: '2007-11-10' }], sch),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 0, column 'year' must be an integer number for dtype 'int', got number 2007.5]`,
+            )
+            expect(() =>
+                ty.memTable([{ species: 'Adelie', year: 2007, seen: 'Nov 10' }], sch),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 0, column 'seen' must be an ISO date string 'YYYY-MM-DD' for dtype 'date', got string "Nov 10"]`,
+            )
+            expect(() =>
+                ty.memTable([{ t: '2024-01-01' }] as any, { t: 'timestamp' } as const),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 0, column 't' must be a valid Date for dtype 'timestamp', got string "2024-01-01"]`,
+            )
         })
 
         it('rejects null in a non-nullable column', () => {
-            expect(() => ty.memTable([{ id: null }], { id: dt.DTInt(64, { nullable: false }) } as any))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 0, column 'id' is null, but the column is not nullable]`)
+            expect(() =>
+                ty.memTable([{ id: null }], { id: dt.DTInt(64, { nullable: false }) } as any),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 0, column 'id' is null, but the column is not nullable]`,
+            )
         })
 
         it('rejects a column missing from the data', () => {
-            expect(() => ty.memTable([{ species: 'Adelie', year: 2007 }] as any, sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 0 is missing column 'seen']`)
-            expect(() => ty.memTable({ species: ['Adelie'], year: [2007] } as any, sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() data is missing column 'seen' from the schema]`)
+            expect(() =>
+                ty.memTable([{ species: 'Adelie', year: 2007 }] as any, sch),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 0 is missing column 'seen']`,
+            )
+            expect(() =>
+                ty.memTable({ species: ['Adelie'], year: [2007] } as any, sch),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() data is missing column 'seen' from the schema]`,
+            )
         })
 
         it('rejects a column that is not in the schema', () => {
-            expect(() => ty.memTable([{ species: 'Adelie', year: 2007, seen: '2007-11-10', extra: 1 }] as any, sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 0 has column 'extra', which is not in the schema]`)
-            expect(() => ty.memTable({ species: ['Adelie'], year: [2007], seen: ['2007-11-10'], extra: [1] } as any, sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() data has column 'extra', which is not in the schema]`)
+            expect(() =>
+                ty.memTable(
+                    [{ species: 'Adelie', year: 2007, seen: '2007-11-10', extra: 1 }] as any,
+                    sch,
+                ),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 0 has column 'extra', which is not in the schema]`,
+            )
+            expect(() =>
+                ty.memTable(
+                    { species: ['Adelie'], year: [2007], seen: ['2007-11-10'], extra: [1] } as any,
+                    sch,
+                ),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() data has column 'extra', which is not in the schema]`,
+            )
         })
 
         it('rejects columns of different lengths', () => {
-            expect(() => ty.memTable({ species: ['Adelie', 'Gentoo'], year: [2007], seen: ['2007-11-10'] } as any, sch))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() columns must all have the same length, but column 'year' has 1 values and an earlier column has 2]`)
+            expect(() =>
+                ty.memTable(
+                    { species: ['Adelie', 'Gentoo'], year: [2007], seen: ['2007-11-10'] } as any,
+                    sch,
+                ),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() columns must all have the same length, but column 'year' has 1 values and an earlier column has 2]`,
+            )
         })
     })
 
     describe('without a schema', () => {
         it('infers dtypes with the same rules as lit()', () => {
             const t = ty.memTable([
-                { species: 'Adelie', bill: 39.1, male: true, seen: new Date('2007-11-10T00:00:00Z') },
+                {
+                    species: 'Adelie',
+                    bill: 39.1,
+                    male: true,
+                    seen: new Date('2007-11-10T00:00:00Z'),
+                },
                 { species: null, bill: 40, male: false, seen: new Date('2007-11-11T00:00:00Z') },
             ])
             expect(t.schema).toEqual({
@@ -188,26 +254,38 @@ describe('ty.memTable()', () => {
                 species: { typecode: 'string', nullable: true },
                 bill: { typecode: 'float', size: 64, nullable: true },
             })
-            expect(t._op.rows).toEqual([['Adelie', 39.1], ['Gentoo', null]])
+            expect(t._op.rows).toEqual([
+                ['Adelie', 39.1],
+                ['Gentoo', null],
+            ])
         })
 
         it('rejects empty data', () => {
-            expect(() => ty.memTable([] as any)).toThrowErrorMatchingInlineSnapshot(`[Error: memTable() cannot infer a schema from empty data; pass a schema]`)
+            expect(() => ty.memTable([] as any)).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() cannot infer a schema from empty data; pass a schema]`,
+            )
         })
 
         it('rejects a column of only nulls', () => {
-            expect(() => ty.memTable([{ a: 1, b: null }]))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() column 'b' has only null values, so its dtype cannot be inferred; pass a schema]`)
+            expect(() => ty.memTable([{ a: 1, b: null }])).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() column 'b' has only null values, so its dtype cannot be inferred; pass a schema]`,
+            )
         })
 
         it('rejects a column with mixed JS types', () => {
-            expect(() => ty.memTable([{ a: 1 }, { a: 'x' }] as any))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() column 'a' mixes float and string values; pass a schema]`)
+            expect(() =>
+                ty.memTable([{ a: 1 }, { a: 'x' }] as any),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() column 'a' mixes float and string values; pass a schema]`,
+            )
         })
 
         it('rejects rows with different columns', () => {
-            expect(() => ty.memTable([{ a: 1 }, { b: 2 }] as any))
-                .toThrowErrorMatchingInlineSnapshot(`[Error: memTable() row 1 has column 'b', which is not in row 0]`)
+            expect(() =>
+                ty.memTable([{ a: 1 }, { b: 2 }] as any),
+            ).toThrowErrorMatchingInlineSnapshot(
+                `[Error: memTable() row 1 has column 'b', which is not in row 0]`,
+            )
         })
     })
 
@@ -222,7 +300,11 @@ describe('ty.memTable()', () => {
 
 describe('ty.csvFile()', () => {
     it('builds a Relation with the declared schema and options', () => {
-        const t = ty.csvFile('data/penguins.csv', { species: 'string', year: 'int32' }, { delimiter: '\t', header: true })
+        const t = ty.csvFile(
+            'data/penguins.csv',
+            { species: 'string', year: 'int32' },
+            { delimiter: '\t', header: true },
+        )
         expect(t._op.kind).toBe('csv_file')
         expect(t._op.path).toBe('data/penguins.csv')
         expect(t._op.options).toEqual({ delimiter: '\t', header: true })
@@ -230,12 +312,14 @@ describe('ty.csvFile()', () => {
     })
 
     it('rejects an empty path', () => {
-        expect(() => ty.csvFile('', { a: 'int32' }))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: csvFile() path must be a non-empty string, got ""]`)
+        expect(() => ty.csvFile('', { a: 'int32' })).toThrowErrorMatchingInlineSnapshot(
+            `[Error: csvFile() path must be a non-empty string, got ""]`,
+        )
     })
 
     it('rejects an empty schema', () => {
-        expect(() => ty.csvFile('a.csv', {}))
-            .toThrowErrorMatchingInlineSnapshot(`[Error: csvFile() requires at least one column]`)
+        expect(() => ty.csvFile('a.csv', {})).toThrowErrorMatchingInlineSnapshot(
+            `[Error: csvFile() requires at least one column]`,
+        )
     })
 })

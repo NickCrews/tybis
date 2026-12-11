@@ -9,7 +9,7 @@ function litValue(e: ty.IVExpr): unknown {
 
 describe('lit()', () => {
     describe('null', () => {
-        it("lit(null)", () => {
+        it('lit(null)', () => {
             const e = ty.lit(null)
             expectTypeOf(e).toEqualTypeOf<ty.VExpr<dt.DTNull, 'scalar'>>()
             expect(e.dtype()).toEqual({ typecode: 'null', nullable: true })
@@ -50,68 +50,88 @@ describe('lit()', () => {
     describe('int', () => {
         it('lit(42)', () => {
             const e = ty.lit(42)
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'float', size: 64, nullable: boolean }, 'scalar'>>()
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'float'; size: 64; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit(42, "int32")', () => {
             const e = ty.lit(42, 'int32')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'int', size: 32, nullable: boolean }, 'scalar'>>()
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'int'; size: 32; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'int', size: 32, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit("42", "int32")', () => {
-            const e = ty.lit("42", 'int32')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'int', size: 32, nullable: boolean }, 'scalar'>>()
+            const e = ty.lit('42', 'int32')
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'int'; size: 32; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'int', size: 32, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit(3.14, "int32")', () => {
             // We can't get type errors here :(
-            expect(() => ty.lit(3.14, 'int32')).toThrow('Cannot convert number \'3.14\' to int literal')
+            expect(() => ty.lit(3.14, 'int32')).toThrow(
+                "Cannot convert number '3.14' to int literal",
+            )
         })
 
         it('lit("bogus", "int32")', () => {
             // @ts-expect-error - should error with non-numeric string
-            expect(() => ty.lit("bogus", 'int32')).toThrow('Cannot convert string \'bogus\' to int literal')
+            expect(() => ty.lit('bogus', 'int32')).toThrow(
+                "Cannot convert string 'bogus' to int literal",
+            )
         })
     })
 
     describe('float', () => {
         it('lit(3.14)', () => {
             const e = ty.lit(3.14)
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'float', size: 64, nullable: boolean }, 'scalar'>>()
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'float'; size: 64; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit(42, "float")', () => {
             const e = ty.lit(42, 'float')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'float', size: 64, nullable: boolean }, 'scalar'>>()
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'float'; size: 64; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit("42", "float")', () => {
-            const e = ty.lit("42", 'float')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'float', size: 64, nullable: boolean }, 'scalar'>>()
+            const e = ty.lit('42', 'float')
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'float'; size: 64; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit("NaN", "float")', () => {
-            const e = ty.lit("NaN", 'float')
-            expectTypeOf(e).toEqualTypeOf<ty.VExpr<{ typecode: 'float', size: 64, nullable: boolean }, 'scalar'>>()
+            const e = ty.lit('NaN', 'float')
+            expectTypeOf(e).toEqualTypeOf<
+                ty.VExpr<{ typecode: 'float'; size: 64; nullable: boolean }, 'scalar'>
+            >()
             expect(e.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expect(e.dshape()).toBe('scalar')
         })
 
         it('lit("bogus", "float")', () => {
             // @ts-expect-error - should error with non-numeric string
-            expect(() => ty.lit("bogus", 'float')).toThrow('Cannot convert string \'bogus\' to float literal')
+            expect(() => ty.lit('bogus', 'float')).toThrow(
+                "Cannot convert string 'bogus' to float literal",
+            )
         })
     })
 
@@ -146,7 +166,9 @@ describe('lit()', () => {
 
         it("lit('bogus', 'boolean')", () => {
             // @ts-expect-error - should error with non-boolean string
-            expect(() => ty.lit('bogus', 'boolean')).toThrow("Cannot convert string 'bogus' to boolean literal")
+            expect(() => ty.lit('bogus', 'boolean')).toThrow(
+                "Cannot convert string 'bogus' to boolean literal",
+            )
         })
     })
 
@@ -172,9 +194,15 @@ describe('lit()', () => {
         })
 
         it('a Date is read as a UTC calendar date', () => {
-            expect(litValue(ty.lit(new Date('2024-01-15T23:59:59.999Z'), 'date'))).toBe('2024-01-15')
-            expect(litValue(ty.lit(new Date('2024-01-15T00:00:00.000-08:00'), 'date'))).toBe('2024-01-15')
-            expect(litValue(ty.lit(new Date('2024-01-15T00:00:00.000+08:00'), 'date'))).toBe('2024-01-14')
+            expect(litValue(ty.lit(new Date('2024-01-15T23:59:59.999Z'), 'date'))).toBe(
+                '2024-01-15',
+            )
+            expect(litValue(ty.lit(new Date('2024-01-15T00:00:00.000-08:00'), 'date'))).toBe(
+                '2024-01-15',
+            )
+            expect(litValue(ty.lit(new Date('2024-01-15T00:00:00.000+08:00'), 'date'))).toBe(
+                '2024-01-14',
+            )
         })
 
         it("lit('bogus', 'date')", () => {
@@ -182,7 +210,14 @@ describe('lit()', () => {
         })
 
         it('rejects malformed or impossible dates', () => {
-            for (const s of ['2024-1-15', '2024-01-15T00:00:00Z', '2023-02-29', '2024-13-01', '2024-04-31', '2024-00-10']) {
+            for (const s of [
+                '2024-1-15',
+                '2024-01-15T00:00:00Z',
+                '2023-02-29',
+                '2024-13-01',
+                '2024-04-31',
+                '2024-00-10',
+            ]) {
                 expect(() => ty.lit(s, 'date'), s).toThrow('Invalid date string')
             }
             expect(() => ty.lit(new Date('bogus'), 'date')).toThrow('Invalid Date')
@@ -210,7 +245,17 @@ describe('lit()', () => {
         })
 
         it('rejects malformed times and timezones', () => {
-            for (const s of ['bogus', '24:00:00', '12:60:00', '12:00:60', '1:00', '12:00:00Z', '12:00:00+01:00', '12:00:00.', '12:00:00.1234567890']) {
+            for (const s of [
+                'bogus',
+                '24:00:00',
+                '12:60:00',
+                '12:00:60',
+                '1:00',
+                '12:00:00Z',
+                '12:00:00+01:00',
+                '12:00:00.',
+                '12:00:00.1234567890',
+            ]) {
                 expect(() => ty.lit(s, 'time'), s).toThrow('Invalid time string')
             }
         })

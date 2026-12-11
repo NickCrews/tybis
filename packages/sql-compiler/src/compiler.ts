@@ -24,13 +24,7 @@ interface SortSpecLike {
  */
 export type SqlVOp = BuiltinVOp | RawSqlOp
 
-import {
-    type CompiledQuery,
-    type Param,
-    type Sql,
-    f,
-    joinSql,
-} from './types.js'
+import { type CompiledQuery, type Param, type Sql, f, joinSql } from './types.js'
 
 // ---------------------------------------------------------------------------
 // Handler record types
@@ -58,7 +52,11 @@ export type TransformROp = Exclude<BuiltinROp, SourceROp>
  * current {@link QueryLevel} or closing the level and opening a new one.
  */
 export type ROpPlanHandlers<Self> = {
-    [K in TransformROp['kind']]: (this: Self, op: Extract<TransformROp, { kind: K }>, ctx: PlannerCtx) => void
+    [K in TransformROp['kind']]: (
+        this: Self,
+        op: Extract<TransformROp, { kind: K }>,
+        ctx: PlannerCtx,
+    ) => void
 }
 
 /**
@@ -160,7 +158,9 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         // Flatten the chain leaf-first.
         const chain = flattenChain(rootOp)
         const head = chain[0] as SourceROp
-        const sourceHandler = this.sourceHandlers[head.kind] as ((this: this, op: SourceROp) => LevelSource) | undefined
+        const sourceHandler = this.sourceHandlers[head.kind] as
+            | ((this: this, op: SourceROp) => LevelSource)
+            | undefined
         if (!sourceHandler) {
             throw new Error(`No handler for source ROp kind: ${head.kind}`)
         }
@@ -171,7 +171,11 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
         for (let i = 1; i < chain.length; i++) {
             const op = chain[i]!
-            const handler = this.rHandlers[op.kind as TransformROp['kind']] as (this: this, op: BuiltinROp, ctx: PlannerCtx) => void
+            const handler = this.rHandlers[op.kind as TransformROp['kind']] as (
+                this: this,
+                op: BuiltinROp,
+                ctx: PlannerCtx,
+            ) => void
             if (!handler) throw new Error(`No handler for ROp kind: ${op.kind}`)
             handler.call(this, op, ctx)
         }
@@ -195,7 +199,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
             projection = joinSql(items, ', ')
         } else if (level.select) {
             const items: Sql[] = level.select.map(([name, op]) =>
-                this.aliasIfNeeded(this.compileVOp(op as SqlVOp), name)
+                this.aliasIfNeeded(this.compileVOp(op as SqlVOp), name),
             )
             projection = joinSql(items, ', ')
         } else if (level.derives.length > 0) {
@@ -236,9 +240,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
 
         if (level.group) {
-            const keyExprs: Sql[] = level.group.keys.map(([_, op]) =>
-                this.compileVOp(op as SqlVOp)
-            )
+            const keyExprs: Sql[] = level.group.keys.map(([_, op]) => this.compileVOp(op as SqlVOp))
             parts.push(f` GROUP BY `)
             parts.push(joinSql(keyExprs, ', '))
         }
@@ -282,9 +284,12 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
      */
     protected compileLevelSource(source: LevelSource): Sql {
         switch (source.kind) {
-            case 'cte': return [source.name]
-            case 'table': return [source.path.map(part => this.quoteIdent(part)).join('.')]
-            case 'expr': return f`${source.sql} AS ${[source.alias]}`
+            case 'cte':
+                return [source.name]
+            case 'table':
+                return [source.path.map(part => this.quoteIdent(part)).join('.')]
+            case 'expr':
+                return f`${source.sql} AS ${[source.alias]}`
         }
     }
 
@@ -293,7 +298,11 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
      * bare reference to that same identifier. Avoids redundant `name AS name`.
      */
     protected aliasIfNeeded(expr: Sql, alias: string): Sql {
-        if (expr.length === 1 && typeof expr[0] === 'string' && expr[0] === this.quoteIdent(alias)) {
+        if (
+            expr.length === 1 &&
+            typeof expr[0] === 'string' &&
+            expr[0] === this.quoteIdent(alias)
+        ) {
             return expr
         }
         return f`${expr} AS ${[this.quoteIdent(alias)]}`

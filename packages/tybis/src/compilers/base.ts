@@ -13,5 +13,6 @@ export interface Compiler<
     VResult,
     RResult,
     VAccepts extends IVOp = IVOp,
-    RAccepts extends IROp = IROp
-> extends VCompiler<VResult, VAccepts>, RCompiler<RResult, RAccepts> { }
+    RAccepts extends IROp = IROp,
+>
+    extends VCompiler<VResult, VAccepts>, RCompiler<RResult, RAccepts> {}

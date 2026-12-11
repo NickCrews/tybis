@@ -6,7 +6,10 @@ import type { SortSpec } from '../value/ops.js'
 import type { DataType } from '../datatype.js'
 import { litOp, NullLiteralOp } from '../value/lit.js'
 
-export abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<S, K> {
+export abstract class BaseROp<S extends Schema = Schema, K extends string = string> implements IROp<
+    S,
+    K
+> {
     [IsROpSymbol] = true as const
     abstract readonly kind: K
 
@@ -30,14 +33,19 @@ export type TablePath = readonly [string, ...string[]]
 
 export class FromOp<S extends Schema> extends BaseROp<S, 'from'> {
     readonly kind = 'from' as const
-    constructor(readonly path: TablePath, private readonly _initialSchema: S) {
+    constructor(
+        readonly path: TablePath,
+        private readonly _initialSchema: S,
+    ) {
         super()
         if (path.length === 0) {
             throw new Error('Table path must have at least one part')
         }
         for (const part of path) {
             if (typeof part !== 'string' || part === '') {
-                throw new Error(`Table path parts must be non-empty strings, got ${JSON.stringify(path)}`)
+                throw new Error(
+                    `Table path parts must be non-empty strings, got ${JSON.stringify(path)}`,
+                )
             }
         }
     }
@@ -70,7 +78,10 @@ export class UnboundOp<S extends Schema> extends BaseROp<S, 'unbound'> {
 export class MemTableOp<S extends Schema> extends BaseROp<S, 'mem_table'> {
     readonly kind = 'mem_table' as const
     readonly columns: readonly string[]
-    constructor(private readonly _initialSchema: S, readonly rows: readonly (readonly unknown[])[]) {
+    constructor(
+        private readonly _initialSchema: S,
+        readonly rows: readonly (readonly unknown[])[],
+    ) {
         super()
         this.columns = Object.keys(_initialSchema)
         if (this.columns.length === 0) {
@@ -78,16 +89,24 @@ export class MemTableOp<S extends Schema> extends BaseROp<S, 'mem_table'> {
         }
         for (const name of this.columns) {
             if (_initialSchema[name]!.typecode === 'custom') {
-                throw new Error(`memTable() column '${name}' has a custom dtype, which has no JS value representation`)
+                throw new Error(
+                    `memTable() column '${name}' has a custom dtype, which has no JS value representation`,
+                )
             }
         }
         rows.forEach((row, i) => {
             if (row.length !== this.columns.length) {
-                throw new Error(`memTable() row ${i} has ${row.length} values but the schema has ${this.columns.length} columns`)
+                throw new Error(
+                    `memTable() row ${i} has ${row.length} values but the schema has ${this.columns.length} columns`,
+                )
             }
             row.forEach((value, j) => {
                 const name = this.columns[j]!
-                checkCellValue(value, _initialSchema[name]!, `memTable() row ${i}, column '${name}'`)
+                checkCellValue(
+                    value,
+                    _initialSchema[name]!,
+                    `memTable() row ${i}, column '${name}'`,
+                )
             })
         })
     }
@@ -97,9 +116,11 @@ export class MemTableOp<S extends Schema> extends BaseROp<S, 'mem_table'> {
      */
     literalRows(): IVOp[][] {
         const dtypes = this.columns.map(name => this._initialSchema[name]!)
-        return this.rows.map(row => row.map((value, j) =>
-            value === null ? new NullLiteralOp() : litOp(value as any, dtypes[j]!) as IVOp
-        ))
+        return this.rows.map(row =>
+            row.map((value, j) =>
+                value === null ? new NullLiteralOp() : (litOp(value as any, dtypes[j]!) as IVOp),
+            ),
+        )
     }
     protected computeSchema(): S {
         return this._initialSchema
@@ -122,10 +143,16 @@ export interface CsvOptions {
  */
 export class CsvFileOp<S extends Schema> extends BaseROp<S, 'csv_file'> {
     readonly kind = 'csv_file' as const
-    constructor(readonly path: string, private readonly _initialSchema: S, readonly options: CsvOptions = {}) {
+    constructor(
+        readonly path: string,
+        private readonly _initialSchema: S,
+        readonly options: CsvOptions = {},
+    ) {
         super()
         if (typeof path !== 'string' || path === '') {
-            throw new Error(`csvFile() path must be a non-empty string, got ${JSON.stringify(path)}`)
+            throw new Error(
+                `csvFile() path must be a non-empty string, got ${JSON.stringify(path)}`,
+            )
         }
         if (Object.keys(_initialSchema).length === 0) {
             throw new Error('csvFile() requires at least one column')
@@ -150,33 +177,62 @@ function checkCellValue(value: unknown, dtype: DataType, where: string): void {
         return
     }
     const fail = (expected: string): never => {
-        throw new Error(`${where} must be ${expected} for dtype '${dtype.typecode}', got ${describeValue(value)}`)
+        throw new Error(
+            `${where} must be ${expected} for dtype '${dtype.typecode}', got ${describeValue(value)}`,
+        )
     }
     switch (dtype.typecode) {
-        case 'null': return fail('null')
-        case 'string': if (typeof value !== 'string') fail('a string'); return
-        case 'boolean': if (typeof value !== 'boolean') fail('a boolean'); return
-        case 'int': if (typeof value !== 'number' || !Number.isInteger(value)) fail('an integer number'); return
-        case 'float': if (typeof value !== 'number') fail('a number'); return
-        case 'date': if (typeof value !== 'string' || !ISO_DATE.test(value)) fail("an ISO date string 'YYYY-MM-DD'"); return
-        case 'time': if (typeof value !== 'string' || !ISO_TIME.test(value)) fail("an ISO time string 'HH:MM[:SS[.fff]]'"); return
-        case 'timestamp': if (!(value instanceof Date) || Number.isNaN(value.getTime())) fail('a valid Date'); return
-        case 'interval': if (typeof value !== 'string') fail('a string'); return
-        case 'uuid': if (typeof value !== 'string') fail('a string'); return
-        case 'custom': return
-        default: throw new Error(`Unhandled typecode: ${(dtype satisfies never as DataType).typecode}`)
+        case 'null':
+            return fail('null')
+        case 'string':
+            if (typeof value !== 'string') fail('a string')
+            return
+        case 'boolean':
+            if (typeof value !== 'boolean') fail('a boolean')
+            return
+        case 'int':
+            if (typeof value !== 'number' || !Number.isInteger(value)) fail('an integer number')
+            return
+        case 'float':
+            if (typeof value !== 'number') fail('a number')
+            return
+        case 'date':
+            if (typeof value !== 'string' || !ISO_DATE.test(value))
+                fail("an ISO date string 'YYYY-MM-DD'")
+            return
+        case 'time':
+            if (typeof value !== 'string' || !ISO_TIME.test(value))
+                fail("an ISO time string 'HH:MM[:SS[.fff]]'")
+            return
+        case 'timestamp':
+            if (!(value instanceof Date) || Number.isNaN(value.getTime())) fail('a valid Date')
+            return
+        case 'interval':
+            if (typeof value !== 'string') fail('a string')
+            return
+        case 'uuid':
+            if (typeof value !== 'string') fail('a string')
+            return
+        case 'custom':
+            return
+        default:
+            throw new Error(`Unhandled typecode: ${(dtype satisfies never as DataType).typecode}`)
     }
 }
 
 function describeValue(value: unknown): string {
-    if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'Invalid Date' : `Date ${value.toISOString()}`
+    if (value instanceof Date)
+        return Number.isNaN(value.getTime()) ? 'Invalid Date' : `Date ${value.toISOString()}`
     if (typeof value === 'string') return `string ${JSON.stringify(value)}`
     return `${typeof value} ${String(value)}`
 }
 
 export class FilterOp<S extends Schema> extends BaseROp<S, 'filter'> {
     readonly kind = 'filter' as const
-    constructor(readonly source: IROp<S>, readonly condition: IVOp<DTBoolean>) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly condition: IVOp<DTBoolean>,
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -184,12 +240,19 @@ export class FilterOp<S extends Schema> extends BaseROp<S, 'filter'> {
     }
 }
 
-type DeriveOpSchema<S extends Schema, D extends Record<string, IVOp>> =
-    Omit<S, keyof D> & { [K in keyof D]: ReturnType<D[K]['dtype']> }
+type DeriveOpSchema<S extends Schema, D extends Record<string, IVOp>> = Omit<S, keyof D> & {
+    [K in keyof D]: ReturnType<D[K]['dtype']>
+}
 
-export class DeriveOp<S extends Schema, D extends Record<string, IVOp>> extends BaseROp<DeriveOpSchema<S, D>, 'derive'> {
+export class DeriveOp<S extends Schema, D extends Record<string, IVOp>> extends BaseROp<
+    DeriveOpSchema<S, D>,
+    'derive'
+> {
     readonly kind = 'derive' as const
-    constructor(readonly source: IROp<S>, readonly derivations: [string, IVOp][]) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly derivations: [string, IVOp][],
+    ) {
         super()
     }
     protected computeSchema(): DeriveOpSchema<S, D> {
@@ -203,7 +266,10 @@ export class DeriveOp<S extends Schema, D extends Record<string, IVOp>> extends 
 
 export class SelectOp<S extends Schema> extends BaseROp<S, 'select'> {
     readonly kind = 'select' as const
-    constructor(readonly source: IROp<any>, readonly selections: [string, IVOp][]) {
+    constructor(
+        readonly source: IROp<any>,
+        readonly selections: [string, IVOp][],
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -217,7 +283,11 @@ export class SelectOp<S extends Schema> extends BaseROp<S, 'select'> {
 
 export class GroupOp<S extends Schema> extends BaseROp<S, 'group'> {
     readonly kind = 'group' as const
-    constructor(readonly source: IROp<any>, readonly keys: [string, IVOp][], readonly aggregations: [string, IVOp][]) {
+    constructor(
+        readonly source: IROp<any>,
+        readonly keys: [string, IVOp][],
+        readonly aggregations: [string, IVOp][],
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -234,7 +304,10 @@ export class GroupOp<S extends Schema> extends BaseROp<S, 'group'> {
 
 export class SortOp<S extends Schema> extends BaseROp<S, 'sort'> {
     readonly kind = 'sort' as const
-    constructor(readonly source: IROp<S>, readonly keys: SortSpec[]) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly keys: SortSpec[],
+    ) {
         super()
     }
     protected computeSchema(): S {
@@ -244,7 +317,10 @@ export class SortOp<S extends Schema> extends BaseROp<S, 'sort'> {
 
 export class TakeOp<S extends Schema> extends BaseROp<S, 'take'> {
     readonly kind = 'take' as const
-    constructor(readonly source: IROp<S>, readonly n: number) {
+    constructor(
+        readonly source: IROp<S>,
+        readonly n: number,
+    ) {
         if (n < 0) {
             throw new Error('TakeOp requires a non-negative integer for n, got ' + n)
         }
@@ -256,11 +332,7 @@ export class TakeOp<S extends Schema> extends BaseROp<S, 'take'> {
 }
 
 /** Ops that start a chain: they produce rows and have no `source` op. */
-export type SourceROp =
-    | FromOp<any>
-    | UnboundOp<any>
-    | MemTableOp<any>
-    | CsvFileOp<any>
+export type SourceROp = FromOp<any> | UnboundOp<any> | MemTableOp<any> | CsvFileOp<any>
 
 export type BuiltinROp =
     | SourceROp
@@ -270,4 +342,3 @@ export type BuiltinROp =
     | GroupOp<any>
     | SortOp<any>
     | TakeOp<any>
-

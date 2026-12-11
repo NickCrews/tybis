@@ -5,7 +5,13 @@ import {
     type InferrableJsType,
     type JSTypeFromDtype,
 } from '../datatype.js'
-import { schema, type InferSchema, type IntoSchema, type Schema, type SchemaToJS } from './schema.js'
+import {
+    schema,
+    type InferSchema,
+    type IntoSchema,
+    type Schema,
+    type SchemaToJS,
+} from './schema.js'
 import { CsvFileOp, MemTableOp, UnboundOp, type CsvOptions } from './rops.js'
 import { Relation } from './relation.js'
 
@@ -43,7 +49,9 @@ export function relation<S extends IntoSchema>(
 /** Rows of JS values matching schema `S`, eg `[{ a: 1, b: 'x' }]`. */
 export type MemTableRows<S extends Schema> = readonly SchemaToJS<S>[]
 /** Columns of JS values matching schema `S`, eg `{ a: [1, 2], b: ['x', 'y'] }`. */
-export type MemTableColumns<S extends Schema> = { readonly [K in keyof S]: readonly JSTypeFromDtype<S[K]>[] }
+export type MemTableColumns<S extends Schema> = {
+    readonly [K in keyof S]: readonly JSTypeFromDtype<S[K]>[]
+}
 
 /**
  * The schema {@link memTable} infers from a record of JS values.
@@ -81,13 +89,19 @@ export function memTable<R extends Record<string, InferrableJsType>>(
 ): Relation<InferSchemaFromJs<R>, MemTableOp<InferSchemaFromJs<R>>>
 export function memTable<C extends Record<string, readonly InferrableJsType[]>>(
     columns: C,
-): Relation<InferSchemaFromJs<{ [K in keyof C]: C[K][number] }>, MemTableOp<InferSchemaFromJs<{ [K in keyof C]: C[K][number] }>>>
+): Relation<
+    InferSchemaFromJs<{ [K in keyof C]: C[K][number] }>,
+    MemTableOp<InferSchemaFromJs<{ [K in keyof C]: C[K][number] }>>
+>
 export function memTable(
     data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>,
     sch?: IntoSchema,
 ): Relation<Schema, MemTableOp<Schema>> {
     const columnArrays = Array.isArray(data)
-        ? rowsToColumns(data as readonly Record<string, unknown>[], sch === undefined ? undefined : Object.keys(sch))
+        ? rowsToColumns(
+              data as readonly Record<string, unknown>[],
+              sch === undefined ? undefined : Object.keys(sch),
+          )
         : checkColumns(data as Record<string, readonly unknown[]>)
     const finalSchema: Schema = sch === undefined ? inferSchema(columnArrays) : schema(sch)
 
@@ -120,7 +134,9 @@ function rowsToColumns(
         for (const key of Object.keys(row)) {
             if (!(key in out)) {
                 const expected = schemaNames ? 'the schema' : 'row 0'
-                throw new Error(`memTable() row ${i} has column '${key}', which is not in ${expected}`)
+                throw new Error(
+                    `memTable() row ${i} has column '${key}', which is not in ${expected}`,
+                )
             }
         }
         for (const name of names) {
@@ -133,7 +149,9 @@ function rowsToColumns(
     return out
 }
 
-function checkColumns(columns: Record<string, readonly unknown[]>): Record<string, readonly unknown[]> {
+function checkColumns(
+    columns: Record<string, readonly unknown[]>,
+): Record<string, readonly unknown[]> {
     let length: number | undefined
     for (const [name, values] of Object.entries(columns)) {
         if (!Array.isArray(values)) {
@@ -142,7 +160,9 @@ function checkColumns(columns: Record<string, readonly unknown[]>): Record<strin
         if (length === undefined) {
             length = values.length
         } else if (values.length !== length) {
-            throw new Error(`memTable() columns must all have the same length, but column '${name}' has ${values.length} values and an earlier column has ${length}`)
+            throw new Error(
+                `memTable() columns must all have the same length, but column '${name}' has ${values.length} values and an earlier column has ${length}`,
+            )
         }
     }
     return columns
@@ -160,12 +180,16 @@ function inferSchema(columns: Record<string, readonly unknown[]>): Schema {
             if (value === null) continue
             const dtype = inferDtypeFromJsChecked(value, name)
             if (inferred && inferred.typecode !== dtype.typecode) {
-                throw new Error(`memTable() column '${name}' mixes ${inferred.typecode} and ${dtype.typecode} values; pass a schema`)
+                throw new Error(
+                    `memTable() column '${name}' mixes ${inferred.typecode} and ${dtype.typecode} values; pass a schema`,
+                )
             }
             inferred = dtype
         }
         if (!inferred) {
-            throw new Error(`memTable() column '${name}' has only null values, so its dtype cannot be inferred; pass a schema`)
+            throw new Error(
+                `memTable() column '${name}' has only null values, so its dtype cannot be inferred; pass a schema`,
+            )
         }
         out[name] = inferred
     }
@@ -173,10 +197,17 @@ function inferSchema(columns: Record<string, readonly unknown[]>): Schema {
 }
 
 function inferDtypeFromJsChecked(value: unknown, column: string): DataType {
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value instanceof Date) {
+    if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        value instanceof Date
+    ) {
         return inferDtypeFromJs(value)
     }
-    throw new Error(`memTable() column '${column}' has a ${typeof value} value, whose dtype cannot be inferred; pass a schema`)
+    throw new Error(
+        `memTable() column '${column}' has a ${typeof value} value, whose dtype cannot be inferred; pass a schema`,
+    )
 }
 
 // ---------------------------------------------------------------------------

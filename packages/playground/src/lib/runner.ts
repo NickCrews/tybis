@@ -5,15 +5,17 @@ import { compileRelation, type CompileResult } from 'tybis-examples'
 
 /** The modules that user code can import. */
 const MODULES: Record<string, unknown> = {
-  'tybis': ty,
-  'tybis-sql-compiler': tysql,
+    tybis: ty,
+    'tybis-sql-compiler': tysql,
 }
 
 function requireModule(name: string): unknown {
-  if (!(name in MODULES)) {
-    throw new Error(`Cannot import '${name}'. Available modules: ${Object.keys(MODULES).join(', ')}`)
-  }
-  return MODULES[name]
+    if (!(name in MODULES)) {
+        throw new Error(
+            `Cannot import '${name}'. Available modules: ${Object.keys(MODULES).join(', ')}`,
+        )
+    }
+    return MODULES[name]
 }
 
 /**
@@ -23,16 +25,14 @@ function requireModule(name: string): unknown {
  * `require` and `exports` that we pass in.
  */
 function transpile(tsCode: string): string {
-  const result = Babel.transform(tsCode, {
-    filename: 'user.ts',
-    presets: [
-      ['typescript', { allExtensions: true }],
-    ],
-    plugins: ['transform-modules-commonjs'],
-    sourceType: 'module',
-  })
-  if (!result.code) throw new Error('Transpilation produced no output')
-  return result.code
+    const result = Babel.transform(tsCode, {
+        filename: 'user.ts',
+        presets: [['typescript', { allExtensions: true }]],
+        plugins: ['transform-modules-commonjs'],
+        sourceType: 'module',
+    })
+    if (!result.code) throw new Error('Transpilation produced no output')
+    return result.code
 }
 
 /**
@@ -46,27 +46,27 @@ function transpile(tsCode: string): string {
  * Returns the compiled output of that relation, or an error.
  */
 export async function runCode(tsCode: string): Promise<CompileResult> {
-  let jsCode: string
-  try {
-    jsCode = transpile(tsCode)
-  } catch (err) {
-    return { kind: 'error', message: String(err) }
-  }
-
-  const exports: { default?: unknown } = {}
-  try {
-    const fn = new Function('require', 'exports', jsCode)
-    await fn(requireModule, exports)
-  } catch (err) {
-    return { kind: 'error', message: String(err) }
-  }
-
-  if (!(exports.default instanceof ty.Relation)) {
-    return {
-      kind: 'error',
-      message: 'No output — add `export default relation` to see results.',
+    let jsCode: string
+    try {
+        jsCode = transpile(tsCode)
+    } catch (err) {
+        return { kind: 'error', message: String(err) }
     }
-  }
 
-  return compileRelation(exports.default)
+    const exports: { default?: unknown } = {}
+    try {
+        const fn = new Function('require', 'exports', jsCode)
+        await fn(requireModule, exports)
+    } catch (err) {
+        return { kind: 'error', message: String(err) }
+    }
+
+    if (!(exports.default instanceof ty.Relation)) {
+        return {
+            kind: 'error',
+            message: 'No output — add `export default relation` to see results.',
+        }
+    }
+
+    return compileRelation(exports.default)
 }

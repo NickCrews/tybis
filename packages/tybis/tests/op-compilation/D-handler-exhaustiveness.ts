@@ -21,7 +21,7 @@
 //     tree containing `my_kind` is accepted only by `extended`.
 // =============================================================================
 
-export { }   // make this file a module so top-level names don't collide
+export {} // make this file a module so top-level names don't collide
 // with sibling files in the IDE's whole-folder check.
 
 // --- CORE PACKAGE ------------------------------------------------------------
@@ -31,11 +31,14 @@ type LitInt = { kind: 'lit_int'; value: number }
 type Add<L, R> = { kind: 'add'; l: L; r: R }
 
 // Cap recursion so TS can check signatures without diverging.
-type AllKindsOf<T, D extends unknown[] = []> =
-    D['length'] extends 8 ? string :
-    T extends { kind: infer K extends string }
-    ? K | { [P in keyof T]: T[P] extends { kind: string } ? AllKindsOf<T[P], [...D, 1]> : never }[keyof T]
-    : never
+type AllKindsOf<T, D extends unknown[] = []> = D['length'] extends 8
+    ? string
+    : T extends { kind: infer K extends string }
+      ? | K
+        | {
+              [P in keyof T]: T[P] extends { kind: string } ? AllKindsOf<T[P], [...D, 1]> : never
+          }[keyof T]
+      : never
 
 // Handlers are typed only by which kinds they cover. The op argument is
 // `any` so handler authors can annotate it with the concrete op shape they
@@ -58,20 +61,18 @@ function dispatch(tree: { kind: string }, handlers: Record<string, any>): string
 // which beats raw assignability mismatches between deep generic unions.
 // -----------------------------------------------------------------------------
 type MissingKey<K extends string> = `__MISSING_HANDLERS_FOR__${K}`
-type Diff<Needed extends string, Have extends string> =
-    Needed extends Have ? never : Needed
+type Diff<Needed extends string, Have extends string> = Needed extends Have ? never : Needed
 
 // Typed entry-point. The compiler's handler keys must cover every kind
 // reachable in the tree's static type.
 function compile<T extends { kind: string }, S extends string>(
     tree: T,
-    compiler: Handlers<S>
-        & { [k in AllKindsOf<T>]: unknown }
+    compiler: Handlers<S> & { [k in AllKindsOf<T>]: unknown } &
         // R20: an extra "phantom" requirement that names the offending kinds.
         // It is `never` when there are no missing kinds, so it's trivially
         // satisfied. When kinds ARE missing, the required property name
         // literally contains the missing kind string.
-        & { [k in MissingKey<Diff<AllKindsOf<T>, S>>]: never },
+        { [k in MissingKey<Diff<AllKindsOf<T>, S>>]: never },
 ): string {
     return dispatch(tree, compiler as Record<string, any>)
 }
@@ -122,7 +123,8 @@ const coreOpMeta = {
 // -----------------------------------------------------------------------------
 type KindsHandledBy<C> = keyof C & string
 function supports<C extends Record<string, unknown>, K extends string>(
-    c: C, k: K,
+    c: C,
+    k: K,
 ): k is K & KindsHandledBy<C> {
     return Object.prototype.hasOwnProperty.call(c, k)
 }
@@ -132,7 +134,7 @@ function supports<C extends Record<string, unknown>, K extends string>(
 // Built via the typed factory: `op` is correctly narrowed per-key.
 type CoreOp = LitInt | Add<unknown, unknown>
 const coreDuckdb = defineCompiler<CoreOp>()({
-    lit_int: (op) => String(op.value),                  // op: LitInt
+    lit_int: op => String(op.value), // op: LitInt
     add: (op, rec) => `(${rec(op.l as CoreOp)} + ${rec(op.r as CoreOp)})`,
 })
 
@@ -154,10 +156,10 @@ type BetaClusterId = { kind: BetaKind<'cluster_id'>; lat: number; lng: number }
 
 // Two packages independently ship handlers; their kinds never collide.
 const acmeCompiler = defineCompiler<AcmeClusterId>()({
-    '@acme/ml/cluster_id': (op) => `acme_cluster(${op.sample})`,
+    '@acme/ml/cluster_id': op => `acme_cluster(${op.sample})`,
 })
 const betaCompiler = defineCompiler<BetaClusterId>()({
-    '@beta/geo/cluster_id': (op) => `beta_cluster(${op.lat},${op.lng})`,
+    '@beta/geo/cluster_id': op => `beta_cluster(${op.lat},${op.lng})`,
 })
 
 type CustomOp = { kind: 'custom_op'; x: number }
@@ -165,16 +167,16 @@ type CustomOp = { kind: 'custom_op'; x: number }
 // Make the CORE duckdb compiler handle CustomOp — by spreading.
 // The combined type still flows through `defineCompiler`'s narrowing.
 const duckdbWithCustom = defineCompiler<CoreOp | CustomOp>()({
-    lit_int: (op) => String(op.value),
+    lit_int: op => String(op.value),
     add: (op, rec) => `(${rec(op.l as CoreOp | CustomOp)} + ${rec(op.r as CoreOp | CustomOp)})`,
-    custom_op: (op) => `custom(${op.x})`,
+    custom_op: op => `custom(${op.x})`,
 })
 
 // And/or build a brand-new compiler from scratch — same factory.
 const myCompiler = defineCompiler<CoreOp | CustomOp>()({
-    lit_int: (op) => `L:${op.value}`,
+    lit_int: op => `L:${op.value}`,
     add: (op, rec) => `A(${rec(op.l as CoreOp | CustomOp)},${rec(op.r as CoreOp | CustomOp)})`,
-    custom_op: (op) => `C:${op.x}`,
+    custom_op: op => `C:${op.x}`,
 })
 
 // --- Demo --------------------------------------------------------------------
@@ -204,19 +206,21 @@ compile(mixed, coreDuckdb)
 
 // --- R11 static-introspection demo -------------------------------------------
 // Within the depth cap, `AllKindsOf<typeof tree>` is the answer.
-type _SafeKinds = AllKindsOf<typeof safe>      // 'add' | 'lit_int'
-type _MixedKinds = AllKindsOf<typeof mixed>    // 'add' | 'lit_int' | 'custom_op'
+type _SafeKinds = AllKindsOf<typeof safe> // 'add' | 'lit_int'
+type _MixedKinds = AllKindsOf<typeof mixed> // 'add' | 'lit_int' | 'custom_op'
 // Trivial proof: assignable in both directions.
 const _safeKindsProof: _SafeKinds = 'add' as 'add' | 'lit_int'
 const _mixedKindsProof: _MixedKinds = 'custom_op' as 'add' | 'lit_int' | 'custom_op'
-void _safeKindsProof; void _mixedKindsProof
+void _safeKindsProof
+void _mixedKindsProof
 
 // --- R22 discoverability demo ------------------------------------------------
-type _DuckdbKinds = KindsHandledBy<typeof coreDuckdb>      // 'lit_int' | 'add'
-type _FullKinds = KindsHandledBy<typeof duckdbWithCustom>  // + 'custom_op'
+type _DuckdbKinds = KindsHandledBy<typeof coreDuckdb> // 'lit_int' | 'add'
+type _FullKinds = KindsHandledBy<typeof duckdbWithCustom> // + 'custom_op'
 const _dProof: _DuckdbKinds = 'add' as 'lit_int' | 'add'
 const _fProof: _FullKinds = 'custom_op' as 'lit_int' | 'add' | 'custom_op'
-void _dProof; void _fProof
+void _dProof
+void _fProof
 
 if (supports(coreDuckdb, 'lit_int')) {
     // narrowed: 'lit_int' is in KindsHandledBy<typeof coreDuckdb>
@@ -265,10 +269,7 @@ compile(betaTree, mergedScoped)
 // gate works. We achieve that by exposing only `kind` in the static type
 // and casting the runtime value (which `JSON.parse` returns as `any`).
 type AllowedTree<K extends string> = { kind: K }
-function parseOp<K extends string>(
-    json: string,
-    allowed: readonly K[],
-): AllowedTree<K> {
+function parseOp<K extends string>(json: string, allowed: readonly K[]): AllowedTree<K> {
     const obj = JSON.parse(json)
     const allowedMap: Record<string, true> = {}
     for (let i = 0; i < allowed.length; i++) allowedMap[allowed[i]!] = true
@@ -304,9 +305,7 @@ type WireEnvelope<V extends string, K extends string> = {
     readonly tybisWireVersion: V
     readonly root: AllowedTree<K>
 }
-function envelope<K extends string>(
-    root: AllowedTree<K>,
-): WireEnvelope<'1', K> {
+function envelope<K extends string>(root: AllowedTree<K>): WireEnvelope<'1', K> {
     return { tybisWireVersion: '1', root }
 }
 function loadEnvelope<K extends string>(
@@ -318,7 +317,8 @@ function loadEnvelope<K extends string>(
     }
     return parseOp(JSON.stringify(e.root), allowed)
 }
-void envelope; void loadEnvelope
+void envelope
+void loadEnvelope
 
 // --- R13 capability-axes -----------------------------------------------------
 //
@@ -334,14 +334,15 @@ type Capabilities = {
 }
 type CompilerWithCaps<H, C extends Capabilities> = H & { readonly __caps: C }
 function withCaps<H extends Record<string, any>, C extends Capabilities>(
-    h: H, caps: C,
+    h: H,
+    caps: C,
 ): CompilerWithCaps<H, C> {
     return { ...h, __caps: caps } as CompilerWithCaps<H, C>
 }
 
 const pgCompiler = withCaps(
     defineCompiler<CoreOp>()({
-        lit_int: (op) => String(op.value),
+        lit_int: op => String(op.value),
         add: (op, rec) => `(${rec(op.l as CoreOp)} + ${rec(op.r as CoreOp)})`,
     }),
     { deterministic: true, pgVersion: 14, extensions: ['pg_trgm'] as const },
