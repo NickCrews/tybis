@@ -113,14 +113,14 @@ export class GenericVExpr<
         const op = cmp.coerceToComparable(this.dtype(), other)
         return vOpToVExpr(new ops.LeOp(this.toOp(), op))
     }
-    count() {
-        return vOpToVExpr(new ops.CountOp(this.toOp()))
+    count(): AggregateExpr<dt.DTInt<64>> {
+        return aggregateExpr(new ops.CountOp(this.toOp()))
     }
-    min() {
-        return vOpToVExpr(new ops.MinOp(this.toOp()))
+    min(): AggregateExpr<DT> {
+        return aggregateExpr(new ops.MinOp(this.toOp()))
     }
-    max() {
-        return vOpToVExpr(new ops.MaxOp(this.toOp()))
+    max(): AggregateExpr<DT> {
+        return aggregateExpr(new ops.MaxOp(this.toOp()))
     }
     /**
      * Whether this value equals any value of `subquery`, a relation with one column of a comparable dtype.
@@ -196,11 +196,11 @@ export class NumericExpr<
     div<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
         return vOpToVExpr(new ops.DivOp(this.toOp(), ops.toOpValue(other)))
     }
-    sum() {
-        return vOpToVExpr(new ops.SumOp(this.toOp()))
+    sum(): AggregateExpr<DT> {
+        return aggregateExpr(new ops.SumOp(this.toOp()))
     }
-    mean() {
-        return vOpToVExpr(new ops.MeanOp(this.toOp()))
+    mean(): AggregateExpr<dt.DTFloat<64>> {
+        return aggregateExpr(new ops.MeanOp(this.toOp()))
     }
 }
 
@@ -345,41 +345,134 @@ export class SortExpr {
  * With an expression, counts its non-null values, analogous to SQL's COUNT(x). Equivalent to `expr.count()`.
  * Returns an int64 scalar expression.
  */
-export function count(expr?: IVExpr) {
-    if (expr === undefined) return vOpToVExpr(new ops.CountStarOp())
-    return vOpToVExpr(new ops.CountOp(expr.toOp()))
+export function count(expr?: IVExpr): AggregateExpr<dt.DTInt<64>> {
+    if (expr === undefined) return aggregateExpr(new ops.CountStarOp())
+    return aggregateExpr(new ops.CountOp(expr.toOp()))
 }
 
 /**
  * Sums a numeric expression. Analogous to SQL's SUM(x). Equivalent to `expr.sum()`.
  * Returns a scalar expression with the same dtype as the input.
  */
-export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>) {
-    return vOpToVExpr(new ops.SumOp(expr.toOp()))
+export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>): AggregateExpr<DT> {
+    return aggregateExpr(new ops.SumOp(expr.toOp()))
 }
 
 /**
  * Averages a numeric expression. Analogous to SQL's AVG(x). Equivalent to `expr.mean()`.
  * Returns a float64 scalar expression.
  */
-export function mean(expr: IVExpr<dt.NumericDataType>) {
-    return vOpToVExpr(new ops.MeanOp(expr.toOp()))
+export function mean(expr: IVExpr<dt.NumericDataType>): AggregateExpr<dt.DTFloat<64>> {
+    return aggregateExpr(new ops.MeanOp(expr.toOp()))
 }
 
 /**
  * The minimum value of an expression. Analogous to SQL's MIN(x). Equivalent to `expr.min()`.
  * Returns a scalar expression with the same dtype as the input.
  */
-export function min<DT extends DataType>(expr: IVExpr<DT>) {
-    return vOpToVExpr(new ops.MinOp(expr.toOp()))
+export function min<DT extends DataType>(expr: IVExpr<DT>): AggregateExpr<DT> {
+    return aggregateExpr(new ops.MinOp(expr.toOp()))
 }
 
 /**
  * The maximum value of an expression. Analogous to SQL's MAX(x). Equivalent to `expr.max()`.
  * Returns a scalar expression with the same dtype as the input.
  */
-export function max<DT extends DataType>(expr: IVExpr<DT>) {
-    return vOpToVExpr(new ops.MaxOp(expr.toOp()))
+export function max<DT extends DataType>(expr: IVExpr<DT>): AggregateExpr<DT> {
+    return aggregateExpr(new ops.MaxOp(expr.toOp()))
+}
+
+// ---------------------------------------------------------------------------
+// Window functions
+// ---------------------------------------------------------------------------
+
+type SortKey = SortExpr | IVExpr<any, 'columnar'>
+
+/**
+ * The rows a window function sees for each row: the rows with the same `partitionBy` values
+ * (all rows when omitted), ordered by `orderBy`.
+ */
+export interface WindowSpec {
+    partitionBy?: IVExpr<any, 'columnar'> | IVExpr<any, 'columnar'>[]
+    orderBy?: SortKey | SortKey[]
+}
+
+function toWindowOp<DT extends DataType>(
+    func: IVOp<DT, 'scalar'>,
+    spec: WindowSpec = {},
+): ops.WindowOp<DT> {
+    const partitionBy =
+        spec.partitionBy === undefined
+            ? []
+            : Array.isArray(spec.partitionBy)
+              ? spec.partitionBy
+              : [spec.partitionBy]
+    const orderBy =
+        spec.orderBy === undefined
+            ? []
+            : Array.isArray(spec.orderBy)
+              ? spec.orderBy
+              : [spec.orderBy]
+    return new ops.WindowOp(
+        func,
+        partitionBy.map(e => e.toOp()),
+        orderBy.map(k =>
+            k instanceof SortExpr ? k.toSortSpec() : new ops.SortSpec(k.toOp(), 'asc'),
+        ),
+    )
+}
+
+/**
+ * An aggregate, eg `r.amount.sum()`. It is a scalar (one value per group) in `agg()`;
+ * `.over(spec)` instead evaluates it over a window, giving one value per row.
+ */
+export type AggregateExpr<DT extends DataType> = VExpr<DT, 'scalar'> & {
+    /**
+     * Evaluate this aggregate over each row's window instead of reducing the rows.
+     * Without `orderBy` it is the aggregate of the whole partition;
+     * with `orderBy` it is a running aggregate up to and including the row's peers.
+     * @example r.amount.sum().over({ partitionBy: r.customer_id })
+     * @example r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at })
+     */
+    over(spec?: WindowSpec): VExpr<DT, 'columnar'>
+}
+
+function aggregateExpr<DT extends DataType>(op: IVOp<DT, 'scalar'>): AggregateExpr<DT> {
+    const expr = vOpToVExpr(op) as AggregateExpr<DT>
+    expr.over = (spec?: WindowSpec) => vOpToVExpr(toWindowOp(op, spec)) as VExpr<DT, 'columnar'>
+    return expr
+}
+
+/** A ranking function. It has no value until it is given a window with `.over()`, which must include an `orderBy`. */
+export interface RankingFunction {
+    over(spec: WindowSpec & { orderBy: SortKey | SortKey[] }): VExpr<NonNullInt64, 'columnar'>
+}
+
+type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
+
+function rankingFunction(make: () => ops.RankingOp): RankingFunction {
+    return { over: spec => vOpToVExpr(toWindowOp(make(), spec)) as VExpr<NonNullInt64, 'columnar'> }
+}
+
+/**
+ * The row's position in its partition, from 1, in the window's order. Ties are numbered in an unspecified order.
+ * @example ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at.desc() })
+ */
+export function rowNumber(): RankingFunction {
+    return rankingFunction(() => new ops.RowNumberOp())
+}
+
+/**
+ * The row's rank in its partition: ties share a rank, and the next rank skips (1, 1, 3).
+ * @example ty.rank().over({ orderBy: r.amount.desc() })
+ */
+export function rank(): RankingFunction {
+    return rankingFunction(() => new ops.RankOp())
+}
+
+/** Like {@link rank}, without gaps (1, 1, 2). */
+export function denseRank(): RankingFunction {
+    return rankingFunction(() => new ops.DenseRankOp())
 }
 
 /**

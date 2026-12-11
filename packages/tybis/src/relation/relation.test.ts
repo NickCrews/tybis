@@ -295,7 +295,7 @@ describe('Relation.derive()', () => {
 
     it('overrides an existing column when derive uses same name', () => {
         const q = penguins.derive(r => ({
-            year: r.bill_length_mm.sum(),
+            year: r.bill_length_mm.sum().over(),
         }))
         const expectedSchema = {
             species: { typecode: 'string', nullable: true },

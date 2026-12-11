@@ -176,3 +176,85 @@ describe('subqueries', () => {
         `)
     })
 })
+
+describe('window functions', () => {
+    const events = ty.table('events', {
+        customer_id: 'int64',
+        amount: 'float64',
+        placed_at: 'timestamp',
+    })
+
+    it('ranking and windowed aggregates in derive', () => {
+        const q = events.derive(r => ({
+            rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            rk: ty.rank().over({ orderBy: r.amount.desc() }),
+            dr: ty
+                .denseRank()
+                .over({ orderBy: [r.amount.desc(), r.placed_at.asc({ nulls: 'last' })] }),
+            total: r.amount.sum().over({ partitionBy: r.customer_id }),
+            running: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            n: ty.count().over(),
+        }))
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "rn", RANK() OVER (ORDER BY "amount" DESC) AS "rk", DENSE_RANK() OVER (ORDER BY "amount" DESC, "placed_at" NULLS LAST) AS "dr", SUM("amount") OVER (PARTITION BY "customer_id") AS "total", SUM("amount") OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "running", COUNT(*) OVER () AS "n" FROM "events"",
+            "sqlite": "SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "rn", RANK() OVER (ORDER BY "amount" DESC) AS "rk", DENSE_RANK() OVER (ORDER BY "amount" DESC, "placed_at" NULLS LAST) AS "dr", SUM("amount") OVER (PARTITION BY "customer_id") AS "total", SUM("amount") OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "running", COUNT(*) OVER () AS "n" FROM "events"",
+          }
+        `)
+    })
+
+    it('a window inside an expression in select', () => {
+        const q = events.select(r => ({
+            share: r.amount.div(r.amount.sum().over({ partitionBy: r.customer_id })),
+        }))
+        expect(both(q).duckdb).toMatchInlineSnapshot(
+            `"SELECT ("amount" / SUM("amount") OVER (PARTITION BY "customer_id")) AS "share" FROM "events""`,
+        )
+    })
+
+    it('filtering on a window value reads it from a CTE (top N per group)', () => {
+        const q = events
+            .derive(r => ({
+                rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+            }))
+            .filter(r => r.rn.le(2))
+        expect(both(q).duckdb).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "amount" DESC) AS "rn" FROM "events") SELECT * FROM _cte_0 WHERE "rn" <= 2"`,
+        )
+    })
+
+    it('a filter after a window derive does not change the rows the window saw', () => {
+        const q = events
+            .derive(r => ({ total: r.amount.sum().over() }))
+            .filter(r => r.amount.gt(10))
+        expect(both(q).duckdb).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT *, SUM("amount") OVER () AS "total" FROM "events") SELECT * FROM _cte_0 WHERE "amount" > 10"`,
+        )
+    })
+
+    it('a filter before a window derive shares its SELECT', () => {
+        const q = events
+            .filter(r => r.amount.gt(10))
+            .derive(r => ({ total: r.amount.sum().over() }))
+        expect(both(q).duckdb).toMatchInlineSnapshot(
+            `"SELECT *, SUM("amount") OVER () AS "total" FROM "events" WHERE "amount" > 10"`,
+        )
+    })
+
+    it('a window after take() sees only the taken rows', () => {
+        const q = events.take(5).derive(r => ({ total: r.amount.sum().over() }))
+        expect(both(q).duckdb).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT * FROM "events" LIMIT 5) SELECT *, SUM("amount") OVER () AS "total" FROM _cte_0"`,
+        )
+    })
+
+    it('a window over an aggregated relation', () => {
+        const q = events
+            .groupBy({ customer_id: true })
+            .agg(r => ({ spent: r.amount.sum() }))
+            .derive(r => ({ rk: ty.rank().over({ orderBy: r.spent.desc() }) }))
+        expect(both(q).duckdb).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT "customer_id", SUM("amount") AS "spent" FROM "events" GROUP BY "customer_id") SELECT *, RANK() OVER (ORDER BY "spent" DESC) AS "rk" FROM _cte_0"`,
+        )
+    })
+})

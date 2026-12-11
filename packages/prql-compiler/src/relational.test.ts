@@ -144,3 +144,64 @@ describe('subqueries', () => {
         )
     })
 })
+
+describe('window functions', () => {
+    const events = ty.table('events', {
+        customer_id: 'int64',
+        amount: 'float64',
+        placed_at: 'timestamp',
+    })
+
+    it('one step per windowed derivation', () => {
+        const q = events.derive(r => ({
+            rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            rk: ty.rank().over({ orderBy: r.amount.desc() }),
+            total: r.amount.sum().over({ partitionBy: r.customer_id }),
+            running: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            n: ty.count().over(),
+            doubled: r.amount.mul(2),
+        }))
+        expect(toPrql(q)).toMatchInlineSnapshot(`
+          "from events
+          group {customer_id} (sort {placed_at} | derive {rn = row_number this})
+          group {} (sort {-amount} | derive {rk = rank 0})
+          group {customer_id} (derive {total = sum amount})
+          group {customer_id} (sort {placed_at} | window range:..0 (derive {running = sum amount}))
+          derive {n = count this}
+          derive {doubled = amount * 2}"
+        `)
+    })
+
+    it('top N per group', () => {
+        const q = events
+            .derive(r => ({
+                rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+            }))
+            .filter(r => r.rn.le(2))
+        expect(toPrql(q)).toMatchInlineSnapshot(`
+          "from events
+          group {customer_id} (sort {-amount} | derive {rn = row_number this})
+          filter rn <= 2"
+        `)
+    })
+
+    it('rejects a window inside an expression', () => {
+        const q = events.derive(r => ({
+            rn: ty.rowNumber().over({ orderBy: r.amount }),
+            share: r.amount.div(r.amount.sum().over()),
+        }))
+        expect(() => toPrql(q)).toThrow('PRQL has window functions only directly in derive()')
+        const s = events.select(r => ({ share: r.amount.div(r.amount.sum().over()) }))
+        expect(() => toPrql(s)).toThrow('PRQL supports window functions only in derive()')
+    })
+
+    it('rejects a derivation that reads a column replaced earlier in the same derive', () => {
+        const q = events.derive(r => ({
+            amount: r.amount.mul(2),
+            total: r.amount.sum().over(),
+        }))
+        expect(() => toPrql(q)).toThrow(
+            "derivation 'total' reads a column that an earlier derivation",
+        )
+    })
+})

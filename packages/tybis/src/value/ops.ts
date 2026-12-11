@@ -7,6 +7,7 @@ import { IVExpr, IVOp, isVExpr, isVOp } from './core.js'
 import * as litOps from './lit.js'
 import { BaseVOp } from './base-op.js'
 import type { IROp } from '../relation/irop.js'
+import { childVOps, someVOp } from './walk.js'
 
 type DT<T extends InferrableJsType | dt.IntoDtype> = T extends InferrableJsType
     ? dt.InferDtypeFromJs<T>
@@ -330,7 +331,7 @@ export class SumOp<DT extends DataType = DataType> extends BaseVOp<DT, 'scalar'>
     }
 }
 
-const AGGREGATE_KINDS = new Set(['count', 'sum', 'mean', 'min', 'max'])
+const AGGREGATE_KINDS = new Set(['count_star', 'count', 'sum', 'mean', 'min', 'max'])
 
 /**
  * Whether `op` reduces many rows to one value, eg `sum`.
@@ -421,6 +422,81 @@ export class TemporalToStringOp<DS extends DataShape = DataShape> extends BaseVO
     ) {
         super(dt.DTString(), operand.dshape())
     }
+}
+
+// ---------------------------------------------------------------------------
+// Window functions
+// ---------------------------------------------------------------------------
+
+/** The row's position in its partition, from 1, in the window's order. Valid only as the `func` of a {@link WindowOp}. */
+export class RowNumberOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
+    readonly kind = 'row_number' as const
+    constructor() {
+        super(dt.DTInt(64, { nullable: false }), 'scalar')
+    }
+}
+
+/** 1 plus the number of rows that come before this row's peers; ties share a rank and leave gaps. Valid only under a {@link WindowOp}. */
+export class RankOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
+    readonly kind = 'rank' as const
+    constructor() {
+        super(dt.DTInt(64, { nullable: false }), 'scalar')
+    }
+}
+
+/** Like {@link RankOp}, without gaps. Valid only under a {@link WindowOp}. */
+export class DenseRankOp extends BaseVOp<dt.DTInt<64>, 'scalar'> {
+    readonly kind = 'dense_rank' as const
+    constructor() {
+        super(dt.DTInt(64, { nullable: false }), 'scalar')
+    }
+}
+
+/** Ops that are only meaningful as the `func` of a {@link WindowOp}. */
+export type RankingOp = RowNumberOp | RankOp | DenseRankOp
+
+/**
+ * Evaluate `func`, an aggregate or a ranking function, once per row over that row's window:
+ * the rows with the same `partitionBy` values (all rows when empty), ordered by `orderBy`.
+ *
+ * The frame is SQL's default. Without `orderBy` an aggregate sees the whole partition;
+ * with `orderBy` it sees the partition's rows up to and including this row's peers
+ * (a running aggregate).
+ *
+ * The result has one value per row, so its shape is `columnar`.
+ */
+export class WindowOp<DT extends DataType = DataType> extends BaseVOp<DT, 'columnar'> {
+    readonly kind = 'window' as const
+    constructor(
+        readonly func: IVOp<DT, 'scalar'>,
+        readonly partitionBy: IVOp[],
+        readonly orderBy: SortSpec[],
+    ) {
+        super(func.dtype(), 'columnar')
+        if (!isAggregateOp(func) && !isRankingOp(func)) {
+            throw new Error(
+                `A window function must be an aggregate or a ranking function, got '${func.kind}'`,
+            )
+        }
+        if (isRankingOp(func) && orderBy.length === 0) {
+            throw new Error(`${func.kind}() needs an orderBy`)
+        }
+        const spec = [...partitionBy, ...orderBy.map(s => s.op)]
+        for (const op of [...childVOps(func), ...spec]) {
+            if (someVOp(op, o => o.kind === 'window')) {
+                throw new Error('A window function cannot contain another window function')
+            }
+        }
+        for (const op of spec) {
+            if (someVOp(op, isAggregateOp)) {
+                throw new Error('partitionBy and orderBy cannot contain an aggregate')
+            }
+        }
+    }
+}
+
+export function isRankingOp(op: IVOp): op is RankingOp {
+    return op.kind === 'row_number' || op.kind === 'rank' || op.kind === 'dense_rank'
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +597,11 @@ export type BuiltinVOp =
     | EndsWithOp
     // temporal ops
     | TemporalToStringOp
+    // window functions
+    | WindowOp
+    | RowNumberOp
+    | RankOp
+    | DenseRankOp
     // subqueries
     | ScalarSubqueryOp
     | InSubqueryOp

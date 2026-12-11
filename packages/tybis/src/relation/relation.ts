@@ -31,9 +31,11 @@ import {
     ColRefOp,
     ScalarSubqueryOp,
     SortSpec,
+    isAggregateOp,
     type JoinSide,
     type NullsOrder,
 } from '../value/ops.js'
+import { someVOp, walkVOp } from '../value/walk.js'
 import { BooleanExpr, SortExpr, VExpr, vOpToVExpr, type IsOneColumn } from '../value/expr.js'
 import type * as dt from '../datatype.js'
 import { suggestColumnName } from '../utils/typo.js'
@@ -180,8 +182,9 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
      * @example penguins.filter(r => r.bill_length_mm.gt(40))
      */
     filter(cb: (r: Cols<S>) => BooleanExpr): Relation<S, FilterOp<S>> {
-        const condition = cb(this.cols)
-        return new Relation(new FilterOp(this._op, condition.toOp()))
+        const condition = cb(this.cols).toOp()
+        checkRowExprs('filter', [condition], false)
+        return new Relation(new FilterOp(this._op, condition))
     }
 
     /**
@@ -218,6 +221,11 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         const { pairs: keyPairs, schema: keySchema } = this._resolveSelections(
             groupingKeys,
             'group by',
+        )
+        checkRowExprs(
+            'groupBy',
+            keyPairs.map(([, v]) => v),
+            false,
         )
 
         // We could extend this to support empty keys (aggregating the whole table) in the future.
@@ -270,6 +278,11 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
     ): Relation<DeriveSchema<S, D>> {
         const derivations = typeof input === 'function' ? input(this.cols) : input
         const pairs = Object.entries(derivations).map(([k, v]) => [k, v.toOp()] as [string, IVOp])
+        checkRowExprs(
+            'derive',
+            pairs.map(([, v]) => v),
+            true,
+        )
 
         return new Relation(new DeriveOp(this._op, pairs)) as any
     }
@@ -301,6 +314,11 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         const selections = typeof input === 'function' ? (input as any)(this.cols) : input
 
         const { pairs } = this._resolveSelections(selections, 'select')
+        checkRowExprs(
+            'select',
+            pairs.map(([, v]) => v),
+            true,
+        )
 
         if (pairs.length === 0) {
             throw new Error('select() requires at least one expression')
@@ -365,6 +383,11 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         if (sortKeys.length === 0) {
             throw new Error('sort() requires at least one key')
         }
+        checkRowExprs(
+            'sort',
+            sortKeys.map(k => k.op),
+            false,
+        )
         return new Relation(new SortOp(this._op, sortKeys))
     }
 
@@ -602,6 +625,36 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
         const pairs = Object.entries(aggregations).map(([k, v]) => [k, v.toOp()] as [string, IVOp])
 
         return new Relation(new GroupOp(this._source._op, this._keyPairs, pairs)) as any
+    }
+}
+
+/** Whether `op` contains an aggregate that is not the function of a window. */
+function hasBareAggregate(op: IVOp): boolean {
+    let found = false
+    walkVOp(op, o => {
+        if (found || o.kind === 'window') return false
+        if (isAggregateOp(o)) found = true
+        return !found
+    })
+    return found
+}
+
+/**
+ * Check the per-row expressions of `verb`: no aggregate outside a window, and,
+ * unless `windows` is set, no window function.
+ */
+function checkRowExprs(verb: string, exprs: IVOp[], windows: boolean): void {
+    for (const op of exprs) {
+        if (!windows && someVOp(op, o => o.kind === 'window')) {
+            throw new Error(
+                `${verb}() cannot contain a window function: compute it with derive() first`,
+            )
+        }
+        if (hasBareAggregate(op)) {
+            throw new Error(
+                `${verb}() cannot contain an aggregate: use agg(), or .over() to evaluate it over a window`,
+            )
+        }
     }
 }
 

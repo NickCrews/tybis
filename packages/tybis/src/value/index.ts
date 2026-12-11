@@ -1,4 +1,5 @@
 export type { BuiltinVOp } from './ops.js'
+export { WindowOp } from './ops.js'
 export { IsVOpSymbol, IsVExprSymbol, isVOp, isVExpr, type IVExpr, type IVOp } from './core.js'
 export { BaseVOp } from './base-op.js'
 export {
@@ -19,6 +20,12 @@ export {
     mean,
     min,
     max,
+    rowNumber,
+    rank,
+    denseRank,
+    type AggregateExpr,
+    type RankingFunction,
+    type WindowSpec,
     vOpToVExpr,
     lit,
 } from './expr.js'

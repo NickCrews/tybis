@@ -8,6 +8,7 @@ export {
     type Schema,
     type InferSchema,
     JoinOp,
+    DeriveOp,
     type JoinHow,
 } from './relation/index.js'
 export type { Compiler } from './compilers/base.js'
@@ -17,6 +18,12 @@ export {
     mean,
     min,
     max,
+    rowNumber,
+    rank,
+    denseRank,
+    type AggregateExpr,
+    type RankingFunction,
+    type WindowSpec,
     col,
     lit,
     BaseVOp,
@@ -25,6 +32,7 @@ export {
     type VExpr,
     type IVOp,
     type BuiltinVOp,
+    WindowOp,
     childVOps,
     walkVOp,
     someVOp,

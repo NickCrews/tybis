@@ -1,4 +1,15 @@
-import type { Compiler, BuiltinROp, BuiltinVOp, IROp, JoinOp, Schema } from 'tybis'
+import {
+    someVOp,
+    type Compiler,
+    type BuiltinROp,
+    type BuiltinVOp,
+    type DeriveOp,
+    type IROp,
+    type IVOp,
+    type JoinOp,
+    type Schema,
+    type WindowOp,
+} from 'tybis'
 
 /** The names a join gives its inputs, which side-tagged column references use. */
 const JOIN_ALIASES = { left: 'l', right: 'r' } as const
@@ -95,6 +106,15 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
                 return `count ${this.compileVOp(op.operand as SupportedPrqlVops)}`
             case 'raw_sql':
                 return `s"${op.rawSql}"`
+            case 'window':
+                throw new Error('PRQL has window functions only directly in derive()')
+            case 'row_number':
+                return 'row_number this'
+            // PRQL's rank functions take a column argument that does not affect the result.
+            case 'rank':
+                return 'rank 0'
+            case 'dense_rank':
+                return 'rank_dense 0'
             case 'scalar_subquery':
                 throw new Error('PRQL has no scalar subqueries')
             case 'in_subquery':
@@ -120,7 +140,7 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
     /** A join input: a table name, or a parenthesized pipeline. */
     private compileJoinInput(op: IROp): string {
         const node = op as SupportedPrqlROps
-        if (node.kind === 'from') return node.name
+        if (node.kind === 'from') return node.path.map(prqlIdent).join('.')
         const inner = this.compileROp(node)
             .split('\n')
             .map(line => `  ${line}`)
@@ -147,6 +167,71 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
         return `${left}\n${join}\nselect {\n${outputs}\n}`
     }
 
+    /**
+     * A derive with window functions: one PRQL step per derivation, since each window
+     * needs its own `group` and `sort`. A step reads the columns of the steps before it,
+     * so a derivation may not read a column that an earlier one in the same derive replaces.
+     */
+    private compileWindowDerive(op: DeriveOp<Schema, Record<string, IVOp>>): string {
+        const steps: string[] = [this.compileROp(op.source)]
+        const replaced = new Set<string>()
+        for (const [name, v] of op.derivations) {
+            if (
+                someVOp(
+                    v,
+                    o =>
+                        o.kind === 'col_ref' &&
+                        replaced.has((o as unknown as { name: string }).name),
+                )
+            ) {
+                throw new Error(
+                    `PRQL: derivation '${name}' reads a column that an earlier derivation of the same derive() replaces`,
+                )
+            }
+            if (name in op.source.schema()) replaced.add(name)
+            if (v.kind !== 'window') {
+                steps.push(`derive {${name} = ${this.compileVOp(v as SupportedPrqlVops)}}`)
+                continue
+            }
+            const w = v as WindowOp
+            let body = `derive {${name} = ${this.compileVOp(w.func as SupportedPrqlVops)}}`
+            // PRQL's default frame in a sorted window is the whole partition; SQL's (and tybis's)
+            // is the rows up to this row's peers. Ranking functions ignore the frame.
+            if (
+                w.orderBy.length > 0 &&
+                w.func.kind !== 'row_number' &&
+                w.func.kind !== 'rank' &&
+                w.func.kind !== 'dense_rank'
+            ) {
+                body = `window range:..0 (${body})`
+            }
+            if (w.orderBy.length > 0) {
+                const keys = w.orderBy
+                    .map(k =>
+                        this.compileSortKey(
+                            k.nulls !== undefined
+                                ? {
+                                      op: k.op as SupportedPrqlVops,
+                                      direction: k.direction,
+                                      nulls: k.nulls,
+                                  }
+                                : { op: k.op as SupportedPrqlVops, direction: k.direction },
+                        ),
+                    )
+                    .join(', ')
+                body = `sort {${keys}} | ${body}`
+            }
+            if (w.partitionBy.length > 0 || w.orderBy.length > 0) {
+                const keys = w.partitionBy
+                    .map(p => this.compileVOp(p as SupportedPrqlVops))
+                    .join(', ')
+                body = `group {${keys}} (${body})`
+            }
+            steps.push(body)
+        }
+        return steps.join('\n')
+    }
+
     compileROp(op: IROp): string {
         const node = op as SupportedPrqlROps
         switch (node.kind) {
@@ -155,12 +240,25 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
             case 'filter':
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\nfilter ${this.compileVOp(node.condition as SupportedPrqlVops)}`
             case 'derive': {
+                if (node.derivations.some(([, v]) => v.kind === 'window')) {
+                    return this.compileWindowDerive(node)
+                }
+                if (node.derivations.some(([, v]) => someVOp(v, o => o.kind === 'window'))) {
+                    throw new Error(
+                        'PRQL supports a window function only as a whole derived column; derive it, then derive the expression',
+                    )
+                }
                 const dervs = node.derivations
                     .map(([k, v]) => `  ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
                     .join(',\n')
                 return `${this.compileROp(node.source as SupportedPrqlROps)}\nderive {\n${dervs}\n}`
             }
             case 'select': {
+                if (node.selections.some(([, v]) => someVOp(v, o => o.kind === 'window'))) {
+                    throw new Error(
+                        'PRQL supports window functions only in derive(); derive the window, then select',
+                    )
+                }
                 const sels = node.selections
                     .map(([k, v]) => `  ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
                     .join(',\n')

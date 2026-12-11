@@ -197,6 +197,37 @@ export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
         return f`SUBSTRING(${operand} FROM LENGTH(${operand}) - LENGTH(${suffix}) + 1) = ${suffix}`
     },
 
+    // ---- Window functions ----
+    window(op) {
+        const parts: Sql[] = []
+        if (op.partitionBy.length > 0) {
+            parts.push(
+                f`PARTITION BY ${joinSql(
+                    op.partitionBy.map(p => this.compileVOp(p as SqlVOp)),
+                    ', ',
+                )}`,
+            )
+        }
+        if (op.orderBy.length > 0) {
+            parts.push(
+                f`ORDER BY ${joinSql(
+                    op.orderBy.map(s => this.compileSortKey(s)),
+                    ', ',
+                )}`,
+            )
+        }
+        return f`${this.compileVOp(op.func as SqlVOp)} OVER (${joinSql(parts, ' ')})`
+    },
+    row_number(_op) {
+        return ['ROW_NUMBER()']
+    },
+    rank(_op) {
+        return ['RANK()']
+    },
+    dense_rank(_op) {
+        return ['DENSE_RANK()']
+    },
+
     // ---- Subqueries ----
     scalar_subquery(op) {
         return f`(${this.compileSubquery(op.relation)})`
@@ -232,10 +263,13 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
         // WHERE runs before the SELECT list and before LIMIT, so it cannot follow
         // a group, an explicit select, a limit, or read a column derived at this level.
         const condition = op.condition as IVOp
+        // A window derived at this level must see the rows before this filter.
+        const windowDerived = hasWindow(lvl.derives.map(([, v]) => v as IVOp))
         if (
             lvl.group ||
             lvl.select ||
             lvl.limit !== undefined ||
+            windowDerived ||
             readsDerivedName(lvl, [condition])
         ) {
             const sourceSchema = op.source.schema()

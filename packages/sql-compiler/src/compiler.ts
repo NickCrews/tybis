@@ -220,6 +220,15 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         return level
     }
 
+    /** Compile one ORDER BY item. */
+    compileSortKey(s: SortSpecLike): Sql {
+        const inner = this.compileVOp(s.op as SqlVOp)
+        const withDir: Sql = s.direction === 'desc' ? f`${inner} DESC` : inner
+        if (s.nulls === 'first') return f`${withDir} NULLS FIRST`
+        if (s.nulls === 'last') return f`${withDir} NULLS LAST`
+        return withDir
+    }
+
     /** Compile a relation used inside an expression, eg a scalar subquery, without parentheses. */
     compileSubquery(op: IROp): Sql {
         return this.emitLevels(this.planROp(op as BuiltinROp))
@@ -292,13 +301,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
 
         if (level.sort && level.sort.length > 0) {
-            const items: Sql[] = level.sort.map(s => {
-                const inner = this.compileVOp(s.op as SqlVOp)
-                const withDir: Sql = s.direction === 'desc' ? f`${inner} DESC` : inner
-                if (s.nulls === 'first') return f`${withDir} NULLS FIRST`
-                if (s.nulls === 'last') return f`${withDir} NULLS LAST`
-                return withDir
-            })
+            const items: Sql[] = level.sort.map(s => this.compileSortKey(s))
             parts.push(f` ORDER BY `)
             parts.push(joinSql(items, ', '))
         }
