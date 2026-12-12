@@ -28,6 +28,14 @@ export {
     EndsWith,
     TemporalToString,
     SortKey,
+    Coalesce,
+    Window,
+    RowNumber,
+    Rank,
+    DenseRank,
+    ScalarSubquery,
+    InSubquery,
+    type JoinSide,
     type NullsOrder,
 } from './value/ops.js'
 export {
@@ -42,4 +50,17 @@ export {
     IntervalLiteral,
     UuidLiteral,
 } from './value/lit.js'
-export { From, Filter, Derive, Select, Group, Sort, Take, type TablePath } from './relation/rops.js'
+export {
+    From,
+    Filter,
+    Derive,
+    Select,
+    Group,
+    Sort,
+    Take,
+    Join,
+    SemiJoin,
+    AntiJoin,
+    type JoinHow,
+    type TablePath,
+} from './relation/rops.js'

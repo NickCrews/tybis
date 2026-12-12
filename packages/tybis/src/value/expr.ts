@@ -4,6 +4,8 @@ import type { DataShape, HighestDataShape, InferDataShape, IntoDataShape } from 
 import * as ops from './ops.js'
 import { IVOp, IVExpr, isVExpr } from './core.js'
 import { REQ, type DtReq, type ReqOf } from '../req.js'
+import type { IROp } from '../ir.js'
+import type { Schema } from '../relation/schema.js'
 import * as cmp from './compare.js'
 import { isVOp } from './core.js'
 import { AcceptableJsVal, ExplicitOrInferredDtype, litOp } from './lit.js'
@@ -123,6 +125,133 @@ function wrap<T>(op: IVOp): T {
 }
 
 // ---------------------------------------------------------------------------
+// Window functions
+// ---------------------------------------------------------------------------
+
+type PartitionKey = IVExpr<DataType, 'columnar'>
+type OrderKey = SortExpr<string> | IVExpr<DataType, 'columnar'>
+type OneOrMany<T> = T | readonly T[]
+
+/** The tokens of a window spec's keys. */
+type KeysReq<K> = K extends readonly (infer E)[] ? ReqOf<E> : ReqOf<K>
+
+/**
+ * The rows a window function sees for each row: those with the same `partitionBy` values
+ * (every row when omitted), ordered by `orderBy`.
+ */
+export interface WindowSpec<
+    P extends OneOrMany<PartitionKey> = OneOrMany<PartitionKey>,
+    O extends OneOrMany<OrderKey> = OneOrMany<OrderKey>,
+> {
+    partitionBy?: P
+    orderBy?: O
+}
+
+/** What `.over()` adds to an aggregate. */
+export interface Windowable<DT extends DataType, R extends string> {
+    /**
+     * Evaluate this aggregate over each row's window instead of reducing the rows: one value
+     * per row. Without `orderBy` it is the aggregate of the whole partition; with `orderBy` it
+     * is a running aggregate up to and including the row's peers.
+     * @example r.amount.sum().over({ partitionBy: r.customer_id })
+     * @example r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at })
+     */
+    over<P extends OneOrMany<PartitionKey> = never, O extends OneOrMany<OrderKey> = never>(
+        spec?: WindowSpec<P, O>,
+    ): VExpr<DT, 'columnar', R | 'window' | KeysReq<P> | KeysReq<O>>
+}
+
+/**
+ * An aggregate, eg `r.amount.sum()`: a scalar (one value per group) in `agg()`, or with
+ * `.over(spec)` one value per row.
+ */
+export type AggregateExpr<DT extends DataType, R extends string> = VExpr<DT, 'scalar', R> &
+    Windowable<DT, R>
+
+function windowOp(func: IVOp, spec: WindowSpec = {}): ops.WindowOp {
+    const list = <T>(x: OneOrMany<T> | undefined): readonly T[] =>
+        x === undefined ? [] : Array.isArray(x) ? (x as readonly T[]) : [x as T]
+    return ops.Window.make(
+        {
+            func,
+            partitionBy: list(spec.partitionBy).map(e => e.toOp()),
+            orderBy: list(spec.orderBy).map(k =>
+                k instanceof SortExpr
+                    ? k.toOp()
+                    : ops.SortKey.make({ operand: k.toOp() }, { direction: 'asc' }),
+            ),
+        },
+        {},
+    )
+}
+
+/** Wrap an aggregate op in its expression class, with `over()`. */
+function aggregate<T>(op: IVOp): T {
+    const expr = vOpToVExpr(op) as BaseVExpr & { over?: unknown }
+    expr.over = (spec?: WindowSpec) => vOpToVExpr(windowOp(op, spec))
+    return expr as T
+}
+
+type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
+
+/** A ranking function. It has a value only over a window, which must have an `orderBy`. */
+export interface RankingFunction<K extends string> {
+    over<P extends OneOrMany<PartitionKey> = never, O extends OneOrMany<OrderKey> = never>(
+        spec: WindowSpec<P, O> & { orderBy: O },
+    ): NumericExpr<NonNullInt64, 'columnar', K | 'window' | 'dtype:int' | KeysReq<P> | KeysReq<O>>
+}
+
+function rankingFunction<K extends string>(def: {
+    make(args: {}, params: {}): IVOp
+}): RankingFunction<K> {
+    return { over: spec => wrap(windowOp(def.make({}, {}), spec)) }
+}
+
+/**
+ * The row's position in its window, from 1. Ties are numbered in an unspecified order.
+ * @example ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at.desc() })
+ */
+export function rowNumber(): RankingFunction<'row_number'> {
+    return rankingFunction(ops.RowNumber)
+}
+
+/**
+ * The row's rank in its window: ties share a rank, and the next rank skips (1, 1, 3).
+ * @example ty.rank().over({ orderBy: r.amount.desc() })
+ */
+export function rank(): RankingFunction<'rank'> {
+    return rankingFunction(ops.Rank)
+}
+
+/** Like {@link rank}, without gaps (1, 1, 2). */
+export function denseRank(): RankingFunction<'dense_rank'> {
+    return rankingFunction(ops.DenseRank)
+}
+
+// ---------------------------------------------------------------------------
+// Subqueries
+// ---------------------------------------------------------------------------
+
+/** Anything that holds a relational op and its schema, eg a `Relation`. */
+export interface SubqueryLike {
+    readonly _op: IROp
+    readonly schema: Schema
+}
+
+/** Whether `S` has exactly one key. */
+export type IsOneColumn<S> = [keyof S] extends [never]
+    ? false
+    : { [K in keyof S]: [Exclude<keyof S, K>] extends [never] ? true : false }[keyof S]
+
+/** `unknown` when `S` is one column comparable to `DT`; otherwise a type that names the problem. */
+type InSubqueryCheck<S extends Schema, DT extends DataType> =
+    IsOneColumn<S> extends true
+        ? S[keyof S] extends cmp.DtypesComparableTo<DT>
+            ? unknown
+            : { 'isIn(): the subquery column is not comparable to this value': never }
+        : { 'isIn() needs a relation with exactly one column': never }
+
+// ---------------------------------------------------------------------------
 // Abstract Expression classes (public-facing API)
 // ---------------------------------------------------------------------------
 
@@ -192,14 +321,38 @@ export class GenericVExpr<
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Le.make({ left: this.toOp(), right: op }, {}))
     }
-    count(): NumericExpr<dt.DTInt<64>, 'scalar', R | 'count' | DtReq<dt.DTInt>> {
-        return wrap(ops.Count.make({ operand: this.toOp() }, {}))
+    count(): AggregateExpr<dt.DTInt<64>, R | 'count' | DtReq<dt.DTInt>> {
+        return aggregate(ops.Count.make({ operand: this.toOp() }, {}))
     }
-    min(): VExpr<DT, 'scalar', R | 'min'> {
-        return wrap(ops.Min.make({ operand: this.toOp() }, {}))
+    min(): AggregateExpr<DT, R | 'min'> {
+        return aggregate(ops.Min.make({ operand: this.toOp() }, {}))
     }
-    max(): VExpr<DT, 'scalar', R | 'max'> {
-        return wrap(ops.Max.make({ operand: this.toOp() }, {}))
+    max(): AggregateExpr<DT, R | 'max'> {
+        return aggregate(ops.Max.make({ operand: this.toOp() }, {}))
+    }
+    /**
+     * Whether this value equals a value of `subquery`, a relation with one column of a
+     * comparable dtype. It compiles to SQL's `IN (subquery)`, so it is null, not false, when
+     * nothing matches and the subquery holds a null, and `.not()` of it then drops the row;
+     * `Relation.antiJoin` has no such case.
+     * @example orders.filter(r => r.customer_id.isIn(vips.select({ id: true })))
+     */
+    isIn<Sub extends SubqueryLike>(
+        subquery: Sub & InSubqueryCheck<Sub['schema'], DT>,
+    ): Bool<DS, R | 'in_subquery' | ReqOf<Sub>> {
+        const sch = subquery.schema
+        const names = Object.keys(sch)
+        if (names.length !== 1) {
+            throw new Error(
+                `isIn() needs a relation with exactly one column, got ${names.length}: ${names.join(', ')}`,
+            )
+        }
+        if (!cmp.isComparable(this.dtype(), sch[names[0]!]!)) {
+            throw new Error(
+                `isIn(): cannot compare ${JSON.stringify(this.dtype())} to ${JSON.stringify(sch[names[0]!])}`,
+            )
+        }
+        return wrap(ops.InSubquery.make({ operand: this.toOp(), relation: subquery._op }, {}))
     }
     desc(opts?: { nulls?: ops.NullsOrder }): SortExpr<R | 'sort_key'> {
         return new SortExpr(this, 'desc', opts?.nulls)
@@ -248,11 +401,11 @@ export class NumericExpr<
     div<O extends NumArg>(other: O): Arith<DT, DS, R, 'div', O> {
         return wrap(ops.Div.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
-    sum(): NumericExpr<DT, 'scalar', R | 'sum'> {
-        return wrap(ops.Sum.make({ operand: this.toOp() }, {}))
+    sum(): AggregateExpr<DT, R | 'sum'> {
+        return aggregate(ops.Sum.make({ operand: this.toOp() }, {}))
     }
-    mean(): NumericExpr<dt.DTFloat<64>, 'scalar', R | 'mean' | DtReq<dt.DTFloat>> {
-        return wrap(ops.Mean.make({ operand: this.toOp() }, {}))
+    mean(): AggregateExpr<dt.DTFloat<64>, R | 'mean' | DtReq<dt.DTFloat>> {
+        return aggregate(ops.Mean.make({ operand: this.toOp() }, {}))
     }
 }
 
@@ -429,7 +582,7 @@ export class SortExpr<R extends string = string> {
 // Factory functions
 // ---------------------------------------------------------------------------
 
-type Int64Scalar<R extends string> = NumericExpr<dt.DTInt<64>, 'scalar', R | DtReq<dt.DTInt>>
+type Int64Scalar<R extends string> = AggregateExpr<dt.DTInt<64>, R | DtReq<dt.DTInt>>
 
 /**
  * With no argument, counts the number of rows, analogous to SQL's COUNT(*).
@@ -439,8 +592,8 @@ type Int64Scalar<R extends string> = NumericExpr<dt.DTInt<64>, 'scalar', R | DtR
 export function count(): Int64Scalar<'count_star'>
 export function count<E extends IVExpr>(expr: E): Int64Scalar<'count' | ReqOf<E>>
 export function count(expr?: IVExpr): Int64Scalar<string> {
-    if (expr === undefined) return wrap(ops.CountStar.make({}, {}))
-    return wrap(ops.Count.make({ operand: expr.toOp() }, {}))
+    if (expr === undefined) return aggregate(ops.CountStar.make({}, {}))
+    return aggregate(ops.Count.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -449,8 +602,8 @@ export function count(expr?: IVExpr): Int64Scalar<string> {
  */
 export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): NumericExpr<DT, 'scalar', 'sum' | ReqOf<E>> {
-    return wrap(ops.Sum.make({ operand: expr.toOp() }, {}))
+): AggregateExpr<DT, 'sum' | ReqOf<E>> {
+    return aggregate(ops.Sum.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -459,8 +612,8 @@ export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
  */
 export function mean<E extends IVExpr<dt.NumericDataType>>(
     expr: E,
-): NumericExpr<dt.DTFloat<64>, 'scalar', 'mean' | ReqOf<E> | DtReq<dt.DTFloat>> {
-    return wrap(ops.Mean.make({ operand: expr.toOp() }, {}))
+): AggregateExpr<dt.DTFloat<64>, 'mean' | ReqOf<E> | DtReq<dt.DTFloat>> {
+    return aggregate(ops.Mean.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -469,8 +622,8 @@ export function mean<E extends IVExpr<dt.NumericDataType>>(
  */
 export function min<DT extends DataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): VExpr<DT, 'scalar', 'min' | ReqOf<E>> {
-    return wrap(ops.Min.make({ operand: expr.toOp() }, {}))
+): AggregateExpr<DT, 'min' | ReqOf<E>> {
+    return aggregate(ops.Min.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -479,8 +632,8 @@ export function min<DT extends DataType, E extends IVExpr<DT>>(
  */
 export function max<DT extends DataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): VExpr<DT, 'scalar', 'max' | ReqOf<E>> {
-    return wrap(ops.Max.make({ operand: expr.toOp() }, {}))
+): AggregateExpr<DT, 'max' | ReqOf<E>> {
+    return aggregate(ops.Max.make({ operand: expr.toOp() }, {}))
 }
 
 /**

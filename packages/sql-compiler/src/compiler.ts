@@ -10,7 +10,7 @@ import {
     type Rule,
 } from 'tybis'
 import { RawSql } from './ops.js'
-import { SqlSelect, sqlPlanner, type SqlSelectOp } from './plan.js'
+import { SqlSelect, planSql, sqlPlanner, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'
 
 /** What SQL rules may depend on besides the op: identifier quoting and parameter placeholders. */
@@ -75,9 +75,56 @@ function aliasIfNeeded(expr: Sql, alias: string, c: SqlCtx): Sql {
     return f`${expr} AS ${[quoted]}`
 }
 
-/** One SELECT statement, reading `from`. */
-function emitLevel(level: SqlSelectOp, from: string, c: SqlCtx): Sql {
+const JOIN_KEYWORD = {
+    inner: 'INNER JOIN',
+    left: 'LEFT JOIN',
+    right: 'RIGHT JOIN',
+    full: 'FULL JOIN',
+    cross: 'CROSS JOIN',
+} as const
+
+/** The aliases of the two inputs of a join, which side-tagged column references use. */
+const JOIN_ALIAS = { left: 'l', right: 'r' } as const
+
+/** Whether `level` only reads a table, so it can be referenced by the table's name. */
+function isBareTable(level: SqlSelectOp): boolean {
     const { args, params } = level
+    return (
+        params.table !== undefined &&
+        args.filters.length === 0 &&
+        Object.keys(args.derives).length === 0 &&
+        !args.select &&
+        !args.keys &&
+        args.sort.length === 0 &&
+        params.limit === undefined
+    )
+}
+
+/** The inputs of `level` that are SELECTs of their own. */
+function inputsOf(level: SqlSelectOp): SqlSelectOp[] {
+    const { args } = level
+    return [args.source, args.joinLeft, args.joinRight, args.existsRight].filter(
+        (x): x is SqlSelectOp => x !== undefined,
+    )
+}
+
+/** One SELECT statement; `ref` names an input: a table, or the CTE it was emitted as. */
+function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: SqlCtx): Sql {
+    const { args, params } = level
+    const alias = (a: string) => c.target.quoteIdent(a)
+    let from: string | Sql
+    if (params.join) {
+        const l = `${ref(args.joinLeft as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
+        const r = `${ref(args.joinRight as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
+        const joined = `${l} ${JOIN_KEYWORD[params.join]} ${r}`
+        from = args.joinOn ? f`${[joined]} ON ${c.compile(args.joinOn)}` : [joined]
+    } else if (params.exists) {
+        from = `${ref(args.source as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
+    } else if (args.source) {
+        from = ref(args.source as SqlSelectOp)
+    } else {
+        from = params.table!.map(part => c.target.quoteIdent(part)).join('.')
+    }
     const aliased = (exprs: { readonly [name: string]: IVOp }): Sql[] =>
         Object.entries(exprs).map(([name, op]) => aliasIfNeeded(c.compile(op), name, c))
 
@@ -98,13 +145,20 @@ function emitLevel(level: SqlSelectOp, from: string, c: SqlCtx): Sql {
         projection = ['*']
     }
 
-    const parts: Sql[] = [f`SELECT ${projection} FROM ${[from]}`]
-    if (args.filters.length > 0) {
-        const conds = args.filters.map(cond => c.compile(cond))
+    const parts: Sql[] = [f`SELECT ${projection} FROM ${typeof from === 'string' ? [from] : from}`]
+    const conds = args.filters.map(cond => c.compile(cond))
+    if (params.exists) {
+        const right = `${ref(args.existsRight as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
+        const not = params.exists === 'anti' ? 'NOT ' : ''
+        conds.unshift(
+            f`${[not]}EXISTS (SELECT 1 FROM ${[right]} WHERE ${c.compile(args.existsOn as IVOp)})`,
+        )
+    }
+    if (conds.length > 0) {
         const wrapped = conds.length === 1 ? conds : conds.map(paren)
         parts.push(f` WHERE ${joinSql(wrapped, ' AND ')}`)
     }
-    if (args.keys) {
+    if (args.keys && Object.keys(args.keys).length > 0) {
         parts.push(
             f` GROUP BY ${joinSql(
                 Object.values(args.keys).map(k => c.compile(k)),
@@ -124,31 +178,80 @@ function emitLevel(level: SqlSelectOp, from: string, c: SqlCtx): Sql {
     return joinSql(parts, '')
 }
 
-/** A chain of SELECTs as one statement: every level but the last becomes a CTE. */
+/**
+ * A tree of SELECTs as one statement: every input that is not a bare table becomes a CTE,
+ * named in the order it is emitted.
+ */
 function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
-    const chain: SqlSelectOp[] = []
-    for (let cur: SqlSelectOp | undefined = op; cur; cur = cur.args.source as SqlSelectOp) {
-        chain.unshift(cur)
+    const names = new Map<SqlSelectOp, string>()
+    const ctes: Sql[] = []
+    const ref = (input: SqlSelectOp): string => {
+        if (isBareTable(input)) {
+            return input.params.table!.map(part => c.target.quoteIdent(part)).join('.')
+        }
+        const name = names.get(input)
+        if (name === undefined) throw new Error('An input was referenced before it was emitted')
+        return name
     }
-    const fromOf = (i: number): string => {
-        if (i > 0) return `_cte_${i - 1}`
-        const table = chain[0]!.params.table
-        if (!table) throw new Error('The first SELECT must read a table')
-        return table.map(part => c.target.quoteIdent(part)).join('.')
+    const visit = (level: SqlSelectOp): void => {
+        for (const input of inputsOf(level)) {
+            if (names.has(input) || isBareTable(input)) continue
+            visit(input)
+            const name = `_cte_${names.size}`
+            names.set(input, name)
+            ctes.push(f`${[name]} AS (${emitLevel(input, ref, c)})`)
+        }
     }
-    const last = chain.length - 1
-    const tail = emitLevel(chain[last]!, fromOf(last), c)
-    if (last === 0) return tail
-    const ctes = chain
-        .slice(0, last)
-        .map((lvl, i) => f`${[`_cte_${i}`]} AS (${emitLevel(lvl, fromOf(i), c)})`)
-    return f`WITH ${joinSql(ctes, ', ')} ${tail}`
+    visit(op)
+    const tail = emitLevel(op, ref, c)
+    return ctes.length === 0 ? tail : f`WITH ${joinSql(ctes, ', ')} ${tail}`
 }
 
 /** Rules shared by every SQL dialect. */
 export const ANSI_RULES = [
     sqlKit.on(SqlSelect, emitSelect),
-    sqlKit.on(ops.ColRef, (op, c) => [c.target.quoteIdent(op.params.name)]),
+    sqlKit.on(ops.ColRef, (op, c) => {
+        const col = c.target.quoteIdent(op.params.name)
+        const side = op.params.side
+        return side ? [`${c.target.quoteIdent(JOIN_ALIAS[side])}.${col}`] : [col]
+    }),
+    sqlKit.on(
+        ops.Coalesce,
+        (op, c) =>
+            f`COALESCE(${joinSql(
+                op.args.operands.map(o => c.compile(o)),
+                ', ',
+            )})`,
+    ),
+    sqlKit.on(ops.RowNumber, () => ['ROW_NUMBER()']),
+    sqlKit.on(ops.Rank, () => ['RANK()']),
+    sqlKit.on(ops.DenseRank, () => ['DENSE_RANK()']),
+    sqlKit.on(ops.Window, (op, c) => {
+        const spec: Sql[] = []
+        const { partitionBy, orderBy } = op.args
+        if (partitionBy.length > 0) {
+            spec.push(
+                f`PARTITION BY ${joinSql(
+                    partitionBy.map(p => c.compile(p)),
+                    ', ',
+                )}`,
+            )
+        }
+        if (orderBy.length > 0) {
+            spec.push(
+                f`ORDER BY ${joinSql(
+                    orderBy.map(o => c.compile(o)),
+                    ', ',
+                )}`,
+            )
+        }
+        return f`${c.compile(op.args.func)} OVER (${joinSql(spec, ' ')})`
+    }),
+    sqlKit.on(ops.ScalarSubquery, (op, c) => f`(${c.compile(planSql(op.args.relation))})`),
+    sqlKit.on(
+        ops.InSubquery,
+        (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(planSql(op.args.relation))})`,
+    ),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.params.value)]),
     sqlKit.on(ops.FloatLiteral, op => {

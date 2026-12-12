@@ -10,6 +10,7 @@ import {
     type Node,
     type NodeOf,
     type Schema,
+    type JoinHow,
     type TablePath,
 } from 'tybis'
 
@@ -26,6 +27,13 @@ export type SqlSelectArgs = {
     readonly aggs?: Exprs
     /** `sort_key` ops. */
     readonly sort: readonly IVOp[]
+    /** The inputs of a join, aliased `l` and `r`; with `params.join`. */
+    readonly joinLeft?: IROp
+    readonly joinRight?: IROp
+    readonly joinOn?: IVOp
+    /** The other relation of a semi or anti join, aliased `r`; the level's input is aliased `l`. */
+    readonly existsRight?: IROp
+    readonly existsOn?: IVOp
 }
 
 /** The params of a {@link SqlSelect}. */
@@ -37,6 +45,8 @@ export type SqlSelectParams = {
     readonly sourceColumns: readonly string[]
     /** The schema the level produces. */
     readonly schema: Schema
+    readonly join?: JoinHow
+    readonly exists?: 'semi' | 'anti'
 }
 
 /** One SELECT statement. The planner produces these from relational ops. */
@@ -51,6 +61,8 @@ export type SqlSelectOp = NodeOf<typeof SqlSelect>
 interface Level {
     source?: SqlSelectOp
     table?: TablePath
+    join?: { how: JoinHow; left: SqlSelectOp; right: SqlSelectOp; on?: IVOp }
+    exists?: { kind: 'semi' | 'anti'; right: SqlSelectOp; on: IVOp }
     sourceColumns: string[]
     filters: IVOp[]
     derives: [string, IVOp][]
@@ -70,6 +82,15 @@ function toNode(lvl: Level): SqlSelectOp {
         sort: lvl.sort ?? [],
     }
     if (lvl.source) args.source = lvl.source
+    if (lvl.join) {
+        args.joinLeft = lvl.join.left
+        args.joinRight = lvl.join.right
+        if (lvl.join.on) args.joinOn = lvl.join.on
+    }
+    if (lvl.exists) {
+        args.existsRight = lvl.exists.right
+        args.existsOn = lvl.exists.on
+    }
     if (lvl.select) args.select = Object.fromEntries(lvl.select)
     if (lvl.group) {
         args.keys = Object.fromEntries(lvl.group.keys)
@@ -81,6 +102,8 @@ function toNode(lvl: Level): SqlSelectOp {
     }
     if (lvl.table) params.table = lvl.table
     if (lvl.limit !== undefined) params.limit = lvl.limit
+    if (lvl.join) params.join = lvl.join.how
+    if (lvl.exists) params.exists = lvl.exists.kind
     return SqlSelect.make(args, params)
 }
 
@@ -106,16 +129,60 @@ function hasWindow(ops: IVOp[]): boolean {
     return ops.some(op => someVOp(op, o => o.kind === 'window'))
 }
 
-/** Relational ops in [leaf, …, root] order. */
+const HEADS = new Set(['from', 'join', 'semi_join', 'anti_join'])
+
+/** Relational ops from the head of the chain (a table or a join) to `root`. */
 function flattenChain(root: BuiltinROp): BuiltinROp[] {
     const out: BuiltinROp[] = []
     let cur: BuiltinROp | undefined = root
     while (cur) {
         out.push(cur)
-        if (cur.kind === 'from') break
+        if (HEADS.has(cur.kind)) break
         cur = cur.args.source as BuiltinROp
     }
     return out.reverse()
+}
+
+/** The first level of a chain, from its head. */
+function headLevel(head: BuiltinROp): Level {
+    const base = { filters: [], derives: [], schema: head.schema }
+    switch (head.kind) {
+        case 'from':
+            return { ...base, table: head.params.path, sourceColumns: Object.keys(head.schema) }
+        case 'join': {
+            const join: NonNullable<Level['join']> = {
+                how: head.params.how,
+                left: planSql(head.args.left),
+                right: planSql(head.args.right),
+            }
+            if (head.args.on) join.on = head.args.on
+            return { ...base, join, select: Object.entries(head.args.outputs), sourceColumns: [] }
+        }
+        case 'semi_join':
+        case 'anti_join':
+            return {
+                ...base,
+                source: planSql(head.args.left),
+                exists: {
+                    kind: head.kind === 'semi_join' ? 'semi' : 'anti',
+                    right: planSql(head.args.right),
+                    on: head.args.on,
+                },
+                sourceColumns: Object.keys(head.schema),
+            }
+        default:
+            throw new Error(
+                `Expected the relational ops to begin with from or a join, got: ${head.kind}`,
+            )
+    }
+}
+
+/** Whether `level` computes a window function. */
+function computesWindow(level: Level): boolean {
+    return hasWindow([
+        ...level.derives.map(([, e]) => e),
+        ...(level.select ?? []).map(([, e]) => e),
+    ])
 }
 
 /**
@@ -124,17 +191,7 @@ function flattenChain(root: BuiltinROp): BuiltinROp[] {
  */
 export function planSql(root: IROp): SqlSelectOp {
     const chain = flattenChain(root as BuiltinROp)
-    const head = chain[0]
-    if (!head || head.kind !== 'from') {
-        throw new Error(`Expected the relational ops to begin with from, got: ${head?.kind}`)
-    }
-    let cur: Level = {
-        table: head.params.path,
-        sourceColumns: Object.keys(head.schema),
-        filters: [],
-        derives: [],
-        schema: head.schema,
-    }
+    let cur: Level = headLevel(chain[0]!)
     /** Close the current level and start one that reads it. */
     const close = (sourceSchema: Schema): void => {
         cur = {
@@ -148,15 +205,20 @@ export function planSql(root: IROp): SqlSelectOp {
     for (const op of chain.slice(1)) {
         switch (op.kind) {
             case 'from':
-                throw new Error('from must be the first relational op')
+            case 'join':
+            case 'semi_join':
+            case 'anti_join':
+                throw new Error(`${op.kind} must begin a chain`)
             case 'filter': {
                 // WHERE runs before the SELECT list and before LIMIT, so it cannot follow
                 // a group, an explicit select, a limit, or read a column derived at this level.
                 const condition = op.args.condition
+                // It also cannot follow a window, whose rows it would shrink.
                 if (
                     cur.group ||
                     cur.select ||
                     cur.limit !== undefined ||
+                    computesWindow(cur) ||
                     readsDerivedName(cur, [condition])
                 ) {
                     close(op.args.source.schema)
@@ -221,6 +283,9 @@ export function planSql(root: IROp): SqlSelectOp {
 
 const RELATIONAL_KINDS = [
     'from',
+    'join',
+    'semi_join',
+    'anti_join',
     'filter',
     'derive',
     'select',

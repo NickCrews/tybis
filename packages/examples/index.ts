@@ -35,6 +35,16 @@ export const exampleMetas: ExampleMeta[] = [
         description: 'Add computed columns with derive()',
     },
     {
+        id: 'join-customers',
+        label: 'Join — Customers and Orders',
+        description: 'Left join, then group the joined rows',
+    },
+    {
+        id: 'top-n-per-group',
+        label: 'Window — Top N per Group',
+        description: 'Rank rows within each group with rowNumber().over()',
+    },
+    {
         id: 'raw-sql',
         label: 'Escape Hatch — Raw SQL',
         description: 'Use tysql.sql() for expressions the API does not cover',

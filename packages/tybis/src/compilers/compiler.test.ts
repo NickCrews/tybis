@@ -171,7 +171,7 @@ describe('requirement tokens of expressions', () => {
 
     it('flows through relational ops', () => {
         const q = t
-            .derive(r => ({ y: r.x.mean() }))
+            .derive(r => ({ y: r.x.mean().over() }))
             .sort(r => r.y.desc())
             .take(3)
         expectTypeOf<ReqOf<typeof q>>().toEqualTypeOf<
@@ -182,6 +182,7 @@ describe('requirement tokens of expressions', () => {
             | 'derive'
             | 'col_ref'
             | 'mean'
+            | 'window'
             | 'sort'
             | 'sort_key'
             | 'take'

@@ -89,4 +89,52 @@ export const Take = defineROp({
 })
 export type TakeOp = NodeOf<typeof Take>
 
-export type BuiltinROp = FromOp | FilterOp | DeriveOp | SelectOp | GroupOp | SortOp | TakeOp
+/** The joins that keep the columns of both sides. */
+export type JoinHow = 'inner' | 'left' | 'right' | 'full' | 'cross'
+
+/**
+ * The rows of `left` paired with the rows of `right` where `on` is true. The columns are
+ * `outputs`, expressions over side-tagged column references; they hold the output names and
+ * nullability, so compilers need not recompute them. A cross join has no `on`.
+ */
+export const Join = defineROp({
+    kind: 'join',
+    schema: (
+        args: { left: IROp; right: IROp; on?: IVOp<DTBoolean>; outputs: Exprs },
+        params: { how: JoinHow },
+    ) => {
+        if ((params.how === 'cross') !== (args.on === undefined)) {
+            throw new Error('A cross join has no predicate, and every other join has one')
+        }
+        return exprSchema(args.outputs)
+    },
+})
+export type JoinOp = NodeOf<typeof Join>
+
+type ExistsArgs = { left: IROp; right: IROp; on: IVOp<DTBoolean> }
+
+/** The rows of `left` that match at least one row of `right`, each once. */
+export const SemiJoin = defineROp({
+    kind: 'semi_join',
+    schema: (args: ExistsArgs) => args.left.schema,
+})
+export type SemiJoinOp = NodeOf<typeof SemiJoin>
+
+/** The rows of `left` that match no row of `right`. */
+export const AntiJoin = defineROp({
+    kind: 'anti_join',
+    schema: (args: ExistsArgs) => args.left.schema,
+})
+export type AntiJoinOp = NodeOf<typeof AntiJoin>
+
+export type BuiltinROp =
+    | FromOp
+    | FilterOp
+    | DeriveOp
+    | SelectOp
+    | GroupOp
+    | SortOp
+    | TakeOp
+    | JoinOp
+    | SemiJoinOp
+    | AntiJoinOp

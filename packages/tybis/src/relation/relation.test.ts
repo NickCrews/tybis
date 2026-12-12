@@ -302,11 +302,11 @@ describe('Relation.derive()', () => {
 
     it('overrides an existing column when derive uses same name', () => {
         const q = penguins.derive(r => ({
-            year: r.bill_length_mm.sum(),
+            year: r.bill_length_mm.mul(2),
         }))
         const expectedSchema = {
             species: { typecode: 'string', nullable: true },
-            year: { typecode: 'float', size: 64, nullable: true }, // year is now float64 because sum returns float64
+            year: { typecode: 'float', size: 64, nullable: true },
             bill_length_mm: { typecode: 'float', size: 64, nullable: true },
             active: { typecode: 'boolean', nullable: true },
         }

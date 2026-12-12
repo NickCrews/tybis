@@ -2,8 +2,9 @@ import { type DataType, type InferDtype, type InferrableJsType } from '../dataty
 import * as dt from '../datatype.js'
 import type { InferDataShape } from '../datashape.js'
 import { highestDataShape } from '../datashape.js'
-import { defineVOp, type IVOp, type NodeOf } from '../ir.js'
+import { defineVOp, opMeta, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import { type IVExpr, isVExpr, isVOp } from './core.js'
+import { childVOps, someVOp } from './walk.js'
 
 import * as litOps from './lit.js'
 
@@ -51,6 +52,7 @@ function aggregate<const K extends string, D extends DataType>(
     return defineVOp({
         kind,
         type: (a: Unary<D>) => ({ dtype: out(a), dshape: 'scalar' as const }),
+        meta: { aggregate: true },
     })
 }
 const boolean = () => dt.DTBoolean()
@@ -60,10 +62,16 @@ const highest = (a: Binary) => dt.highestDataType(a.left.dtype, a.right.dtype)
 // Column reference
 // ---------------------------------------------------------------------------
 
-/** A column of the relation the expression is evaluated against. */
+/** Which input of a join a column reference reads. */
+export type JoinSide = 'left' | 'right'
+
+/**
+ * A column of the relation the expression is evaluated against. `side` is set only inside
+ * a join's predicate and outputs, where it says which input the column comes from.
+ */
 export const ColRef = defineVOp({
     kind: 'col_ref',
-    type: (_args: {}, params: { name: string; dtype: DataType }) => ({
+    type: (_args: {}, params: { name: string; dtype: DataType; side?: JoinSide }) => ({
         dtype: params.dtype,
         dshape: 'columnar',
     }),
@@ -83,6 +91,7 @@ export type IsNullOp = NodeOf<typeof IsNull>
 export const CountStar = defineVOp({
     kind: 'count_star',
     type: () => ({ dtype: dt.DTInt(64), dshape: 'scalar' }),
+    meta: { aggregate: true },
 })
 export type CountStarOp = NodeOf<typeof CountStar>
 
@@ -197,6 +206,102 @@ export const SortKey = defineVOp({
 export type SortKeyOp = NodeOf<typeof SortKey>
 
 // ---------------------------------------------------------------------------
+// Coalesce
+// ---------------------------------------------------------------------------
+
+/** The first non-null of `operands`, which share a data type. */
+export const Coalesce = defineVOp({
+    kind: 'coalesce',
+    type: (a: { operands: readonly IVOp[] }, params: { dtype: DataType }) => {
+        if (a.operands.length === 0) throw new Error('coalesce needs at least one operand')
+        return {
+            dtype: params.dtype,
+            dshape: a.operands.map(o => o.dshape).reduce((x, y) => highestDataShape(x, y)),
+        }
+    },
+})
+export type CoalesceOp = NodeOf<typeof Coalesce>
+
+// ---------------------------------------------------------------------------
+// Window functions
+// ---------------------------------------------------------------------------
+
+const ranking = <const K extends string>(kind: K, description: string) =>
+    defineVOp({
+        kind,
+        type: () => ({ dtype: dt.DTInt(64, { nullable: false }), dshape: 'scalar' as const }),
+        meta: { ranking: true, description },
+    })
+/** The row's position in its window, from 1. */
+export const RowNumber = ranking('row_number', "The row's position in its window, from 1")
+export type RowNumberOp = NodeOf<typeof RowNumber>
+/** The row's rank in its window; ties share a rank and the next rank skips. */
+export const Rank = ranking('rank', "The row's rank in its window, with gaps after ties")
+export type RankOp = NodeOf<typeof Rank>
+/** The row's rank in its window; ties share a rank and the next rank does not skip. */
+export const DenseRank = ranking('dense_rank', "The row's rank in its window, without gaps")
+export type DenseRankOp = NodeOf<typeof DenseRank>
+
+/**
+ * `func`, an aggregate or a ranking op, evaluated for each row over the rows with the same
+ * `partitionBy` values, ordered by `orderBy` (`sort_key` ops). One value per row.
+ */
+export const Window = defineVOp({
+    kind: 'window',
+    type: (a: { func: IVOp; partitionBy: readonly IVOp[]; orderBy: readonly IVOp[] }) => {
+        const meta = opMeta(a.func.kind)
+        if (!meta?.aggregate && !meta?.ranking) {
+            throw new Error(
+                `A window function must be an aggregate or a ranking function, got: ${a.func.kind}`,
+            )
+        }
+        if (meta.ranking && a.orderBy.length === 0) {
+            throw new Error(`${a.func.kind}() needs an orderBy`)
+        }
+        const spec = [...a.partitionBy, ...a.orderBy]
+        for (const op of [...childVOps(a.func), ...spec]) {
+            if (someVOp(op, o => o.kind === 'window')) {
+                throw new Error('A window function cannot contain another window function')
+            }
+        }
+        for (const op of spec) {
+            if (someVOp(op, o => Boolean(opMeta(o.kind)?.aggregate))) {
+                throw new Error('partitionBy and orderBy cannot contain an aggregate')
+            }
+        }
+        return { dtype: a.func.dtype, dshape: 'columnar' as const }
+    },
+})
+export type WindowOp = NodeOf<typeof Window>
+
+// ---------------------------------------------------------------------------
+// Subqueries
+// ---------------------------------------------------------------------------
+
+/** The value of a relation with one column and at most one row; null when it has no row. */
+export const ScalarSubquery = defineVOp({
+    kind: 'scalar_subquery',
+    type: (a: { relation: IROp }) => {
+        const dtypes = Object.values(a.relation.schema)
+        if (dtypes.length !== 1) {
+            throw new Error(`A scalar subquery needs one column, got ${dtypes.length}`)
+        }
+        return { dtype: { ...dtypes[0]!, nullable: true }, dshape: 'scalar' as const }
+    },
+})
+export type ScalarSubqueryOp = NodeOf<typeof ScalarSubquery>
+
+/** Whether `operand` equals a value of `relation`, a relation with one column; SQL's `IN (subquery)`. */
+export const InSubquery = defineVOp({
+    kind: 'in_subquery',
+    type: (a: { operand: IVOp; relation: IROp }) => ({
+        dtype: dt.DTBoolean(),
+        dshape: a.operand.dshape,
+    }),
+})
+export type InSubqueryOp = NodeOf<typeof InSubquery>
+
+// ---------------------------------------------------------------------------
 // BuiltinVOp — discriminated union for exhaustive compiler type-checking
 // ---------------------------------------------------------------------------
 
@@ -247,3 +352,10 @@ export type BuiltinVOp =
     | TemporalToStringOp
     // sort keys
     | SortKeyOp
+    | CoalesceOp
+    | WindowOp
+    | RowNumberOp
+    | RankOp
+    | DenseRankOp
+    | ScalarSubqueryOp
+    | InSubqueryOp

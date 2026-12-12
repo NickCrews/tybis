@@ -5,10 +5,16 @@ import {
     type BuiltinVOp,
     type Ctx,
     type IVOp,
+    type IROp,
     type KindsOf,
+    type NodeOf,
     type SupportedOf,
+    someVOp,
 } from 'tybis'
 import { RawSql } from 'tybis-sql-compiler/ops'
+
+/** The names a join gives its inputs, which side-tagged column references use. */
+const JOIN_ALIASES = { left: 'l', right: 'r' } as const
 
 /** Rule kit for PRQL: rules produce PRQL text. Use `prqlKit.on` to write rules for your own ops. */
 export const prqlKit = ruleKit<string, {}>()
@@ -26,9 +32,72 @@ const exprList = (exprs: { readonly [name: string]: IVOp }, c: PrqlCtx, indent: 
         .map(([k, v]) => `${indent}${k} = ${c.compile(v)}`)
         .join(',\n')
 
-/** The PRQL rules. PRQL has no interval literals, so there is no rule for them. */
+const isWindow = (v: IVOp): v is NodeOf<typeof ops.Window> => v.kind === 'window'
+const RANKING = new Set(['row_number', 'rank', 'dense_rank'])
+
+/** A join input: a table name, or a parenthesized pipeline. */
+function joinInput(op: IROp, c: PrqlCtx): string {
+    if (op.kind === 'from') return (op.params['path'] as readonly string[]).map(prqlIdent).join('.')
+    const inner = c
+        .compile(op)
+        .split('\n')
+        .map(line => `  ${line}`)
+        .join('\n')
+    return `(\n${inner}\n)`
+}
+
+/**
+ * A derive with window functions: one PRQL step per derivation, since each window needs its
+ * own `group` and `sort`. A step reads the columns of the steps before it, so a derivation
+ * may not read a column that an earlier one in the same derive replaces.
+ */
+function windowDerive(op: NodeOf<typeof ops.Derive>, c: PrqlCtx): string {
+    const steps: string[] = [c.compile(op.args.source)]
+    const replaced = new Set<string>()
+    for (const [name, v] of Object.entries(op.args.exprs)) {
+        if (someVOp(v, o => o.kind === 'col_ref' && replaced.has(o.params['name'] as string))) {
+            throw new Error(
+                `PRQL: derivation '${name}' reads a column that an earlier derivation of the same derive() replaces`,
+            )
+        }
+        if (name in op.args.source.schema) replaced.add(name)
+        if (!isWindow(v)) {
+            steps.push(`derive {${name} = ${c.compile(v)}}`)
+            continue
+        }
+        const { func, partitionBy, orderBy } = v.args
+        let body = `derive {${name} = ${c.compile(func)}}`
+        // PRQL's default frame in a sorted window is the whole partition; SQL's (and tybis's)
+        // is the rows up to this row's peers. Ranking functions ignore the frame.
+        if (orderBy.length > 0 && !RANKING.has(func.kind)) body = `window range:..0 (${body})`
+        if (orderBy.length > 0)
+            body = `sort {${orderBy.map(k => c.compile(k)).join(', ')}} | ${body}`
+        if (partitionBy.length > 0 || orderBy.length > 0) {
+            body = `group {${partitionBy.map(p => c.compile(p)).join(', ')}} (${body})`
+        }
+        steps.push(body)
+    }
+    return steps.join('\n')
+}
+
+/**
+ * The PRQL rules. PRQL has no interval literals, scalar or `IN` subqueries, or semi and anti
+ * joins, so there are no rules for them.
+ */
 export const PRQL_RULES = [
-    prqlKit.on(ops.ColRef, op => op.params.name),
+    prqlKit.on(ops.ColRef, op =>
+        op.params.side === undefined
+            ? op.params.name
+            : `${JOIN_ALIASES[op.params.side]}.${op.params.name}`,
+    ),
+    prqlKit.on(ops.Coalesce, (op, c) => op.args.operands.map(o => c.compile(o)).join(' ?? ')),
+    prqlKit.on(ops.RowNumber, () => 'row_number this'),
+    // PRQL's rank functions take a column argument that does not affect the result.
+    prqlKit.on(ops.Rank, () => 'rank 0'),
+    prqlKit.on(ops.DenseRank, () => 'rank_dense 0'),
+    prqlKit.on(ops.Window, () => {
+        throw new Error('PRQL has window functions only as a whole column of derive()')
+    }),
     prqlKit.on(ops.IntLiteral, op => String(op.params.value)),
     prqlKit.on(ops.FloatLiteral, op => String(op.params.value)),
     prqlKit.on(ops.StringLiteral, op => prqlString(op.params.value)),
@@ -106,11 +175,31 @@ export const PRQL_RULES = [
         ops.Derive,
         (op, c) => `${c.compile(op.args.source)}\nderive {\n${exprList(op.args.exprs, c, '  ')}\n}`,
     ),
+    prqlKit.on(ops.Derive, windowDerive, op => Object.values(op.args.exprs).some(isWindow)),
     prqlKit.on(
         ops.Select,
         (op, c) => `${c.compile(op.args.source)}\nselect {\n${exprList(op.args.exprs, c, '  ')}\n}`,
     ),
+    prqlKit.on(ops.Join, (op, c) => {
+        const how = op.params.how
+        const left = `from ${JOIN_ALIASES.left} = ${joinInput(op.args.left, c)}`
+        const side = how === 'cross' || how === 'inner' ? '' : ` side:${how}`
+        const on = op.args.on === undefined ? 'true' : `(${c.compile(op.args.on)})`
+        const join = `join${side} ${JOIN_ALIASES.right} = ${joinInput(op.args.right, c)} ${on}`
+        const outputs = Object.entries(op.args.outputs)
+            .map(([name, v]) => {
+                const compiled = c.compile(v)
+                return v.kind === 'col_ref' && v.params['name'] === name
+                    ? `  ${compiled}`
+                    : `  ${name} = ${compiled}`
+            })
+            .join(',\n')
+        return `${left}\n${join}\nselect {\n${outputs}\n}`
+    }),
     prqlKit.on(ops.Group, (op, c) => {
+        if (Object.keys(op.args.keys).length === 0) {
+            return `${c.compile(op.args.source)}\naggregate {\n${exprList(op.args.aggs, c, '  ')}\n}`
+        }
         const keys = Object.entries(op.args.keys)
             .map(([k, v]) => {
                 const compiled = c.compile(v)
@@ -128,12 +217,14 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Take, (op, c) => `${c.compile(op.args.source)}\ntake ${op.params.n}`),
 ] as const
 
-/** Compile error here if a core value op other than an interval literal has no rule. */
+/** The core value ops PRQL cannot express, which therefore have no rule. */
+type Inexpressible = 'interval_literal' | 'scalar_subquery' | 'in_subquery'
+/** Compile error here if any other core value op has no rule. */
 const _exhaustive: [
-    Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | 'interval_literal'>,
+    Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | Inexpressible>,
 ] extends [never]
     ? true
-    : Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | 'interval_literal'> = true
+    : Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | Inexpressible> = true
 void _exhaustive
 
 /** Compiles to PRQL. */
