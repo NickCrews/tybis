@@ -113,38 +113,38 @@ describe('coerceToComparable()', () => {
     it('coerces a JS literal value to an op', () => {
         const target = { typecode: 'float', size: 64, nullable: true } as const
         const result = coerceToComparable(target, 42)
-        expect(result.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
-        expect(result.dshape()).toBe('scalar')
+        expect(result.dtype).toEqual({ typecode: 'float', size: 64, nullable: true })
+        expect(result.dshape).toBe('scalar')
     })
 
     it('coerces a string literal for string target', () => {
         const target = { typecode: 'string', nullable: true } as const
         const result = coerceToComparable(target, 'hello')
-        expect(result.dtype()).toEqual({ typecode: 'string', nullable: true })
-        expect(result.dshape()).toBe('scalar')
+        expect(result.dtype).toEqual({ typecode: 'string', nullable: true })
+        expect(result.dshape).toBe('scalar')
     })
 
     it('accepts a compatible Expr and returns its op', () => {
         const target = { typecode: 'float', size: 64, nullable: true } as const
         const expr = ty.lit(10.5)
         const result = coerceToComparable(target, expr)
-        expect(result.dtype().typecode).toBe('float')
-        expect(result.dshape()).toBe('scalar')
+        expect(result.dtype.typecode).toBe('float')
+        expect(result.dshape).toBe('scalar')
     })
 
     it('accepts a compatible float Expr and returns its op', () => {
         const target = { typecode: 'float', size: 64, nullable: true } as const
         const expr = ty.lit(3.14)
         const result = coerceToComparable(target, expr)
-        expect(result.dtype().typecode).toBe('float')
-        expect(result.dshape()).toBe('scalar')
+        expect(result.dtype.typecode).toBe('float')
+        expect(result.dshape).toBe('scalar')
     })
 
     it('accepts an int Expr when target is float (cross-numeric)', () => {
         const target = { typecode: 'float', size: 64, nullable: true } as const
         const expr = ty.lit(5, 'int32')
         const result = coerceToComparable(target, expr)
-        expect(result.dtype().typecode).toBe('int')
+        expect(result.dtype.typecode).toBe('int')
     })
 
     it('throws when expr dtype is incompatible with target', () => {

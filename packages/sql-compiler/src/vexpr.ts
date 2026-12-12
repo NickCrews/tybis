@@ -1,5 +1,5 @@
-import { DataShape, DataType, vOpToVExpr } from 'tybis'
-import { RawSqlOp } from './ops'
+import { type DataShape, type DataType, type IVOp, vOpToVExpr } from 'tybis'
+import { RawSql } from './ops'
 
 /**
  * Creates a raw SQL expression. The caller must provide the raw SQL string, as well as the expected dtype and dshape of the result.
@@ -20,5 +20,5 @@ export function sql<DT extends DataType, DS extends DataShape>(
     dtype: DT,
     dshape: DS,
 ) {
-    return vOpToVExpr(new RawSqlOp(rawSql, dtype, dshape))
+    return vOpToVExpr(RawSql.make({}, { rawSql, dtype, dshape }) as unknown as IVOp<DT, DS>)
 }

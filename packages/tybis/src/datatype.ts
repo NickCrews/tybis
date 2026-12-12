@@ -321,7 +321,7 @@ export function dtype<T extends IntoDtype>(thing: T): InferDtype<T> {
         return dtypeFromShorthand(thing as DTypeShorthands) as InferDtype<T>
     if (typeof thing === 'object' && thing !== null) {
         if (isVExpr(thing)) return thing.dtype() as InferDtype<T>
-        if (isVOp(thing)) return thing.dtype() as InferDtype<T>
+        if (isVOp(thing)) return thing.dtype as InferDtype<T>
     }
     throw new Error(`Cannot determine dtype of: ${thing}`)
 }

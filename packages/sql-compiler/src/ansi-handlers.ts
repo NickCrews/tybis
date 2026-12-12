@@ -26,7 +26,7 @@ function referencedNames(ops: IVOp[]): Set<string> {
     const names = new Set<string>()
     for (const op of ops) {
         walkVOp(op, o => {
-            if (o.kind === 'col_ref') names.add((o as unknown as { name: string }).name)
+            if (o.kind === 'col_ref') names.add(o.params['name'] as string)
         })
     }
     return names
@@ -54,143 +54,152 @@ function hasWindow(ops: IVOp[]): boolean {
 export const ANSI_V_HANDLERS: VOpHandlers<SqlCompiler> = {
     // ---- Column reference ----
     col_ref(op) {
-        return [(this as SqlCompiler)['quoteIdent'](op.name)]
+        return [(this as SqlCompiler)['quoteIdent'](op.params.name)]
     },
 
     // ---- Literals ----
     int_literal(op) {
-        return [String(op.value)]
+        return [String(op.params.value)]
     },
     float_literal(op) {
-        const v = op.value
+        const v = op.params.value
         if (Number.isNaN(v)) return [`'NaN'`]
         if (!Number.isFinite(v)) return [v > 0 ? `'Infinity'` : `'-Infinity'`]
         return [String(v)]
     },
     string_literal(op) {
-        return [param(op.value)]
+        return [param(op.params.value)]
     },
     boolean_literal(op) {
-        return [op.value ? 'TRUE' : 'FALSE']
+        return [op.params.value ? 'TRUE' : 'FALSE']
     },
     null_literal(_op) {
         return ['NULL']
     },
     timestamp_literal(op) {
-        return [param(op.value.toISOString())]
+        return [param(op.params.value)]
     },
     date_literal(op) {
-        return [param(op.value)]
+        return [param(op.params.value)]
     },
     time_literal(op) {
-        return [param(op.value)]
+        return [param(op.params.value)]
     },
     interval_literal(op) {
-        return [param(op.value)]
+        return [param(op.params.value)]
     },
     uuid_literal(op) {
-        return [param(op.value)]
+        return [param(op.params.value)]
     },
 
     // ---- Generic ----
     is_null(op) {
-        return f`${this.compileVOp(op.operand as SqlVOp)} IS NULL`
+        return f`${this.compileVOp(op.args.operand as SqlVOp)} IS NULL`
     },
     is_not_null(op) {
-        return f`${this.compileVOp(op.operand as SqlVOp)} IS NOT NULL`
+        return f`${this.compileVOp(op.args.operand as SqlVOp)} IS NOT NULL`
     },
     count_star(_op) {
         return ['COUNT(*)']
     },
     count(op) {
-        return f`COUNT(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`COUNT(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
     raw_sql(op) {
-        return [op.rawSql]
+        return [op.params.rawSql]
     },
 
     // ---- Comparison ----
     eq(op) {
-        return infix(this, op.left as SqlVOp, '=', op.right as SqlVOp)
+        return infix(this, op.args.left as SqlVOp, '=', op.args.right as SqlVOp)
     },
     gt(op) {
-        return infix(this, op.left as SqlVOp, '>', op.right as SqlVOp)
+        return infix(this, op.args.left as SqlVOp, '>', op.args.right as SqlVOp)
     },
     ge(op) {
-        return infix(this, op.left as SqlVOp, '>=', op.right as SqlVOp)
+        return infix(this, op.args.left as SqlVOp, '>=', op.args.right as SqlVOp)
     },
     lt(op) {
-        return infix(this, op.left as SqlVOp, '<', op.right as SqlVOp)
+        return infix(this, op.args.left as SqlVOp, '<', op.args.right as SqlVOp)
     },
     le(op) {
-        return infix(this, op.left as SqlVOp, '<=', op.right as SqlVOp)
+        return infix(this, op.args.left as SqlVOp, '<=', op.args.right as SqlVOp)
     },
     min(op) {
-        return f`MIN(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`MIN(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
     max(op) {
-        return f`MAX(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`MAX(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
 
     // ---- Boolean logic ----
     not(op) {
-        return f`NOT ${paren(this.compileVOp(op.operand as SqlVOp))}`
+        return f`NOT ${paren(this.compileVOp(op.args.operand as SqlVOp))}`
     },
     and(op) {
-        const l = paren(this.compileVOp(op.left as SqlVOp))
-        const r = paren(this.compileVOp(op.right as SqlVOp))
+        const l = paren(this.compileVOp(op.args.left as SqlVOp))
+        const r = paren(this.compileVOp(op.args.right as SqlVOp))
         return f`${l} AND ${r}`
     },
     or(op) {
-        const l = paren(this.compileVOp(op.left as SqlVOp))
-        const r = paren(this.compileVOp(op.right as SqlVOp))
+        const l = paren(this.compileVOp(op.args.left as SqlVOp))
+        const r = paren(this.compileVOp(op.args.right as SqlVOp))
         return f`${l} OR ${r}`
     },
 
     // ---- Arithmetic ----
     add(op) {
-        return paren(infix(this, op.left as SqlVOp, '+', op.right as SqlVOp))
+        return paren(infix(this, op.args.left as SqlVOp, '+', op.args.right as SqlVOp))
     },
     sub(op) {
-        return paren(infix(this, op.left as SqlVOp, '-', op.right as SqlVOp))
+        return paren(infix(this, op.args.left as SqlVOp, '-', op.args.right as SqlVOp))
     },
     mul(op) {
-        return paren(infix(this, op.left as SqlVOp, '*', op.right as SqlVOp))
+        return paren(infix(this, op.args.left as SqlVOp, '*', op.args.right as SqlVOp))
     },
     div(op) {
-        return paren(infix(this, op.left as SqlVOp, '/', op.right as SqlVOp))
+        return paren(infix(this, op.args.left as SqlVOp, '/', op.args.right as SqlVOp))
     },
     sum(op) {
-        return f`SUM(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`SUM(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
     mean(op) {
-        return f`AVG(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`AVG(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
 
     // ---- String ----
     upper(op) {
-        return f`UPPER(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`UPPER(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
     lower(op) {
-        return f`LOWER(${this.compileVOp(op.operand as SqlVOp)})`
+        return f`LOWER(${this.compileVOp(op.args.operand as SqlVOp)})`
     },
     contains(op) {
-        return f`POSITION(${this.compileVOp(op.pattern as SqlVOp)} IN ${this.compileVOp(op.operand as SqlVOp)}) > 0`
+        return f`POSITION(${this.compileVOp(op.args.pattern as SqlVOp)} IN ${this.compileVOp(op.args.operand as SqlVOp)}) > 0`
     },
     starts_with(op) {
-        const operand = this.compileVOp(op.operand as SqlVOp)
-        const prefix = this.compileVOp(op.prefix as SqlVOp)
+        const operand = this.compileVOp(op.args.operand as SqlVOp)
+        const prefix = this.compileVOp(op.args.prefix as SqlVOp)
         return f`SUBSTRING(${operand} FROM 1 FOR LENGTH(${prefix})) = ${prefix}`
     },
     ends_with(op) {
-        const operand = this.compileVOp(op.operand as SqlVOp)
-        const suffix = this.compileVOp(op.suffix as SqlVOp)
+        const operand = this.compileVOp(op.args.operand as SqlVOp)
+        const suffix = this.compileVOp(op.args.suffix as SqlVOp)
         return f`SUBSTRING(${operand} FROM LENGTH(${operand}) - LENGTH(${suffix}) + 1) = ${suffix}`
+    },
+
+    // ---- Sort keys ----
+    sort_key(op) {
+        const inner = this.compileVOp(op.args.operand as SqlVOp)
+        const withDir: Sql = op.params.direction === 'desc' ? f`${inner} DESC` : inner
+        if (op.params.nulls === 'first') return f`${withDir} NULLS FIRST`
+        if (op.params.nulls === 'last') return f`${withDir} NULLS LAST`
+        return withDir
     },
 
     // ---- Temporal ----
     temporal_to_string(op) {
-        return f`TO_CHAR(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
+        return f`TO_CHAR(${this.compileVOp(op.args.operand as SqlVOp)}, ${[param(op.params.format)]})`
     },
 } satisfies VOpHandlers<SqlCompiler>
 
@@ -209,22 +218,22 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
         const lvl = ctx.current
         // WHERE runs before the SELECT list and before LIMIT, so it cannot follow
         // a group, an explicit select, a limit, or read a column derived at this level.
-        const condition = op.condition as IVOp
+        const condition = op.args.condition
         if (
             lvl.group ||
             lvl.select ||
             lvl.limit !== undefined ||
             readsDerivedName(lvl, [condition])
         ) {
-            const sourceSchema = op.source.schema()
+            const sourceSchema = op.args.source.schema
             closeLevel(ctx, sourceSchema)
         }
-        ctx.current.filters.push(op.condition)
+        ctx.current.filters.push(op.args.condition)
     },
 
     derive(op, ctx) {
         const lvl = ctx.current
-        const exprs = op.derivations.map(([, v]: [string, IVOp]) => v)
+        const exprs = Object.values(op.args.exprs)
         // A window computed after a LIMIT must only see the limited rows.
         if (
             lvl.group ||
@@ -232,56 +241,56 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
             readsDerivedName(lvl, exprs) ||
             (lvl.limit !== undefined && hasWindow(exprs))
         ) {
-            const sourceSchema = op.source.schema()
+            const sourceSchema = op.args.source.schema
             closeLevel(ctx, sourceSchema)
         }
-        for (const pair of op.derivations) {
+        for (const pair of Object.entries(op.args.exprs)) {
             ctx.current.derives.push(pair)
         }
     },
 
     select(op, ctx) {
         const lvl = ctx.current
-        const exprs = op.selections.map(([, v]: [string, IVOp]) => v)
+        const exprs = Object.values(op.args.exprs)
         if (
             lvl.group ||
             lvl.derives.length > 0 ||
             lvl.select ||
             (lvl.limit !== undefined && hasWindow(exprs))
         ) {
-            const sourceSchema = op.source.schema()
+            const sourceSchema = op.args.source.schema
             closeLevel(ctx, sourceSchema)
         }
-        ctx.current.select = op.selections.slice()
+        ctx.current.select = Object.entries(op.args.exprs)
     },
 
     group(op, ctx) {
         const lvl = ctx.current
         if (lvl.group || lvl.derives.length > 0 || lvl.select || lvl.limit !== undefined) {
-            const sourceSchema = op.source.schema()
+            const sourceSchema = op.args.source.schema
             closeLevel(ctx, sourceSchema)
         }
         ctx.current.group = {
-            keys: op.keys.slice(),
-            aggs: op.aggregations.slice(),
+            keys: Object.entries(op.args.keys),
+            aggs: Object.entries(op.args.aggs),
         }
     },
 
     sort(op, ctx) {
         const lvl = ctx.current
         if (lvl.limit !== undefined) {
-            const sourceSchema = op.source.schema()
+            const sourceSchema = op.args.source.schema
             closeLevel(ctx, sourceSchema)
         }
-        ctx.current.sort = op.keys.slice()
+        ctx.current.sort = op.args.keys.slice()
     },
 
     take(op, ctx) {
         const lvl = ctx.current
         if (lvl.limit !== undefined) {
-            const sourceSchema = op.source.schema()
+            const sourceSchema = op.args.source.schema
             closeLevel(ctx, sourceSchema)
         }
-        ctx.current.limit = op.n
+        ctx.current.limit = op.params.n
     },
 } satisfies ROpPlanHandlers<SqlCompiler>

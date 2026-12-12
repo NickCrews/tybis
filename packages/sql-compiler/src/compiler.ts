@@ -1,14 +1,13 @@
-import { type BuiltinROp, type BuiltinVOp, type Compiler, type Schema, type IROp } from 'tybis'
+import {
+    type BuiltinROp,
+    type BuiltinVOp,
+    type Compiler,
+    type Schema,
+    type IROp,
+    type IVOp,
+} from 'tybis'
 
 import { RawSqlOp } from './ops.js'
-
-// SortSpec and IVOp aren't re-exported from `tybis` root; use a structural type.
-type IVOpLike = { readonly kind: string }
-interface SortSpecLike {
-    readonly op: IVOpLike
-    readonly direction: 'asc' | 'desc'
-    readonly nulls?: 'first' | 'last' | undefined
-}
 
 /**
  * Full op set the SQL compilers know how to compile: every builtin tybis op
@@ -59,11 +58,12 @@ export interface QueryLevel {
     from: LevelSource
     /** Schema visible at the start of this level — used for derive-shadow detection. */
     derivesSourceSchema?: Schema
-    filters: IVOpLike[]
-    derives: [string, IVOpLike][]
-    select?: [string, IVOpLike][]
-    group?: { keys: [string, IVOpLike][]; aggs: [string, IVOpLike][] }
-    sort?: SortSpecLike[]
+    filters: IVOp[]
+    derives: [string, IVOp][]
+    select?: [string, IVOp][]
+    group?: { keys: [string, IVOp][]; aggs: [string, IVOp][] }
+    /** `sort_key` ops. */
+    sort?: IVOp[]
     limit?: number
 }
 
@@ -135,7 +135,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
         const ctx: PlannerCtx = {
             levels: [],
-            current: newLevel({ kind: 'table', path: head.path }, head.schema()),
+            current: newLevel({ kind: 'table', path: head.params.path }, head.schema),
             cteCounter: 0,
         }
         for (let i = 1; i < chain.length; i++) {
@@ -215,13 +215,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
 
         if (level.sort && level.sort.length > 0) {
-            const items: Sql[] = level.sort.map(s => {
-                const inner = this.compileVOp(s.op as SqlVOp)
-                const withDir: Sql = s.direction === 'desc' ? f`${inner} DESC` : inner
-                if (s.nulls === 'first') return f`${withDir} NULLS FIRST`
-                if (s.nulls === 'last') return f`${withDir} NULLS LAST`
-                return withDir
-            })
+            const items: Sql[] = level.sort.map(s => this.compileVOp(s as SqlVOp))
             parts.push(f` ORDER BY `)
             parts.push(joinSql(items, ', '))
         }
@@ -305,8 +299,8 @@ function flattenChain(rootOp: BuiltinROp): BuiltinROp[] {
     while (cur) {
         out.push(cur)
         if (cur.kind === 'from') break
-        // All non-from ROps have a `source` field of type IROp.
-        cur = (cur as unknown as { source: BuiltinROp }).source
+        // Every builtin ROp except `from` has a `source` slot.
+        cur = cur.args.source as BuiltinROp
     }
     out.reverse()
     return out

@@ -21,16 +21,16 @@ export const meta: UseCaseMeta = {
 
 // --- @stats ---
 type F64 = ty.DTFloat<64>
-class VarPopOp extends ty.BaseVOp<F64, 'scalar'> {
-    readonly kind = '@stats/var_pop' as const
-    constructor(readonly x: ty.IVOp<F64>) {
-        super(ty.dtype('float64') as F64, 'scalar')
-    }
-}
-const varPop = (x: ty.IVExpr<F64>) => ty.vOpToVExpr(new VarPopOp(x.toOp()))
+const VarPop = ty.defineVOp({
+    kind: '@stats/var_pop',
+    type: (_args: { x: ty.IVOp<F64> }) => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
+})
+type VarPopOp = ty.NodeOf<typeof VarPop>
+const varPop = (x: ty.IVExpr<F64>) =>
+    ty.vOpToVExpr(VarPop.make({ x: x.toOp() }, {}) as ty.IVOp<F64, 'scalar'>)
 /** var_pop(x) = mean(x*x) - mean(x)*mean(x), as core ops. */
 const lowerVarPop = (op: VarPopOp) => {
-    const x = ty.vOpToVExpr(op.x)
+    const x = ty.vOpToVExpr(op.args.x)
     return x.mul(x).mean().sub(x.mean().mul(x.mean())).toOp()
 }
 
@@ -49,7 +49,7 @@ class MyDuckdb extends DuckDbSqlCompiler {
         ...duckdbHandlers,
         '@stats/var_pop'(this: MyDuckdb, op: VarPopOp) {
             return this.version >= 1
-                ? f`var_pop(${this.compileVOp(op.x as SqlVOp)})`
+                ? f`var_pop(${this.compileVOp(op.args.x as SqlVOp)})`
                 : this.compileVOp(lowerVarPop(op) as SqlVOp)
         },
     } as VOpHandlers<SqlCompiler>

@@ -1,117 +1,77 @@
 import { describe, it, expect } from 'vitest'
-import { isVOp, isVExpr, IsVOpSymbol, IsVExprSymbol } from './core.js'
+import { isVOp, isVExpr } from './core.js'
 import * as ty from '../index.js'
-import * as ops from './ops.js'
-import { FloatLiteralOp, IntLiteralOp, StringLiteralOp } from './lit.js'
 
-describe('isOp()', () => {
-    describe('symbol-based detection', () => {
-        it('returns true for objects with IsOpSymbol = true', () => {
-            const op = new FloatLiteralOp(42)
-            expect(isVOp(op)).toBe(true)
-        })
+const node = (extra: object) => ({ kind: 'fake_op', args: {}, params: {}, ...extra })
 
-        it('returns false for objects with IsOpSymbol = false', () => {
-            const fakeOp = {
-                [IsVOpSymbol]: false,
-                kind: 'fake',
-                dtype: () => ({ typecode: 'float', size: 64, nullable: true }),
-                dshape: () => 'scalar',
-            }
-            expect(isVOp(fakeOp)).toBe(false)
-        })
+describe('isVOp()', () => {
+    it('returns true for a node with kind, args, params, a valid dtype and a valid dshape', () => {
+        expect(
+            isVOp(node({ dtype: { typecode: 'string', nullable: true }, dshape: 'scalar' })),
+        ).toBe(true)
     })
 
-    describe('fallback duck-type detection', () => {
-        it('returns true for objects with kind, valid dtype(), valid dshape()', () => {
-            const obj = {
-                kind: 'fake_op',
-                dtype: () => ({ typecode: 'string', nullable: true }),
-                dshape: () => 'scalar',
-            }
-            expect(isVOp(obj)).toBe(true)
+    it('returns false when kind is missing', () => {
+        const { kind: _, ...obj } = node({
+            dtype: { typecode: 'string', nullable: true },
+            dshape: 'scalar',
         })
-
-        it('returns false when kind is missing', () => {
-            const obj = {
-                dtype: () => ({ typecode: 'string', nullable: true }),
-                dshape: () => 'scalar',
-            }
-            expect(isVOp(obj)).toBe(false)
-        })
-
-        it('returns false when dtype() returns an invalid datatype', () => {
-            const obj = {
-                kind: 'fake',
-                dtype: () => ({ typecode: 'unknown_type' }),
-                dshape: () => 'scalar',
-            }
-            expect(isVOp(obj)).toBe(false)
-        })
-
-        it('returns false when dshape() returns an invalid shape', () => {
-            const obj = {
-                kind: 'fake',
-                dtype: () => ({ typecode: 'string', nullable: true }),
-                dshape: () => 'invalid_shape',
-            }
-            expect(isVOp(obj)).toBe(false)
-        })
-
-        it('returns false for null', () => {
-            expect(isVOp(null)).toBe(false)
-        })
-
-        it('returns false for primitives', () => {
-            expect(isVOp(42)).toBe(false)
-            expect(isVOp('hello')).toBe(false)
-            expect(isVOp(true)).toBe(false)
-            expect(isVOp(undefined)).toBe(false)
-        })
-
-        it('returns false for plain objects missing dtype/dshape', () => {
-            expect(isVOp({})).toBe(false)
-        })
+        expect(isVOp(obj)).toBe(false)
     })
 
-    describe('with real ops', () => {
-        it('recognizes ColRefOp', () => {
-            expect(isVOp(new ops.ColRefOp('name', 'string'))).toBe(true)
+    it('returns false when args or params is missing', () => {
+        const { args: _, ...noArgs } = node({
+            dtype: { typecode: 'string', nullable: true },
+            dshape: 'scalar',
         })
+        expect(isVOp(noArgs)).toBe(false)
+        const { params: __, ...noParams } = node({
+            dtype: { typecode: 'string', nullable: true },
+            dshape: 'scalar',
+        })
+        expect(isVOp(noParams)).toBe(false)
+    })
 
-        it('recognizes IntLiteralOp', () => {
-            expect(isVOp(new IntLiteralOp(10))).toBe(true)
-        })
+    it('returns false when dtype is an invalid datatype', () => {
+        expect(isVOp(node({ dtype: { typecode: 'unknown_type' }, dshape: 'scalar' }))).toBe(false)
+    })
 
-        it('recognizes StringLiteralOp', () => {
-            expect(isVOp(new StringLiteralOp('hello'))).toBe(true)
-        })
+    it('returns false when dshape is an invalid shape', () => {
+        expect(
+            isVOp(node({ dtype: { typecode: 'string', nullable: true }, dshape: 'invalid_shape' })),
+        ).toBe(false)
+    })
+
+    it('returns false for null, primitives and empty objects', () => {
+        expect(isVOp(null)).toBe(false)
+        expect(isVOp(42)).toBe(false)
+        expect(isVOp('hello')).toBe(false)
+        expect(isVOp(undefined)).toBe(false)
+        expect(isVOp({})).toBe(false)
+    })
+
+    it('recognizes real ops', () => {
+        expect(isVOp(ty.col('name', 'string').toOp())).toBe(true)
+        expect(isVOp(ty.lit(10, 'int64').toOp())).toBe(true)
+        expect(isVOp(ty.lit('hello').toOp())).toBe(true)
+    })
+
+    it('recognizes an op after a JSON round trip', () => {
+        const op = ty.col('x', 'float64').add(1).toOp()
+        expect(isVOp(JSON.parse(JSON.stringify(op)))).toBe(true)
     })
 
     it('does not recognize an Expr as an Op', () => {
-        const result = isVOp(ty.lit(42))
-        expect(result).toBe(false)
+        expect(isVOp(ty.lit(42))).toBe(false)
+    })
+
+    it('does not recognize a relational op as a value op', () => {
+        expect(isVOp(ty.table('t', { a: 'int64' })._op)).toBe(false)
     })
 })
 
 describe('isExpr()', () => {
-    describe('symbol-based detection', () => {
-        it('returns true for objects with IsExprSymbol = true', () => {
-            const expr = ty.lit('hello')
-            expect(isVExpr(expr)).toBe(true)
-        })
-
-        it('returns false for objects with IsExprSymbol = false', () => {
-            const fakeExpr = {
-                [IsVExprSymbol]: false,
-                dtype: () => ({ typecode: 'string', nullable: true }),
-                dshape: () => 'scalar',
-            }
-            expect(isVExpr(fakeExpr)).toBe(false)
-        })
-    })
-
-    describe('fallback duck-type detection', () => {
+    describe('duck-type detection', () => {
         it('returns false for objects with valid dtype() and valid dshape() but missing toOp()', () => {
             const obj = {
                 dtype: () => ({ typecode: 'boolean', nullable: true }),
@@ -124,7 +84,7 @@ describe('isExpr()', () => {
             const obj = {
                 dtype: () => ({ typecode: 'string', nullable: true }),
                 dshape: () => 'columnar',
-                toOp: () => new StringLiteralOp('test'),
+                toOp: () => ty.lit('test').toOp(),
             }
             expect(isVExpr(obj)).toBe(true)
         })

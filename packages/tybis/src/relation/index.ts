@@ -1,13 +1,19 @@
-export { IsROpSymbol, type IROp } from './irop.js'
+export { type IROp, isROp } from './irop.js'
 export {
-    BaseROp,
-    FilterOp,
-    GroupOp,
-    DeriveOp,
-    SelectOp,
-    SortOp,
-    TakeOp,
-    FromOp,
+    From,
+    Filter,
+    Derive,
+    Select,
+    Group,
+    Sort,
+    Take,
+    type FromOp,
+    type FilterOp,
+    type GroupOp,
+    type DeriveOp,
+    type SelectOp,
+    type SortOp,
+    type TakeOp,
     type TablePath,
     type BuiltinROp,
 } from './rops.js'

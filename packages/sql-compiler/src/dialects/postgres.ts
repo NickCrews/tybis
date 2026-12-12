@@ -6,17 +6,17 @@ export class PostgresSqlCompiler extends SqlCompiler {
     readonly vHandlers: VOpHandlers<SqlCompiler> = {
         ...ANSI_V_HANDLERS,
         contains(op) {
-            return f`strpos(${this.compileVOp(op.operand as SqlVOp)}, ${this.compileVOp(op.pattern as SqlVOp)}) > 0`
+            return f`strpos(${this.compileVOp(op.args.operand as SqlVOp)}, ${this.compileVOp(op.args.pattern as SqlVOp)}) > 0`
         },
         starts_with(op) {
-            return f`starts_with(${this.compileVOp(op.operand as SqlVOp)}, ${this.compileVOp(op.prefix as SqlVOp)})`
+            return f`starts_with(${this.compileVOp(op.args.operand as SqlVOp)}, ${this.compileVOp(op.args.prefix as SqlVOp)})`
         },
         ends_with(op) {
-            const suffix = this.compileVOp(op.suffix as SqlVOp)
-            return f`right(${this.compileVOp(op.operand as SqlVOp)}, length(${suffix})) = ${suffix}`
+            const suffix = this.compileVOp(op.args.suffix as SqlVOp)
+            return f`right(${this.compileVOp(op.args.operand as SqlVOp)}, length(${suffix})) = ${suffix}`
         },
         temporal_to_string(op) {
-            return f`to_char(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
+            return f`to_char(${this.compileVOp(op.args.operand as SqlVOp)}, ${[param(op.params.format)]})`
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS

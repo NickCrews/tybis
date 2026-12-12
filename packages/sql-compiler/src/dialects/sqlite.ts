@@ -6,20 +6,20 @@ export class SqliteSqlCompiler extends SqlCompiler {
     readonly vHandlers: VOpHandlers<SqlCompiler> = {
         ...ANSI_V_HANDLERS,
         contains(op) {
-            return f`instr(${this.compileVOp(op.operand as SqlVOp)}, ${this.compileVOp(op.pattern as SqlVOp)}) > 0`
+            return f`instr(${this.compileVOp(op.args.operand as SqlVOp)}, ${this.compileVOp(op.args.pattern as SqlVOp)}) > 0`
         },
         starts_with(op) {
-            const operand = this.compileVOp(op.operand as SqlVOp)
-            const prefix = this.compileVOp(op.prefix as SqlVOp)
+            const operand = this.compileVOp(op.args.operand as SqlVOp)
+            const prefix = this.compileVOp(op.args.prefix as SqlVOp)
             return f`substr(${operand}, 1, length(${prefix})) = ${prefix}`
         },
         ends_with(op) {
-            const operand = this.compileVOp(op.operand as SqlVOp)
-            const suffix = this.compileVOp(op.suffix as SqlVOp)
+            const operand = this.compileVOp(op.args.operand as SqlVOp)
+            const suffix = this.compileVOp(op.args.suffix as SqlVOp)
             return f`substr(${operand}, length(${operand}) - length(${suffix}) + 1) = ${suffix}`
         },
         temporal_to_string(op) {
-            return f`strftime(${[param(op.format)]}, ${this.compileVOp(op.operand as SqlVOp)})`
+            return f`strftime(${[param(op.params.format)]}, ${this.compileVOp(op.args.operand as SqlVOp)})`
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS

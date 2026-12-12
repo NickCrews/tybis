@@ -33,16 +33,23 @@ describe('ty.table()', () => {
         const sch = { id: 'int32' } as const
 
         it('treats a string as a single identifier', () => {
-            expect(ty.table('penguins', sch)._op.path).toEqual(['penguins'])
+            expect(ty.table('penguins', sch)._op.params.path).toEqual(['penguins'])
         })
 
         it('accepts an array of identifiers', () => {
-            expect(ty.table(['myschema', 'mytable'], sch)._op.path).toEqual(['myschema', 'mytable'])
-            expect(ty.table(['cat', 'db', 'tbl'], sch)._op.path).toEqual(['cat', 'db', 'tbl'])
+            expect(ty.table(['myschema', 'mytable'], sch)._op.params.path).toEqual([
+                'myschema',
+                'mytable',
+            ])
+            expect(ty.table(['cat', 'db', 'tbl'], sch)._op.params.path).toEqual([
+                'cat',
+                'db',
+                'tbl',
+            ])
         })
 
         it('keeps dots inside array parts', () => {
-            expect(ty.table(['my.table'], sch)._op.path).toEqual(['my.table'])
+            expect(ty.table(['my.table'], sch)._op.params.path).toEqual(['my.table'])
         })
 
         it('rejects a string containing a dot', () => {
@@ -262,7 +269,7 @@ describe('Relation.select()', () => {
 describe('Relation.take()', () => {
     it('throws for negative n', () => {
         expect(() => penguins.take(-1)).toThrow(
-            'TakeOp requires a non-negative integer for n, got -1',
+            'take requires a non-negative integer for n, got -1',
         )
     })
 

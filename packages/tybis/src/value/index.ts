@@ -1,6 +1,5 @@
 export type { BuiltinVOp } from './ops.js'
-export { IsVOpSymbol, IsVExprSymbol, isVOp, isVExpr, type IVExpr, type IVOp } from './core.js'
-export { BaseVOp } from './base-op.js'
+export { isVOp, isVExpr, type IVExpr, type IVOp } from './core.js'
 export {
     type VExpr,
     BaseVExpr,
