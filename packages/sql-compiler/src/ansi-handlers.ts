@@ -3,9 +3,11 @@ import {
     type SqlVOp,
     type VOpHandlers,
     type SqlCompiler,
+    type QueryLevel,
     closeLevel,
 } from './compiler.js'
 import { f, param, type Sql } from './types.js'
+import { walkVOp, someVOp, type IVOp } from 'tybis'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -17,6 +19,28 @@ function infix(self: SqlCompiler, left: SqlVOp, op: string, right: SqlVOp): Sql 
 
 function paren(s: Sql): Sql {
     return f`(${s})`
+}
+
+/** Names of the columns that `ops` read. */
+function referencedNames(ops: IVOp[]): Set<string> {
+    const names = new Set<string>()
+    for (const op of ops) {
+        walkVOp(op, o => {
+            if (o.kind === 'col_ref') names.add((o as unknown as { name: string }).name)
+        })
+    }
+    return names
+}
+
+/** Whether any of `ops` reads a column that `level` derives: SQL cannot see those names in the same SELECT. */
+function readsDerivedName(level: QueryLevel, ops: IVOp[]): boolean {
+    if (level.derives.length === 0) return false
+    const names = referencedNames(ops)
+    return level.derives.some(([name]) => names.has(name))
+}
+
+function hasWindow(ops: IVOp[]): boolean {
+    return ops.some(op => someVOp(op, o => o.kind === 'window'))
 }
 
 // ---------------------------------------------------------------------------
@@ -183,8 +207,15 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
 
     filter(op, ctx) {
         const lvl = ctx.current
-        // Boundary: filter cannot follow group or an explicit select.
-        if (lvl.group || lvl.select) {
+        // WHERE runs before the SELECT list and before LIMIT, so it cannot follow
+        // a group, an explicit select, a limit, or read a column derived at this level.
+        const condition = op.condition as IVOp
+        if (
+            lvl.group ||
+            lvl.select ||
+            lvl.limit !== undefined ||
+            readsDerivedName(lvl, [condition])
+        ) {
             const sourceSchema = op.source.schema()
             closeLevel(ctx, sourceSchema)
         }
@@ -193,7 +224,14 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
 
     derive(op, ctx) {
         const lvl = ctx.current
-        if (lvl.group || lvl.select) {
+        const exprs = op.derivations.map(([, v]: [string, IVOp]) => v)
+        // A window computed after a LIMIT must only see the limited rows.
+        if (
+            lvl.group ||
+            lvl.select ||
+            readsDerivedName(lvl, exprs) ||
+            (lvl.limit !== undefined && hasWindow(exprs))
+        ) {
             const sourceSchema = op.source.schema()
             closeLevel(ctx, sourceSchema)
         }
@@ -204,7 +242,13 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
 
     select(op, ctx) {
         const lvl = ctx.current
-        if (lvl.group || lvl.derives.length > 0 || lvl.select) {
+        const exprs = op.selections.map(([, v]: [string, IVOp]) => v)
+        if (
+            lvl.group ||
+            lvl.derives.length > 0 ||
+            lvl.select ||
+            (lvl.limit !== undefined && hasWindow(exprs))
+        ) {
             const sourceSchema = op.source.schema()
             closeLevel(ctx, sourceSchema)
         }
@@ -213,7 +257,7 @@ export const ANSI_R_HANDLERS: ROpPlanHandlers<SqlCompiler> = {
 
     group(op, ctx) {
         const lvl = ctx.current
-        if (lvl.group || lvl.derives.length > 0 || lvl.select) {
+        if (lvl.group || lvl.derives.length > 0 || lvl.select || lvl.limit !== undefined) {
             const sourceSchema = op.source.schema()
             closeLevel(ctx, sourceSchema)
         }

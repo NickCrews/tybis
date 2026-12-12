@@ -23,6 +23,9 @@ export {
     type VExpr,
     type IVOp,
     type BuiltinVOp,
+    childVOps,
+    walkVOp,
+    someVOp,
 } from './value/index.js'
 export {
     dtype,

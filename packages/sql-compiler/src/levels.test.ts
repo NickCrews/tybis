@@ -194,4 +194,70 @@ describe('Level-boundary planner rules', () => {
           }
         `)
     })
+
+    it('FROM + TAKE + FILTER -> CTE chain (the filter sees only the taken rows)', () => {
+        const q = penguins.take(10).filter(r => r.year.gt(2000))
+        expect(compileR(q)).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "WITH _cte_0 AS (SELECT * FROM "penguins" LIMIT 10) SELECT * FROM _cte_0 WHERE "year" > 2000",
+          }
+        `)
+    })
+
+    it('FROM + TAKE + GROUP -> CTE chain (the group sees only the taken rows)', () => {
+        const q = penguins.take(10).groupBy({ species: true }).agg({ n: ty.count() })
+        expect(compileR(q)).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "WITH _cte_0 AS (SELECT * FROM "penguins" LIMIT 10) SELECT "species", COUNT(*) AS "n" FROM _cte_0 GROUP BY "species"",
+          }
+        `)
+    })
+
+    it('FROM + DERIVE + DERIVE reading the first derive -> CTE chain', () => {
+        const q = penguins
+            .derive(r => ({ bl_cm: r.bill_length_mm.div(10) }))
+            .derive(r => ({ bl_dm: r.bl_cm.div(10) }))
+        expect(compileR(q)).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "WITH _cte_0 AS (SELECT *, ("bill_length_mm" / 10) AS "bl_cm" FROM "penguins") SELECT *, ("bl_cm" / 10) AS "bl_dm" FROM _cte_0",
+          }
+        `)
+    })
+
+    it('FROM + DERIVE + DERIVE not reading the first derive -> single SELECT', () => {
+        const q = penguins
+            .derive(r => ({ bl_cm: r.bill_length_mm.div(10) }))
+            .derive(r => ({ next_year: r.year.add(1) }))
+        expect(compileR(q)).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "SELECT *, ("bill_length_mm" / 10) AS "bl_cm", ("year" + 1) AS "next_year" FROM "penguins"",
+          }
+        `)
+    })
+
+    it('FROM + DERIVE + FILTER on the derived column -> CTE chain', () => {
+        const q = penguins
+            .derive(r => ({ bl_cm: r.bill_length_mm.div(10) }))
+            .filter(r => r.bl_cm.gt(4))
+        expect(compileR(q)).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "WITH _cte_0 AS (SELECT *, ("bill_length_mm" / 10) AS "bl_cm" FROM "penguins") SELECT * FROM _cte_0 WHERE "bl_cm" > 4",
+          }
+        `)
+    })
+
+    it('FROM + DERIVE shadowing + FILTER on the shadowed name -> CTE chain', () => {
+        const q = penguins.derive(r => ({ year: r.year.add(1) })).filter(r => r.year.gt(2000))
+        expect(compileR(q)).toMatchInlineSnapshot(`
+          {
+            "params": [],
+            "sql": "WITH _cte_0 AS (SELECT "species", "bill_length_mm", ("year" + 1) AS "year" FROM "penguins") SELECT * FROM _cte_0 WHERE "year" > 2000",
+          }
+        `)
+    })
 })

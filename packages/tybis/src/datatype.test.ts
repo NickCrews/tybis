@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { expectTypeOf } from 'expect-type'
+import type * as dt from './datatype.js'
 import {
     isValidDataType,
     highestDataType,
@@ -350,5 +351,21 @@ describe('JSTypeFromDtype', () => {
         expectTypeOf<
             JSTypeFromDtype<{ typecode: 'custom'; meta: unknown; nullable: true }>
         >().toEqualTypeOf<unknown>()
+    })
+})
+
+describe('HighestDataType', () => {
+    it('ignores nullability', () => {
+        expectTypeOf<
+            dt.HighestDataType<
+                [
+                    { typecode: 'int'; size: 32; nullable: false },
+                    { typecode: 'float'; size: 64; nullable: true },
+                ]
+            >
+        >().toEqualTypeOf<dt.DTFloat<64>>()
+        expectTypeOf<
+            dt.HighestDataType<[{ typecode: 'int'; size: 32; nullable: true }, dt.DTInt<8>]>
+        >().toEqualTypeOf<dt.DTInt<32>>()
     })
 })
