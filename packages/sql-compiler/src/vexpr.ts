@@ -1,4 +1,4 @@
-import { type DataShape, type DataType, type IVOp, vOpToVExpr } from 'tybis'
+import { type DataShape, type DataType, type DtReq, type IVOp, vOpToVExpr } from 'tybis'
 import { RawSql } from './ops'
 
 /**
@@ -20,5 +20,7 @@ export function sql<DT extends DataType, DS extends DataShape>(
     dtype: DT,
     dshape: DS,
 ) {
-    return vOpToVExpr(RawSql.make({}, { rawSql, dtype, dshape }) as unknown as IVOp<DT, DS>)
+    return vOpToVExpr<DT, DS, 'raw_sql' | DtReq<DT>>(
+        RawSql.make({}, { rawSql, dtype, dshape }) as unknown as IVOp<DT, DS>,
+    )
 }

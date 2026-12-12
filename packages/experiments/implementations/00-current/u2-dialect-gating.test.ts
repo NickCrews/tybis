@@ -8,7 +8,8 @@ import { tybisSchema } from './lib/schema.js'
 export const meta: UseCaseMeta = {
     status: 'unsupported',
     notes:
-        'Compilers declare no capabilities, so nothing stops a timestamp comparison from compiling for SQLite, ' +
+        'SQLite declares `dtype:timestamp` like the other dialects, so nothing stops a timestamp comparison from ' +
+        'compiling for SQLite, ' +
         'statically or at runtime. There it compares a TEXT column with an ISO string parameter. ' +
         'With these fixtures the string order happens to match the time order.',
 }
@@ -17,7 +18,7 @@ const events_ = ty.table(events.name, tybisSchema(events.schema))
 const cutoff = new Date(`${CUTOFF}Z`)
 const query = events_
     .filter(r => {
-        let p = r.at.gt(cutoff)
+        let p: ty.VExpr<ty.DTBoolean, 'columnar'> = r.at.gt(cutoff)
         for (let i = 0; i < 16; i++) p = p.and(r.id.gt(0))
         return p
     })

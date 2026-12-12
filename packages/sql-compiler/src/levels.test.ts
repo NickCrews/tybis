@@ -3,7 +3,7 @@ import * as ty from 'tybis'
 import { DuckDbSqlCompiler } from './dialects/duckdb.js'
 
 const compiler = new DuckDbSqlCompiler()
-const compileR = (rel: ty.Relation<any>) => rel.compile(compiler)
+const compileR = (rel: ty.Relation<any, any>) => rel.compile(compiler)
 
 const penguins = ty.table('penguins', {
     species: 'string',

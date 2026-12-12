@@ -1,11 +1,27 @@
-import type { Compiler, BuiltinROp, BuiltinVOp, IROp } from 'tybis'
+import {
+    type Compiler,
+    type BuiltinROp,
+    type BuiltinVOp,
+    type IROp,
+    type AnyDtReq,
+    SUPPORTS,
+} from 'tybis'
 import { type RawSqlOp } from 'tybis-sql-compiler/ops'
 
 export type SupportedPrqlVops =
     | Exclude<BuiltinVOp, { kind: 'interval_literal' }> // PRQL doesn't support interval literals (at least for now)
     | RawSqlOp
 export type SupportedPrqlROps = BuiltinROp
-export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops, IROp> {
+/** The requirement tokens the PRQL compiler supports. */
+export type PrqlSupported = SupportedPrqlVops['kind'] | SupportedPrqlROps['kind'] | AnyDtReq
+export class PrqlCompiler implements Compiler<
+    string,
+    string,
+    SupportedPrqlVops,
+    IROp,
+    PrqlSupported
+> {
+    declare readonly [SUPPORTS]?: PrqlSupported
     compileVOp(op: SupportedPrqlVops): string {
         const kind = op.kind
         switch (kind) {

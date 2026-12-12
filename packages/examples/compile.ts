@@ -12,9 +12,7 @@ export type CompileResult =
  * The playground, the snapshot tests, and the CLI all use this function, so a
  * passing snapshot means the playground shows that output.
  */
-export function compileRelation(relation: ty.Relation): CompileResult {
-    const rel = relation as ty.Relation<ty.Schema, ty.BuiltinROp>
-
+export function compileRelation(rel: ty.Relation): CompileResult {
     let prql: string
     try {
         prql = toPrql(rel)

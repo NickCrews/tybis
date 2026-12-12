@@ -9,10 +9,10 @@ import { tybisSchema } from './lib/schema.js'
 export const meta: UseCaseMeta = {
     status: 'partial',
     notes:
-        'The expression type with methods, `VExpr`, is not exported, so a plain helper takes `IVExpr`, ' +
-        'which has no methods, and converts it with `vOpToVExpr(x.toOp())`. In a relation helper generic over the ' +
-        'schema, the column expressions do not resolve, so the body needs a suppression. Compilers declare no capabilities, ' +
-        'so neither form of `recent` is rejected for SQLite.',
+        'A plain helper that takes `IVExpr`, which has no methods, converts it with `vOpToVExpr(x.toOp())`. In a relation helper generic over the ' +
+        'schema, the column expressions do not resolve, so the body needs a suppression. A helper that takes `IVExpr` ' +
+        'returns an expression with unknown tokens, which the compile check leaves to the runtime, and SQLite ' +
+        'declares `dtype:timestamp` anyway, so neither form of `recent` is rejected for SQLite.',
 }
 
 // --- end-user helpers ---------------------------------------------------------
@@ -26,7 +26,7 @@ function paidOnly<S extends { is_paid: ty.DTBoolean } & ty.Schema>(rel: ty.Relat
     // @ts-expect-error — on a generic schema, `r.is_paid` resolves to every expression type or undefined
     return rel.filter(r => r.is_paid)
 }
-/** Plain: there is no capability check to keep or lose. */
+/** Plain: the tokens of `at` are unknown, so the result's are too. */
 function recent(at: ty.IVExpr<ty.DTTimestamp>) {
     return ty.vOpToVExpr(at.toOp()).gt(new Date('2026-01-01T00:00:00Z'))
 }
