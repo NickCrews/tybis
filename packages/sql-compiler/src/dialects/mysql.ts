@@ -6,20 +6,20 @@ export class MySqlSqlCompiler extends SqlCompiler {
     readonly vHandlers: VOpHandlers<SqlCompiler> = {
         ...ANSI_V_HANDLERS,
         contains(op) {
-            return f`LOCATE(${this.compileVOp(op.pattern as SqlVOp)}, ${this.compileVOp(op.operand as SqlVOp)}) > 0`
+            return f`LOCATE(${this.compileVOp(op.args.pattern as SqlVOp)}, ${this.compileVOp(op.args.operand as SqlVOp)}) > 0`
         },
         starts_with(op) {
-            const operand = this.compileVOp(op.operand as SqlVOp)
-            const prefix = this.compileVOp(op.prefix as SqlVOp)
+            const operand = this.compileVOp(op.args.operand as SqlVOp)
+            const prefix = this.compileVOp(op.args.prefix as SqlVOp)
             return f`LEFT(${operand}, CHAR_LENGTH(${prefix})) = ${prefix}`
         },
         ends_with(op) {
-            const operand = this.compileVOp(op.operand as SqlVOp)
-            const suffix = this.compileVOp(op.suffix as SqlVOp)
+            const operand = this.compileVOp(op.args.operand as SqlVOp)
+            const suffix = this.compileVOp(op.args.suffix as SqlVOp)
             return f`RIGHT(${operand}, CHAR_LENGTH(${suffix})) = ${suffix}`
         },
         temporal_to_string(op) {
-            return f`DATE_FORMAT(${this.compileVOp(op.operand as SqlVOp)}, ${[param(op.format)]})`
+            return f`DATE_FORMAT(${this.compileVOp(op.args.operand as SqlVOp)}, ${[param(op.params.format)]})`
         },
     }
     readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS

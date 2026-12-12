@@ -1,12 +1,16 @@
 import { type DataType, IntoDtype } from '../datatype.js'
 import * as dt from '../datatype.js'
-import type { DataShape, InferDataShape } from '../datashape.js'
+import type { DataShape, HighestDataShape, InferDataShape } from '../datashape.js'
 import * as ops from './ops.js'
-import { IVOp, IVExpr, IsVExprSymbol, isVExpr } from './core.js'
+import { IVOp, IVExpr, isVExpr } from './core.js'
 import * as cmp from './compare.js'
 import { isVOp } from './core.js'
-import { registerVOpToVExpr } from './base-op.js'
 import { AcceptableJsVal, litOp } from './lit.js'
+
+/** Wrap `op` with its static type. The op definitions compute types at runtime; this states them statically. */
+function wrap<DT extends DataType, DS extends DataShape>(op: IVOp): VExpr<DT, DS> {
+    return vOpToVExpr(op as IVOp<DT, DS>)
+}
 
 // ---------------------------------------------------------------------------
 // opToExpr — wraps an IVOp in the appropriate Expr subclass
@@ -37,7 +41,7 @@ export type VExpr<DT extends DataType = DataType, DS extends DataShape = DataSha
 export function vOpToVExpr<DT extends DataType, DS extends DataShape>(
     op: IVOp<DT, DS>,
 ): VExpr<DT, DS> {
-    const d = op.dtype()
+    const d = op.dtype
     if (d.typecode === 'null') return new NullExpr(op as IVOp<dt.DTNull, DS>) as VExpr<DT, DS>
     if (d.typecode === 'string') return new StringExpr(op as IVOp<dt.DTString, DS>) as VExpr<DT, DS>
     if (d.typecode === 'int')
@@ -56,7 +60,6 @@ export function vOpToVExpr<DT extends DataType, DS extends DataShape>(
     if (d.typecode === 'custom') return new GenericVExpr(op) as VExpr<DT, DS>
     throw new Error(`Unsupported dtype in opToExpr: ${d as never satisfies never}`)
 }
-registerVOpToVExpr(vOpToVExpr)
 
 // ---------------------------------------------------------------------------
 // Abstract Expression classes (public-facing API)
@@ -67,12 +70,11 @@ export abstract class BaseVExpr<
     DS extends DataShape = DataShape,
 > implements IVExpr<DT, DS> {
     constructor(private readonly _op: IVOp<DT, DS>) {}
-    [IsVExprSymbol] = true as const
-    dtype() {
-        return this._op.dtype()
+    dtype(): DT {
+        return this._op.dtype
     }
-    dshape() {
-        return this._op.dshape()
+    dshape(): DS {
+        return this._op.dshape
     }
     toOp() {
         return this._op
@@ -84,41 +86,51 @@ export class GenericVExpr<
     DS extends DataShape = DataShape,
 > extends BaseVExpr<DT, DS> {
     isNotNull() {
-        return vOpToVExpr(new ops.IsNotNullOp(this.toOp()))
+        return wrap<dt.DTBoolean, DS>(ops.IsNotNull.make({ operand: this.toOp() }, {}))
     }
 
     isNull() {
-        return vOpToVExpr(new ops.IsNullOp(this.toOp()))
+        return wrap<dt.DTBoolean, DS>(ops.IsNull.make({ operand: this.toOp() }, {}))
     }
 
     eq<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return vOpToVExpr(new ops.EqOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.Eq.make({ left: this.toOp(), right: op }, {}),
+        )
     }
     gt<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return vOpToVExpr(new ops.GtOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.Gt.make({ left: this.toOp(), right: op }, {}),
+        )
     }
     ge<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return vOpToVExpr(new ops.GeOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.Ge.make({ left: this.toOp(), right: op }, {}),
+        )
     }
     lt<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return vOpToVExpr(new ops.LtOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.Lt.make({ left: this.toOp(), right: op }, {}),
+        )
     }
     le<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return vOpToVExpr(new ops.LeOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.Le.make({ left: this.toOp(), right: op }, {}),
+        )
     }
     count() {
-        return vOpToVExpr(new ops.CountOp(this.toOp()))
+        return wrap<dt.DTInt<64>, 'scalar'>(ops.Count.make({ operand: this.toOp() }, {}))
     }
     min() {
-        return vOpToVExpr(new ops.MinOp(this.toOp()))
+        return wrap<DT, 'scalar'>(ops.Min.make({ operand: this.toOp() }, {}))
     }
     max() {
-        return vOpToVExpr(new ops.MaxOp(this.toOp()))
+        return wrap<DT, 'scalar'>(ops.Max.make({ operand: this.toOp() }, {}))
     }
     desc(opts?: { nulls?: ops.NullsOrder }) {
         return new SortExpr(this, 'desc', opts?.nulls)
@@ -141,22 +153,34 @@ export class NumericExpr<
     DS extends DataShape = DataShape,
 > extends GenericVExpr<DT, DS> {
     add<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return vOpToVExpr(new ops.AddOp(this.toOp(), ops.toOpValue(other)))
+        return wrap<
+            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
+            HighestDataShape<[DS, InferDataShape<O>]>
+        >(ops.Add.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
     sub<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return vOpToVExpr(new ops.SubOp(this.toOp(), ops.toOpValue(other)))
+        return wrap<
+            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
+            HighestDataShape<[DS, InferDataShape<O>]>
+        >(ops.Sub.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
     mul<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return vOpToVExpr(new ops.MulOp(this.toOp(), ops.toOpValue(other)))
+        return wrap<
+            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
+            HighestDataShape<[DS, InferDataShape<O>]>
+        >(ops.Mul.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
     div<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return vOpToVExpr(new ops.DivOp(this.toOp(), ops.toOpValue(other)))
+        return wrap<
+            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
+            HighestDataShape<[DS, InferDataShape<O>]>
+        >(ops.Div.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
     sum() {
-        return vOpToVExpr(new ops.SumOp(this.toOp()))
+        return wrap<DT, 'scalar'>(ops.Sum.make({ operand: this.toOp() }, {}))
     }
     mean() {
-        return vOpToVExpr(new ops.MeanOp(this.toOp()))
+        return wrap<dt.DTFloat<64>, 'scalar'>(ops.Mean.make({ operand: this.toOp() }, {}))
     }
 }
 
@@ -166,22 +190,28 @@ export class NumericExpr<
 
 export class StringExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTString, DS> {
     upper() {
-        return vOpToVExpr(new ops.UpperOp(this.toOp()))
+        return wrap<dt.DTString, DS>(ops.Upper.make({ operand: this.toOp() }, {}))
     }
     lower() {
-        return vOpToVExpr(new ops.LowerOp(this.toOp()))
+        return wrap<dt.DTString, DS>(ops.Lower.make({ operand: this.toOp() }, {}))
     }
     contains<O extends IntoValueOfType<'string', any>>(pattern: O) {
         const op = intoValueOfType(pattern, dt.DTString())
-        return vOpToVExpr(new ops.ContainsOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.Contains.make({ operand: this.toOp(), pattern: op }, {}),
+        )
     }
     startsWith<O extends IntoValueOfType<'string', any>>(prefix: O) {
         const op = intoValueOfType(prefix, dt.DTString())
-        return vOpToVExpr(new ops.StartsWithOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.StartsWith.make({ operand: this.toOp(), prefix: op }, {}),
+        )
     }
     endsWith<O extends IntoValueOfType<'string', any>>(suffix: O) {
         const op = intoValueOfType(suffix, dt.DTString())
-        return vOpToVExpr(new ops.EndsWithOp(this.toOp(), op))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.EndsWith.make({ operand: this.toOp(), suffix: op }, {}),
+        )
     }
 }
 type IntoValueOfType<DT extends dt.IntoDtype, DS extends DataShape = DataShape> =
@@ -202,7 +232,7 @@ function intoValueOfType<TargetDT extends dt.IntoDtype, T extends IntoValueOfTyp
     } else {
         vop = litOp(value as any, targetDtype)
     }
-    const vtype = vop.dtype()
+    const vtype = vop.dtype
     if (dt.eq(vtype, target)) {
         return vop as IVOp<dt.InferDtype<TargetDT>, InferDataShape<T>>
     } else {
@@ -218,13 +248,17 @@ function intoValueOfType<TargetDT extends dt.IntoDtype, T extends IntoValueOfTyp
 
 export class BooleanExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTBoolean, DS> {
     and<O extends boolean | IVExpr<dt.DTBoolean, any>>(other: O) {
-        return vOpToVExpr(new ops.LogicalAndOp(this.toOp(), ops.toOpValue(other)))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.LogicalAnd.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}),
+        )
     }
     or<O extends boolean | IVExpr<dt.DTBoolean, any>>(other: O) {
-        return vOpToVExpr(new ops.LogicalOrOp(this.toOp(), ops.toOpValue(other)))
+        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
+            ops.LogicalOr.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}),
+        )
     }
     not() {
-        return vOpToVExpr(new ops.LogicalNotOp(this.toOp()))
+        return wrap<dt.DTBoolean, DS>(ops.LogicalNot.make({ operand: this.toOp() }, {}))
     }
 }
 
@@ -234,7 +268,9 @@ export class BooleanExpr<DS extends DataShape = DataShape> extends GenericVExpr<
 
 export class DateExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTDate, DS> {
     toString(format: string) {
-        return vOpToVExpr(new ops.TemporalToStringOp(this.toOp(), format))
+        return wrap<dt.DTString, DS>(
+            ops.TemporalToString.make({ operand: this.toOp() }, { format }),
+        )
     }
 }
 
@@ -244,7 +280,9 @@ export class DateExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.
 
 export class TimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTTime, DS> {
     toString(format: string) {
-        return vOpToVExpr(new ops.TemporalToStringOp(this.toOp(), format))
+        return wrap<dt.DTString, DS>(
+            ops.TemporalToString.make({ operand: this.toOp() }, { format }),
+        )
     }
 }
 
@@ -253,7 +291,9 @@ export class TimestampExpr<DS extends DataShape = DataShape> extends GenericVExp
     DS
 > {
     toString(format: string) {
-        return vOpToVExpr(new ops.TemporalToStringOp(this.toOp(), format))
+        return wrap<dt.DTString, DS>(
+            ops.TemporalToString.make({ operand: this.toOp() }, { format }),
+        )
     }
 }
 
@@ -273,8 +313,9 @@ export class UUIDExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.
 }
 
 export function col<N extends string, DT extends IntoDtype>(name: N, dtype: DT) {
-    const op = new ops.ColRefOp(name, dtype)
-    return vOpToVExpr(op)
+    return wrap<dt.InferDtype<DT>, 'columnar'>(
+        ops.ColRef.make({}, { name, dtype: dt.dtype(dtype) }),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -287,8 +328,14 @@ export class SortExpr {
         readonly direction: 'asc' | 'desc',
         readonly nulls?: ops.NullsOrder,
     ) {}
-    toSortSpec() {
-        return new ops.SortSpec(this.expr.toOp(), this.direction, this.nulls)
+    /** The `sort_key` op for this key. */
+    toOp(): ops.SortKeyOp {
+        return ops.SortKey.make(
+            { operand: this.expr.toOp() },
+            this.nulls === undefined
+                ? { direction: this.direction }
+                : { direction: this.direction, nulls: this.nulls },
+        )
     }
 }
 
@@ -302,8 +349,8 @@ export class SortExpr {
  * Returns an int64 scalar expression.
  */
 export function count(expr?: IVExpr) {
-    if (expr === undefined) return vOpToVExpr(new ops.CountStarOp())
-    return vOpToVExpr(new ops.CountOp(expr.toOp()))
+    if (expr === undefined) return wrap<dt.DTInt<64>, 'scalar'>(ops.CountStar.make({}, {}))
+    return wrap<dt.DTInt<64>, 'scalar'>(ops.Count.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -311,7 +358,7 @@ export function count(expr?: IVExpr) {
  * Returns a scalar expression with the same dtype as the input.
  */
 export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>) {
-    return vOpToVExpr(new ops.SumOp(expr.toOp()))
+    return wrap<DT, 'scalar'>(ops.Sum.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -319,7 +366,7 @@ export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>) {
  * Returns a float64 scalar expression.
  */
 export function mean(expr: IVExpr<dt.NumericDataType>) {
-    return vOpToVExpr(new ops.MeanOp(expr.toOp()))
+    return wrap<dt.DTFloat<64>, 'scalar'>(ops.Mean.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -327,7 +374,7 @@ export function mean(expr: IVExpr<dt.NumericDataType>) {
  * Returns a scalar expression with the same dtype as the input.
  */
 export function min<DT extends DataType>(expr: IVExpr<DT>) {
-    return vOpToVExpr(new ops.MinOp(expr.toOp()))
+    return wrap<DT, 'scalar'>(ops.Min.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -335,7 +382,7 @@ export function min<DT extends DataType>(expr: IVExpr<DT>) {
  * Returns a scalar expression with the same dtype as the input.
  */
 export function max<DT extends DataType>(expr: IVExpr<DT>) {
-    return vOpToVExpr(new ops.MaxOp(expr.toOp()))
+    return wrap<DT, 'scalar'>(ops.Max.make({ operand: expr.toOp() }, {}))
 }
 
 /**

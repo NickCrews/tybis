@@ -1,29 +1,16 @@
-import { type IVOp, isVOp } from './core.js'
+import { argNodes, isVOp, type IVOp } from '../ir.js'
 
 /**
- * The value ops directly held by `op`: every own property that is an {@link IVOp},
- * an array of them, or a sort key (`{ op: IVOp }`).
+ * The value ops directly held by `op`, in slot order.
  *
  * Relations held by an op (for example the relation of a scalar subquery) are not
  * descended into: their column references belong to a different scope.
  */
 export function childVOps(op: IVOp): IVOp[] {
     const out: IVOp[] = []
-    const visit = (value: unknown) => {
-        if (isVOp(value)) {
-            out.push(value)
-        } else if (Array.isArray(value)) {
-            for (const item of value) visit(item)
-        } else if (
-            value &&
-            typeof value === 'object' &&
-            'op' in value &&
-            isVOp((value as { op: unknown }).op)
-        ) {
-            out.push((value as { op: IVOp }).op)
-        }
+    for (const arg of Object.values(op.args)) {
+        for (const node of argNodes(arg)) if (isVOp(node)) out.push(node)
     }
-    for (const value of Object.values(op)) visit(value)
     return out
 }
 

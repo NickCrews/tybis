@@ -17,23 +17,22 @@ export const meta: UseCaseMeta = {
     status: 'partial',
     notes:
         'tybis ships no compiler of its own; the PRQL compiler stands in for it. It is a closed switch, so @stats cannot teach it cov. ' +
-        'Teaching the SQL compilers needs a subclass, casts on the handler record and on the op. ' +
+        'Teaching the SQL compilers needs a subclass and casts on the handler record. ' +
         'Nothing statically connects a tree to the compiler that must handle it: the unglued query type-checks and fails at runtime.',
 }
 
 // --- @stats ---
 type NumOp = ty.IVOp<ty.DTFloat<64> | ty.DTInt<64>>
-class CovOp<DS extends ty.DataShape = ty.DataShape> extends ty.BaseVOp<ty.DTFloat<64>, 'scalar'> {
-    readonly kind = '@stats/cov' as const
-    constructor(
-        readonly x: ty.IVOp<ty.DTFloat<64>, DS>,
-        readonly y: ty.IVOp<ty.DTFloat<64>, DS>,
-    ) {
-        super(ty.dtype('float64') as ty.DTFloat<64>, 'scalar')
-    }
-}
+const Cov = ty.defineVOp({
+    kind: '@stats/cov',
+    type: (_args: { x: ty.IVOp<ty.DTFloat<64>>; y: ty.IVOp<ty.DTFloat<64>> }) => ({
+        dtype: ty.dtype('float64'),
+        dshape: 'scalar',
+    }),
+})
+type CovOp = ty.NodeOf<typeof Cov>
 const cov = (x: ty.IVExpr<ty.DTFloat<64>>, y: ty.IVExpr<ty.DTFloat<64>>) =>
-    ty.vOpToVExpr(new CovOp(x.toOp(), y.toOp()))
+    ty.vOpToVExpr(Cov.make({ x: x.toOp(), y: y.toOp() }, {}) as ty.IVOp<ty.DTFloat<64>, 'scalar'>)
 
 const readings_ = ty.table(readings.name, tybisSchema(readings.schema))
 const query = readings_.groupBy({ sensor: true }).agg(r => ({ c: cov(r.x, r.y) }))
@@ -45,7 +44,7 @@ class MyDuckdb extends DuckDbSqlCompiler {
     override readonly vHandlers = {
         ...duckdbHandlers,
         '@stats/cov'(this: SqlCompiler, op: CovOp) {
-            return f`covar_pop(${this.compileVOp(op.x as SqlVOp)}, ${this.compileVOp(op.y as SqlVOp)})`
+            return f`covar_pop(${this.compileVOp(op.args.x as SqlVOp)}, ${this.compileVOp(op.args.y as SqlVOp)})`
         },
     } as VOpHandlers<SqlCompiler>
 }
@@ -54,8 +53,8 @@ class MySqlite extends SqliteSqlCompiler {
         ...sqliteHandlers,
         '@stats/cov'(this: SqlCompiler, op: CovOp) {
             // No covariance function: compile the equivalent core ops instead.
-            const x = ty.vOpToVExpr(op.x as NumOp),
-                y = ty.vOpToVExpr(op.y as NumOp)
+            const x = ty.vOpToVExpr(op.args.x as NumOp),
+                y = ty.vOpToVExpr(op.args.y as NumOp)
             const lowered = x.mul(y).mean().sub(x.mean().mul(y.mean()))
             return this.compileVOp(lowered.toOp() as SqlVOp)
         },
@@ -92,6 +91,6 @@ describe('u3: all four quadrants', () => {
     })
 
     it('kinds are plain strings; namespacing is a convention', () => {
-        expect(new CovOp(readings_.cols.x.toOp(), readings_.cols.y.toOp()).kind).toBe('@stats/cov')
+        expect(cov(readings_.cols.x, readings_.cols.y).toOp().kind).toBe('@stats/cov')
     })
 })

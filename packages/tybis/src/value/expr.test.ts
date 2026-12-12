@@ -3,7 +3,7 @@ import { expectTypeOf } from 'expect-type'
 import * as ty from '../index.js'
 import * as dt from '../datatype.js'
 import * as vals from './index.js'
-import { BooleanLiteralOp, IntervalLiteralOp, NullLiteralOp, UuidLiteralOp } from './lit.js'
+import { litOp } from './lit.js'
 
 describe('isNotNull()', () => {
     it('produces a boolean columnar expr from a columnar column', () => {
@@ -178,8 +178,8 @@ describe('standalone aggregate functions', () => {
 })
 
 describe('opToExpr()', () => {
-    it('wraps a NullLiteralOp in a NullExpr', () => {
-        const op = new NullLiteralOp()
+    it('wraps a null literal op in a NullExpr', () => {
+        const op = litOp(null)
         const expr = vals.vOpToVExpr(op)
         expect(expr.dtype()).toEqual({ typecode: 'null', nullable: true })
         expect(expr.dshape()).toBe('scalar')
@@ -187,8 +187,8 @@ describe('opToExpr()', () => {
         expectTypeOf(expr.dshape()).toEqualTypeOf<'scalar'>()
     })
 
-    it('wraps an IntervalLiteralOp in an IntervalExpr', () => {
-        const op = new IntervalLiteralOp(5)
+    it('wraps an interval literal op in an IntervalExpr', () => {
+        const op = litOp(5, 'interval')
         const expr = vals.vOpToVExpr(op)
         expect(expr.dtype()).toEqual({ typecode: 'interval', nullable: true })
         expect(expr.dshape()).toBe('scalar')
@@ -196,8 +196,8 @@ describe('opToExpr()', () => {
         expectTypeOf(expr.dshape()).toEqualTypeOf<'scalar'>()
     })
 
-    it('wraps a UuidLiteralOp in a UUIDExpr', () => {
-        const op = new UuidLiteralOp('550e8400-e29b-41d4-a716-446655440000')
+    it('wraps a uuid literal op in a UUIDExpr', () => {
+        const op = litOp('550e8400-e29b-41d4-a716-446655440000', 'uuid')
         const expr = vals.vOpToVExpr(op)
         expect(expr.dtype()).toEqual({ typecode: 'uuid', nullable: true })
         expect(expr.dshape()).toBe('scalar')
@@ -205,8 +205,8 @@ describe('opToExpr()', () => {
         expectTypeOf(expr.dshape()).toEqualTypeOf<'scalar'>()
     })
 
-    it('wraps a BooleanLiteralOp in a BooleanExpr', () => {
-        const op = new BooleanLiteralOp(true)
+    it('wraps a boolean literal op in a BooleanExpr', () => {
+        const op = litOp(true)
         const expr = vals.vOpToVExpr(op)
         expect(expr.dtype()).toEqual({ typecode: 'boolean', nullable: true })
         expect(expr.dshape()).toBe('scalar')

@@ -8,43 +8,28 @@ import { tybisSchema } from './lib/schema.js'
 export const meta: UseCaseMeta = {
     status: 'partial',
     notes:
-        'Only a runtime check is possible, and only by reflecting over internal fields (`_op`), since there is no public traversal. ' +
+        'Only a runtime check is possible, by walking the tree with `childNodes`. Ops carry no effects, so the policy keeps ' +
+        'its own list of nondeterministic kinds, which a new 3rd-party op must be added to. ' +
         'tybis has no random(), so it is defined here like the 3rd-party op.',
 }
 
-// --- end-user code --------------------------------------------------------
-// tybis has no public traversal. This walks any object graph reachable from a
-// relation's internal `_op`, treating everything with a string `kind` as an op.
-
-/** Every op reachable from `root`, found by reflecting over fields, arrays and tuples. */
-function opsIn(root: unknown): { readonly kind: string }[] {
-    const out: { readonly kind: string }[] = []
-    const seen = new Set<unknown>()
-    const visit = (v: unknown): void => {
-        if (!v || typeof v !== 'object' || seen.has(v)) return
-        seen.add(v)
-        if (typeof (v as { kind?: unknown }).kind === 'string' && ('dtype' in v || 'schema' in v))
-            out.push(v as unknown as { kind: string })
-        for (const child of Array.isArray(v) ? v : Object.values(v)) visit(child)
-    }
-    visit(root)
-    return out
-}
-
 type F64 = ty.DTFloat<64>
-class RandomOp extends ty.BaseVOp<F64, 'columnar'> {
-    readonly kind = 'random' as const
-    readonly effects = ['nondeterministic'] as const
-    constructor() {
-        super(ty.dtype('float64') as F64, 'columnar')
-    }
-}
-class UuidOp extends ty.BaseVOp<ty.DTString, 'columnar'> {
-    readonly kind = '@acme/uuid' as const
-    readonly effects = ['nondeterministic'] as const
-    constructor() {
-        super(ty.dtype('string') as ty.DTString, 'columnar')
-    }
+const Random = ty.defineVOp({
+    kind: 'random',
+    type: () => ({ dtype: ty.dtype('float64'), dshape: 'columnar' }),
+})
+const Uuid = ty.defineVOp({
+    kind: '@acme/uuid',
+    type: () => ({ dtype: ty.dtype('string'), dshape: 'columnar' }),
+})
+
+// --- end-user code --------------------------------------------------------
+// Ops carry no effects, so the policy keeps its own list of nondeterministic kinds.
+const NONDETERMINISTIC = new Set<string>([Random.kind, Uuid.kind])
+
+/** Every node in the tree under `root`. */
+function nodesIn(root: ty.Node): ty.Node[] {
+    return [root, ...ty.childNodes(root).flatMap(nodesIn)]
 }
 
 const duckdbHandlers = new DuckDbSqlCompiler().vHandlers
@@ -58,16 +43,20 @@ class MyDuckdb extends DuckDbSqlCompiler {
 
 // --- end-user policy ---
 function materialize(name: string, query: ty.Relation): string {
-    const bad = opsIn(query._op)
-        .filter(o => (o as { effects?: readonly string[] }).effects?.includes('nondeterministic'))
+    const bad = nodesIn(query._op)
+        .filter(o => NONDETERMINISTIC.has(o.kind))
         .map(o => o.kind)
     if (bad.length) throw new Error(`not deterministic: ${bad.join(', ')}`)
     return `CREATE TABLE "${name}" AS ${query.compile(new MyDuckdb()).sql}`
 }
 
 const orders_ = ty.table(orders.name, tybisSchema(orders.schema))
-const sampled = orders_.derive(() => ({ r: ty.vOpToVExpr(new RandomOp()) }))
-const tagged = orders_.derive(() => ({ id: ty.vOpToVExpr(new UuidOp()) }))
+const sampled = orders_.derive(() => ({
+    r: ty.vOpToVExpr(Random.make({}, {}) as ty.IVOp<F64, 'columnar'>),
+}))
+const tagged = orders_.derive(() => ({
+    id: ty.vOpToVExpr(Uuid.make({}, {}) as ty.IVOp<ty.DTString, 'columnar'>),
+}))
 const paid = orders_.filter(r => r.is_paid)
 
 describe('u7: determinism policy', () => {

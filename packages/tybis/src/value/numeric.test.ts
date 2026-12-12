@@ -1,54 +1,52 @@
 import { describe, it, expect } from 'vitest'
 import { expectTypeOf } from 'expect-type'
-import * as ops from './ops.js'
 import * as ty from '../index.js'
-import { FloatLiteralOp } from './lit.js'
 
 describe('Numeric Operations', () => {
     describe('addition', () => {
         it('should have columnar shape when adding columnar + scalar', () => {
-            const col = new ops.ColRefOp('x', 'float64')
-            const scalar = new FloatLiteralOp(5)
-            const op = new ops.AddOp(col, scalar)
+            const col = ty.col('x', 'float64')
+            const scalar = ty.lit(5)
+            const op = col.add(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
         })
 
         it('should have columnar shape when adding scalar + columnar', () => {
-            const scalar = new FloatLiteralOp(5)
-            const col = new ops.ColRefOp('x', 'float64')
-            const op = new ops.AddOp(scalar, col)
+            const scalar = ty.lit(5)
+            const col = ty.col('x', 'float64')
+            const op = scalar.add(col)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
         })
 
         it('should have scalar shape when adding scalar + scalar', () => {
-            const scalar1 = new FloatLiteralOp(5)
-            const scalar2 = new FloatLiteralOp(10)
-            const op = new ops.AddOp(scalar1, scalar2)
+            const scalar1 = ty.lit(5)
+            const scalar2 = ty.lit(10)
+            const op = scalar1.add(scalar2)
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
         })
 
         it('should have columnar shape when adding columnar + columnar', () => {
-            const col1 = new ops.ColRefOp('x', 'float64')
-            const col2 = new ops.ColRefOp('y', 'float64')
-            const op = new ops.AddOp(col1, col2)
+            const col1 = ty.col('x', 'float64')
+            const col2 = ty.col('y', 'float64')
+            const op = col1.add(col2)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
         })
 
         it('should result in the correct dtype based on highest precedence', () => {
-            const colInt8 = new ops.ColRefOp('i', 'int8')
-            const colInt16 = new ops.ColRefOp('j', 'int16')
-            const colFloat32 = new ops.ColRefOp('f', 'float32')
-            const scalarFloat64 = new FloatLiteralOp(3.14)
+            const colInt8 = ty.col('i', 'int8')
+            const colInt16 = ty.col('j', 'int16')
+            const colFloat32 = ty.col('f', 'float32')
+            const scalarFloat64 = ty.lit(3.14)
 
-            const op1 = new ops.AddOp(colInt8, colInt16)
+            const op1 = colInt8.add(colInt16)
             expect(op1.dtype()).toEqual({ typecode: 'int', size: 16, nullable: true })
             expectTypeOf(op1.dtype()).toEqualTypeOf<{
                 typecode: 'int'
@@ -56,7 +54,7 @@ describe('Numeric Operations', () => {
                 nullable: boolean
             }>()
 
-            const op2 = new ops.AddOp(colInt16, colFloat32)
+            const op2 = colInt16.add(colFloat32)
             expect(op2.dtype()).toEqual({ typecode: 'float', size: 32, nullable: true })
             expectTypeOf(op2.dtype()).toEqualTypeOf<{
                 typecode: 'float'
@@ -64,7 +62,7 @@ describe('Numeric Operations', () => {
                 nullable: boolean
             }>()
 
-            const op3 = new ops.AddOp(colFloat32, scalarFloat64)
+            const op3 = colFloat32.add(scalarFloat64)
             expect(op3.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op3.dtype()).toEqualTypeOf<{
                 typecode: 'float'
@@ -104,9 +102,9 @@ describe('Numeric Operations', () => {
 
     describe('subtraction', () => {
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('x', 'float64')
-            const scalar = new FloatLiteralOp(5)
-            const op = new ops.SubOp(col, scalar)
+            const col = ty.col('x', 'float64')
+            const scalar = ty.lit(5)
+            const op = col.sub(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -115,9 +113,9 @@ describe('Numeric Operations', () => {
 
     describe('multiplication', () => {
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('x', 'float64')
-            const scalar = new FloatLiteralOp(2)
-            const op = new ops.MulOp(col, scalar)
+            const col = ty.col('x', 'float64')
+            const scalar = ty.lit(2)
+            const op = col.mul(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -126,9 +124,9 @@ describe('Numeric Operations', () => {
 
     describe('division', () => {
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('x', 'float64')
-            const scalar = new FloatLiteralOp(2)
-            const op = new ops.DivOp(col, scalar)
+            const col = ty.col('x', 'float64')
+            const scalar = ty.lit(2)
+            const op = col.div(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -209,9 +207,9 @@ describe('Comparison Operations', () => {
         })
 
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('f64a', 'float64')
-            const scalar = new FloatLiteralOp(10)
-            const op = new ops.GtOp(col, scalar)
+            const col = ty.col('f64a', 'float64')
+            const scalar = ty.lit(10)
+            const op = col.gt(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -231,9 +229,9 @@ describe('Comparison Operations', () => {
         })
 
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('x', 'float64')
-            const scalar = new FloatLiteralOp(10)
-            const op = new ops.GtOp(col, scalar)
+            const col = ty.col('x', 'float64')
+            const scalar = ty.lit(10)
+            const op = col.gt(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -253,9 +251,9 @@ describe('Comparison Operations', () => {
         })
 
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('f64a', 'float64')
-            const scalar = new FloatLiteralOp(20)
-            const op = new ops.LtOp(col, scalar)
+            const col = ty.col('f64a', 'float64')
+            const scalar = ty.lit(20)
+            const op = col.lt(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -275,9 +273,9 @@ describe('Comparison Operations', () => {
         })
 
         it('should have correct shape for mixed shapes', () => {
-            const col = new ops.ColRefOp('f64a', 'float64')
-            const scalar = new FloatLiteralOp(20)
-            const op = new ops.LeOp(col, scalar)
+            const col = ty.col('f64a', 'float64')
+            const scalar = ty.lit(20)
+            const op = col.le(scalar)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()

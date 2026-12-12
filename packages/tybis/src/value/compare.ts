@@ -61,7 +61,7 @@ export function coerceToComparable<
         }
     }
     if (core.isVOp(value)) {
-        const valueDtype = value.dtype()
+        const valueDtype = value.dtype
         if (isComparable(target, valueDtype)) {
             return value as core.IVOp<DtypesComparableTo<TargetDT>, any>
         } else {

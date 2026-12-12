@@ -10,153 +10,138 @@ export class PrqlCompiler implements Compiler<string, string, SupportedPrqlVops,
         const kind = op.kind
         switch (kind) {
             case 'col_ref':
-                return op.name
+                return op.params.name
             case 'int_literal':
-                return String(op.value)
+                return String(op.params.value)
             case 'float_literal':
-                return String(op.value)
+                return String(op.params.value)
             case 'string_literal':
-                return prqlString(op.value)
+                return prqlString(op.params.value)
             case 'boolean_literal':
-                return String(op.value)
+                return String(op.params.value)
             case 'null_literal':
                 return 'null'
             case 'timestamp_literal':
-                return `@${op.value.toISOString()}`
+                return `@${op.params.value}`
             case 'date_literal':
-                return `@${op.value}`
+                return `@${op.params.value}`
             case 'time_literal':
-                return `@${op.value}`
+                return `@${op.params.value}`
             case 'uuid_literal':
-                return `s"${op.value}"`
+                return `s"${op.params.value}"`
 
             case 'eq':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} == ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} == ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'gt':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} > ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} > ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'ge':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} >= ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} >= ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'lt':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} < ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} < ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'le':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} <= ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} <= ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'is_not_null':
-                return `${this.compileVOp(op.operand as SupportedPrqlVops)} != null`
+                return `${this.compileVOp(op.args.operand as SupportedPrqlVops)} != null`
             case 'is_null':
-                return `${this.compileVOp(op.operand as SupportedPrqlVops)} == null`
+                return `${this.compileVOp(op.args.operand as SupportedPrqlVops)} == null`
 
             case 'not':
-                return `!(${this.compileVOp(op.operand as SupportedPrqlVops)})`
+                return `!(${this.compileVOp(op.args.operand as SupportedPrqlVops)})`
             case 'and':
-                return `(${this.compileVOp(op.left as SupportedPrqlVops)}) && (${this.compileVOp(op.right as SupportedPrqlVops)})`
+                return `(${this.compileVOp(op.args.left as SupportedPrqlVops)}) && (${this.compileVOp(op.args.right as SupportedPrqlVops)})`
             case 'or':
-                return `(${this.compileVOp(op.left as SupportedPrqlVops)}) || (${this.compileVOp(op.right as SupportedPrqlVops)})`
+                return `(${this.compileVOp(op.args.left as SupportedPrqlVops)}) || (${this.compileVOp(op.args.right as SupportedPrqlVops)})`
 
             case 'add':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} + ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} + ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'sub':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} - ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} - ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'mul':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} * ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} * ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
             case 'div':
-                return `${this.compileVOp(op.left as SupportedPrqlVops)} / ${this.compileVOp(op.right as SupportedPrqlVops)}`
+                return `${this.compileVOp(op.args.left as SupportedPrqlVops)} / ${this.compileVOp(op.args.right as SupportedPrqlVops)}`
 
             case 'upper':
-                return `upper ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `upper ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'lower':
-                return `lower ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `lower ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'contains':
-                return `contains ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.pattern as SupportedPrqlVops)}`
+                return `contains ${this.compileVOp(op.args.operand as SupportedPrqlVops)} ${this.compileVOp(op.args.pattern as SupportedPrqlVops)}`
             case 'starts_with':
-                return `starts_with ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.prefix as SupportedPrqlVops)}`
+                return `starts_with ${this.compileVOp(op.args.operand as SupportedPrqlVops)} ${this.compileVOp(op.args.prefix as SupportedPrqlVops)}`
             case 'ends_with':
-                return `ends_with ${this.compileVOp(op.operand as SupportedPrqlVops)} ${this.compileVOp(op.suffix as SupportedPrqlVops)}`
+                return `ends_with ${this.compileVOp(op.args.operand as SupportedPrqlVops)} ${this.compileVOp(op.args.suffix as SupportedPrqlVops)}`
 
             // invoice_date | date.to_text "%d/%m/%Y"
             case 'temporal_to_string':
-                return `date.to_text ${prqlString(op.format)} ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `date.to_text ${prqlString(op.params.format)} ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
 
             case 'mean':
-                return `average ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `average ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'sum':
-                return `sum ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `sum ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'min':
-                return `min ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `min ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'max':
-                return `max ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `max ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'count_star':
                 return 'count this'
             case 'count':
-                return `count ${this.compileVOp(op.operand as SupportedPrqlVops)}`
+                return `count ${this.compileVOp(op.args.operand as SupportedPrqlVops)}`
             case 'raw_sql':
-                return `s"${op.rawSql}"`
+                return `s"${op.params.rawSql}"`
+            case 'sort_key': {
+                if (op.params.nulls !== undefined) {
+                    throw new Error(`PRQL does not support NULLS FIRST/LAST in sort keys`)
+                }
+                const inner = this.compileVOp(op.args.operand as SupportedPrqlVops)
+                return op.params.direction === 'desc' ? `-${inner}` : inner
+            }
             default: {
                 throw new Error(`Unhandled op: ${kind satisfies never}`)
             }
         }
     }
 
-    compileSortKey(spec: {
-        op: SupportedPrqlVops
-        direction: 'asc' | 'desc'
-        nulls?: 'first' | 'last'
-    }): string {
-        if (spec.nulls !== undefined) {
-            throw new Error(`PRQL does not support NULLS FIRST/LAST in sort keys`)
-        }
-        const inner = this.compileVOp(spec.op)
-        return spec.direction === 'desc' ? `-${inner}` : inner
-    }
-
     compileROp(op: IROp): string {
         const node = op as SupportedPrqlROps
         switch (node.kind) {
             case 'from':
-                return `from ${node.path.map(prqlIdent).join('.')}`
+                return `from ${node.params.path.map(prqlIdent).join('.')}`
             case 'filter':
-                return `${this.compileROp(node.source as SupportedPrqlROps)}\nfilter ${this.compileVOp(node.condition as SupportedPrqlVops)}`
+                return `${this.compileROp(node.args.source as SupportedPrqlROps)}\nfilter ${this.compileVOp(node.args.condition as SupportedPrqlVops)}`
             case 'derive': {
-                const dervs = node.derivations
+                const dervs = Object.entries(node.args.exprs)
                     .map(([k, v]) => `  ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
                     .join(',\n')
-                return `${this.compileROp(node.source as SupportedPrqlROps)}\nderive {\n${dervs}\n}`
+                return `${this.compileROp(node.args.source as SupportedPrqlROps)}\nderive {\n${dervs}\n}`
             }
             case 'select': {
-                const sels = node.selections
+                const sels = Object.entries(node.args.exprs)
                     .map(([k, v]) => `  ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
                     .join(',\n')
-                return `${this.compileROp(node.source as SupportedPrqlROps)}\nselect {\n${sels}\n}`
+                return `${this.compileROp(node.args.source as SupportedPrqlROps)}\nselect {\n${sels}\n}`
             }
             case 'group': {
-                const keys = node.keys
+                const keys = Object.entries(node.args.keys)
                     .map(([k, v]) => {
                         const compiled = this.compileVOp(v as SupportedPrqlVops)
                         return compiled === k ? k : `${k} = ${compiled}`
                     })
                     .join(', ')
-                const aggs = node.aggregations
+                const aggs = Object.entries(node.args.aggs)
                     .map(([k, v]) => `    ${k} = ${this.compileVOp(v as SupportedPrqlVops)}`)
                     .join(',\n')
-                return `${this.compileROp(node.source as SupportedPrqlROps)}\ngroup {${keys}} (\n  aggregate {\n${aggs}\n  }\n)`
+                return `${this.compileROp(node.args.source as SupportedPrqlROps)}\ngroup {${keys}} (\n  aggregate {\n${aggs}\n  }\n)`
             }
             case 'sort': {
-                const keys = node.keys
-                    .map(k =>
-                        this.compileSortKey(
-                            k.nulls !== undefined
-                                ? {
-                                      op: k.op as SupportedPrqlVops,
-                                      direction: k.direction,
-                                      nulls: k.nulls,
-                                  }
-                                : { op: k.op as SupportedPrqlVops, direction: k.direction },
-                        ),
-                    )
+                const keys = node.args.keys
+                    .map(k => this.compileVOp(k as SupportedPrqlVops))
                     .join(', ')
-                return `${this.compileROp(node.source as SupportedPrqlROps)}\nsort {${keys}}`
+                return `${this.compileROp(node.args.source as SupportedPrqlROps)}\nsort {${keys}}`
             }
             case 'take':
-                return `${this.compileROp(node.source as SupportedPrqlROps)}\ntake ${node.n}`
+                return `${this.compileROp(node.args.source as SupportedPrqlROps)}\ntake ${node.params.n}`
             default:
                 throw new Error(`Unhandled IR node: ${node satisfies never as any}`)
         }

@@ -2,14 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { expectTypeOf } from 'expect-type'
 import * as ty from '../index.js'
 import * as dt from '../datatype.js'
-import * as ops from './ops.js'
-import { StringLiteralOp } from './lit.js'
 
 describe('String Operations', () => {
     describe('upper', () => {
         it('should preserve shape from operand', () => {
-            const col = new ops.ColRefOp('name', 'string')
-            const op = new ops.UpperOp(col)
+            const col = ty.col('name', 'string')
+            const op = col.upper()
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -17,8 +15,8 @@ describe('String Operations', () => {
         })
 
         it('should work with scalar strings', () => {
-            const scalar = new StringLiteralOp('hello')
-            const op = new ops.UpperOp(scalar)
+            const scalar = ty.lit('hello')
+            const op = scalar.upper()
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
@@ -45,8 +43,8 @@ describe('String Operations', () => {
 
     describe('lower', () => {
         it('should preserve shape from operand', () => {
-            const col = new ops.ColRefOp('name', 'string')
-            const op = new ops.LowerOp(col)
+            const col = ty.col('name', 'string')
+            const op = col.lower()
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -54,8 +52,8 @@ describe('String Operations', () => {
         })
 
         it('should work with scalar strings', () => {
-            const scalar = new StringLiteralOp('HELLO')
-            const op = new ops.LowerOp(scalar)
+            const scalar = ty.lit('HELLO')
+            const op = scalar.lower()
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'string', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
@@ -82,18 +80,18 @@ describe('String Operations', () => {
 
     describe('contains', () => {
         it('should have columnar shape when operand is columnar', () => {
-            const col = new ops.ColRefOp('email', 'string')
-            const pattern = new StringLiteralOp('gmail')
-            const op = new ops.ContainsOp(col, pattern)
+            const col = ty.col('email', 'string')
+            const pattern = ty.lit('gmail')
+            const op = col.contains(pattern)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
         })
 
         it('should have scalar shape when operand is scalar', () => {
-            const str = new StringLiteralOp('hello@gmail.com')
-            const pattern = new StringLiteralOp('gmail')
-            const op = new ops.ContainsOp(str, pattern)
+            const str = ty.lit('hello@gmail.com')
+            const pattern = ty.lit('gmail')
+            const op = str.contains(pattern)
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
@@ -138,9 +136,9 @@ describe('String Operations', () => {
         })
 
         it('should work with a non-literal pattern', () => {
-            const col = new ops.ColRefOp('email', 'string')
-            const pattern = new ops.ColRefOp('domain', 'string')
-            const op = new ops.ContainsOp(col, pattern)
+            const col = ty.col('email', 'string')
+            const pattern = ty.col('domain', 'string')
+            const op = col.contains(pattern)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -150,9 +148,9 @@ describe('String Operations', () => {
 
     describe('startsWith', () => {
         it('should have columnar shape when operand is columnar', () => {
-            const col = new ops.ColRefOp('name', 'string')
-            const prefix = new StringLiteralOp('Dr.')
-            const op = new ops.StartsWithOp(col, prefix)
+            const col = ty.col('name', 'string')
+            const prefix = ty.lit('Dr.')
+            const op = col.startsWith(prefix)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -160,9 +158,9 @@ describe('String Operations', () => {
         })
 
         it('should have scalar shape when operand is scalar', () => {
-            const str = new StringLiteralOp('Dr. Smith')
-            const prefix = new StringLiteralOp('Dr.')
-            const op = new ops.StartsWithOp(str, prefix)
+            const str = ty.lit('Dr. Smith')
+            const prefix = ty.lit('Dr.')
+            const op = str.startsWith(prefix)
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
@@ -170,9 +168,9 @@ describe('String Operations', () => {
         })
 
         it('should work with a non-literal prefix', () => {
-            const col = new ops.ColRefOp('name', 'string')
-            const prefix = new ops.ColRefOp('title', 'string')
-            const op = new ops.StartsWithOp(col, prefix)
+            const col = ty.col('name', 'string')
+            const prefix = ty.col('title', 'string')
+            const op = col.startsWith(prefix)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -204,9 +202,9 @@ describe('String Operations', () => {
 
     describe('endsWith', () => {
         it('should have columnar shape when operand is columnar', () => {
-            const col = new ops.ColRefOp('name', 'string')
-            const suffix = new StringLiteralOp('Jr.')
-            const op = new ops.EndsWithOp(col, suffix)
+            const col = ty.col('name', 'string')
+            const suffix = ty.lit('Jr.')
+            const op = col.endsWith(suffix)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
@@ -214,9 +212,9 @@ describe('String Operations', () => {
         })
 
         it('should have scalar shape when operand is scalar', () => {
-            const str = new StringLiteralOp('John Smith Jr.')
-            const suffix = new StringLiteralOp('Jr.')
-            const op = new ops.EndsWithOp(str, suffix)
+            const str = ty.lit('John Smith Jr.')
+            const suffix = ty.lit('Jr.')
+            const op = str.endsWith(suffix)
             expect(op.dshape()).toBe('scalar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'scalar'>()
@@ -224,9 +222,9 @@ describe('String Operations', () => {
         })
 
         it('should work with a non-literal suffix', () => {
-            const col = new ops.ColRefOp('name', 'string')
-            const suffix = new ops.ColRefOp('suffix', 'string')
-            const op = new ops.EndsWithOp(col, suffix)
+            const col = ty.col('name', 'string')
+            const suffix = ty.col('suffix', 'string')
+            const op = col.endsWith(suffix)
             expect(op.dshape()).toBe('columnar')
             expect(op.dtype()).toEqual({ typecode: 'boolean', nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()

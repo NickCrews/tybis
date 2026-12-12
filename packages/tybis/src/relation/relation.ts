@@ -2,18 +2,24 @@ import { type DataType } from '../datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'
 import type { IROp } from './irop.js'
 import {
-    FilterOp,
-    GroupOp,
-    DeriveOp,
-    SelectOp,
-    SortOp,
-    TakeOp,
-    FromOp,
+    Filter,
+    Group,
+    Derive,
+    Select,
+    Sort,
+    Take,
+    From,
+    type FilterOp,
+    type GroupOp,
+    type SelectOp,
+    type SortOp,
+    type TakeOp,
+    type FromOp,
     type TablePath,
 } from './rops.js'
 import type { RCompiler } from '../compilers/base.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
-import { SortSpec, type NullsOrder } from '../value/ops.js'
+import { SortKey, type SortKeyOp, type NullsOrder } from '../value/ops.js'
 import { BooleanExpr, SortExpr, col, VExpr } from '../value/expr.js'
 import { suggestColumnName } from '../utils/typo.js'
 
@@ -101,7 +107,7 @@ type SortKeysObject<S extends Schema> = {
 // Relation class
 // ---------------------------------------------------------------------------
 
-export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
+export class Relation<S extends Schema = Schema, O extends IROp = IROp> {
     /**
      * A flat namespace of every column in the relation as a property.
      * @example penguins.cols.bill_length_mm.mean()
@@ -110,7 +116,7 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
     readonly cols: Cols<S>
 
     constructor(/** @internal */ readonly _op: O) {
-        this.cols = buildCols(_op.schema())
+        this.cols = buildCols(_op.schema as S)
     }
 
     /**
@@ -121,16 +127,16 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
      * // Result: { species: 'string', bill_length_mm: 'float64', bill_length_cm: 'float64' }
      */
     get schema(): S {
-        return this._op.schema()
+        return this._op.schema as S
     }
 
     /**
      * Filter rows using a boolean expression.
      * @example penguins.filter(r => r.bill_length_mm.gt(40))
      */
-    filter(cb: (r: Cols<S>) => BooleanExpr): Relation<S, FilterOp<S>> {
+    filter(cb: (r: Cols<S>) => BooleanExpr): Relation<S, FilterOp> {
         const condition = cb(this.cols)
-        return new Relation(new FilterOp(this._op, condition.toOp()))
+        return new Relation(Filter.make({ source: this._op, condition: condition.toOp() }, {}))
     }
 
     /**
@@ -164,19 +170,19 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
             typeof input === 'function' ? (input as any)(this.cols) : input
         ) as Record<string, IVExpr<any, any> | boolean>
 
-        const { pairs: keyPairs, schema: keySchema } = this._resolveSelections(
+        const { exprs: keyExprs, schema: keySchema } = this._resolveSelections(
             groupingKeys,
             'group by',
         )
 
         // We could extend this to support empty keys (aggregating the whole table) in the future.
-        if (keyPairs.length === 0) {
+        if (Object.keys(keyExprs).length === 0) {
             throw new Error('groupBy() requires at least one grouping key')
         }
 
         return new GroupedRelation<S, SelectSchema<S, K>>(
             this,
-            keyPairs,
+            keyExprs,
             keySchema as SelectSchema<S, K>,
         )
     }
@@ -201,9 +207,9 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         input: D | ((r: Cols<S>) => D),
     ): Relation<DeriveSchema<S, D>> {
         const derivations = typeof input === 'function' ? input(this.cols) : input
-        const pairs = Object.entries(derivations).map(([k, v]) => [k, v.toOp()] as [string, IVOp])
-
-        return new Relation(new DeriveOp(this._op, pairs)) as any
+        const exprs: Record<string, IVOp> = {}
+        for (const [k, v] of Object.entries(derivations)) exprs[k] = v.toOp()
+        return new Relation(Derive.make({ source: this._op, exprs }, {})) as any
     }
 
     /**
@@ -223,7 +229,7 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
      */
     select<D extends SelectInput<S, D>>(
         input: D | ((r: Cols<S>) => D),
-    ): Relation<SelectSchema<S, D>, SelectOp<SelectSchema<S, D>>> {
+    ): Relation<SelectSchema<S, D>, SelectOp> {
         if (!input) {
             throw new Error(
                 'select() requires a mapping object or callback. For example: .select({ species: true })',
@@ -232,17 +238,17 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
 
         const selections = typeof input === 'function' ? (input as any)(this.cols) : input
 
-        const { pairs } = this._resolveSelections(selections, 'select')
+        const { exprs } = this._resolveSelections(selections, 'select')
 
-        if (pairs.length === 0) {
+        if (Object.keys(exprs).length === 0) {
             throw new Error('select() requires at least one expression')
         }
 
-        return new Relation(new SelectOp(this._op, pairs)) as any
+        return new Relation(Select.make({ source: this._op, exprs }, {})) as any
     }
 
     /**
-     * Resolve a select-style mapping into output pairs and their schema.
+     * Resolve a select-style mapping into output expressions and their schema.
      * `true` keeps the existing column of that name, `false` omits it,
      * and an expression is computed under that name.
      * `verb` names the calling operation in error messages, eg "Cannot select 'x'".
@@ -250,8 +256,8 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
     private _resolveSelections(
         selections: Record<string, IVExpr<any, any> | boolean>,
         verb: string,
-    ): { pairs: [string, IVOp][]; schema: Record<string, DataType> } {
-        const pairs: [string, IVOp][] = []
+    ): { exprs: Record<string, IVOp>; schema: Record<string, DataType> } {
+        const exprs: Record<string, IVOp> = {}
         const schema: Record<string, DataType> = {}
         for (const [k, v] of Object.entries(selections)) {
             if (v === false) {
@@ -264,14 +270,14 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
                         `Cannot ${verb} '${k}': column does not exist.${suggestion ? ` Did you mean '${suggestion}'?` : ''}`,
                     )
                 }
-                pairs.push([k, (this.cols as any)[k].toOp() as IVOp])
+                exprs[k] = (this.cols as any)[k].toOp() as IVOp
                 schema[k] = this.schema[k]!
             } else {
-                pairs.push([k, v.toOp() as unknown as IVOp])
+                exprs[k] = v.toOp() as unknown as IVOp
                 schema[k] = v.dtype()
             }
         }
-        return { pairs, schema }
+        return { exprs, schema }
     }
 
     /**
@@ -289,29 +295,31 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
         input:
             | SortKeysObject<S>
             | ((r: Cols<S>) => SortExpr | IVExpr<any, any> | (SortExpr | IVExpr<any, any>)[]),
-    ): Relation<S, SortOp<S>> {
-        const sortKeys: SortSpec[] =
+    ): Relation<S, SortOp> {
+        const sortKeys: SortKeyOp[] =
             typeof input === 'function'
                 ? this._sortKeysFromCallback(input)
                 : this._sortKeysFromObject(input)
         if (sortKeys.length === 0) {
             throw new Error('sort() requires at least one key')
         }
-        return new Relation(new SortOp(this._op, sortKeys))
+        return new Relation(Sort.make({ source: this._op, keys: sortKeys }, {}))
     }
 
     private _sortKeysFromCallback(
         cb: (r: Cols<S>) => SortExpr | IVExpr<any, any> | (SortExpr | IVExpr<any, any>)[],
-    ): SortSpec[] {
+    ): SortKeyOp[] {
         const result = cb(this.cols)
         const keysList = Array.isArray(result) ? result : [result]
         return keysList.map(k =>
-            k instanceof SortExpr ? k.toSortSpec() : new SortSpec(k.toOp(), 'asc'),
+            k instanceof SortExpr
+                ? k.toOp()
+                : SortKey.make({ operand: k.toOp() }, { direction: 'asc' }),
         )
     }
 
-    private _sortKeysFromObject(obj: SortKeysObject<S>): SortSpec[] {
-        const out: SortSpec[] = []
+    private _sortKeysFromObject(obj: SortKeysObject<S>): SortKeyOp[] {
+        const out: SortKeyOp[] = []
         for (const [name, value] of Object.entries(obj) as [string, SortDir | SortKeyOpts][]) {
             if (!(name in this.schema)) {
                 const suggestion = suggestColumnName(name, Object.keys(this.schema))
@@ -319,11 +327,13 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
                     `Cannot sort by '${name}': column does not exist.${suggestion ? ` Did you mean '${suggestion}'?` : ''}`,
                 )
             }
-            const colOp = (this.cols as any)[name].toOp() as IVOp
+            const operand = (this.cols as any)[name].toOp() as IVOp
             if (typeof value === 'string') {
-                out.push(new SortSpec(colOp, value))
+                out.push(SortKey.make({ operand }, { direction: value }))
+            } else if (value.nulls === undefined) {
+                out.push(SortKey.make({ operand }, { direction: value.dir }))
             } else {
-                out.push(new SortSpec(colOp, value.dir, value.nulls))
+                out.push(SortKey.make({ operand }, { direction: value.dir, nulls: value.nulls }))
             }
         }
         return out
@@ -333,8 +343,8 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
      * Take the first n rows.
      * @example penguins.take(10)
      */
-    take(n: number): Relation<S, TakeOp<S>> {
-        return new Relation(new TakeOp(this._op, n))
+    take(n: number): Relation<S, TakeOp> {
+        return new Relation(Take.make({ source: this._op }, { n }))
     }
 
     compile<R>(compiler: RCompiler<R, O>): R {
@@ -353,7 +363,7 @@ export class Relation<S extends Schema = Schema, O extends IROp<S> = IROp<S>> {
 export class GroupedRelation<S extends Schema, KS extends Schema> {
     constructor(
         private readonly _source: Relation<S>,
-        private readonly _keyPairs: [string, IVOp][],
+        private readonly _keys: Record<string, IVOp>,
         /** @internal */ readonly _keySchema: KS,
     ) {}
 
@@ -377,13 +387,13 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
      */
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: A & NoKeyCollisions<A, KS>,
-    ): Relation<Prettify<KS & AggResultSchema<A>>, GroupOp<Prettify<KS & AggResultSchema<A>>>>
+    ): Relation<Prettify<KS & AggResultSchema<A>>, GroupOp>
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: (r: Cols<S>) => A & NoKeyCollisions<A, KS>,
-    ): Relation<Prettify<KS & AggResultSchema<A>>, GroupOp<Prettify<KS & AggResultSchema<A>>>>
+    ): Relation<Prettify<KS & AggResultSchema<A>>, GroupOp>
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: A | ((r: Cols<S>) => A),
-    ): Relation<Prettify<KS & AggResultSchema<A>>, GroupOp<Prettify<KS & AggResultSchema<A>>>> {
+    ): Relation<Prettify<KS & AggResultSchema<A>>, GroupOp> {
         const aggregations = typeof input === 'function' ? input(this._source.cols) : input
 
         for (const [key, expr] of Object.entries(aggregations)) {
@@ -397,9 +407,11 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
             }
         }
 
-        const pairs = Object.entries(aggregations).map(([k, v]) => [k, v.toOp()] as [string, IVOp])
-
-        return new Relation(new GroupOp(this._source._op, this._keyPairs, pairs)) as any
+        const aggs: Record<string, IVOp> = {}
+        for (const [k, v] of Object.entries(aggregations)) aggs[k] = v.toOp()
+        return new Relation(
+            Group.make({ source: this._source._op, keys: this._keys, aggs }, {}),
+        ) as any
     }
 }
 
@@ -427,8 +439,8 @@ export class GroupedRelation<S extends Schema, KS extends Schema> {
 export function table<S extends IntoSchema>(
     name: string | TablePath,
     sch: S,
-): Relation<InferSchema<S>, FromOp<InferSchema<S>>> {
-    return new Relation(new FromOp(toTablePath(name), schema(sch)))
+): Relation<InferSchema<S>, FromOp> {
+    return new Relation(From.make({}, { path: toTablePath(name), schema: schema(sch) }))
 }
 
 function toTablePath(name: string | TablePath): TablePath {

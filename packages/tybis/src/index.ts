@@ -10,6 +10,25 @@ export {
 } from './relation/index.js'
 export type { Compiler } from './compilers/base.js'
 export {
+    defineVOp,
+    defineROp,
+    isNode,
+    isVOp,
+    isROp,
+    childNodes,
+    argNodes,
+    type Node,
+    type NodeBase,
+    type NodeOf,
+    type VOpDef,
+    type ROpDef,
+    type VOpNode,
+    type ROpNode,
+    type Arg,
+    type Json,
+    type OpMeta,
+} from './ir.js'
+export {
     count,
     sum,
     mean,
@@ -17,7 +36,6 @@ export {
     max,
     col,
     lit,
-    BaseVOp,
     vOpToVExpr,
     type IVExpr,
     type VExpr,

@@ -4,7 +4,7 @@ import * as ty from '../index.js'
 import * as dt from '../datatype.js'
 
 function litValue(e: ty.IVExpr): unknown {
-    return (e.toOp() as unknown as { value: unknown }).value
+    return (e.toOp().params as { value?: unknown }).value
 }
 
 describe('lit()', () => {

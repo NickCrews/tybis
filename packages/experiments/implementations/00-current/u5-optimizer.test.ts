@@ -5,16 +5,16 @@ import { type UseCaseMeta } from '../../harness/index.js'
 export const meta: UseCaseMeta = {
     status: 'unsupported',
     notes:
-        '`walkVOp`, `childVOps` and `someVOp` visit the value ops below an op, but the op classes are not exported ' +
-        'and there is no rebuild API, so code outside the compilers cannot construct a rewritten tree. ' +
-        'Ops also keep children in op-specific shapes (fields, arrays of tuples).',
+        'Ops are plain data with every child in `args`, and `childNodes` and `walkVOp` visit them. The core op ' +
+        'definitions are not exported and there is no rebuild API, so a pass cannot recompute the type of a rewritten node.',
 }
 
 describe('u5: optimizer passes', () => {
     it('exports traversal but nothing to rebuild a tree with', () => {
         const exported = Object.keys(ty)
         expect(exported).toContain('walkVOp')
-        expect(exported).not.toContain('FilterOp')
+        expect(exported).toContain('childNodes')
+        expect(exported).not.toContain('Filter')
         expect(exported).not.toContain('transform')
         expect(exported).not.toContain('mapChildren')
     })
