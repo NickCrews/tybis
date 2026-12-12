@@ -1,12 +1,47 @@
 import { type DataType } from '../datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'
 import type { IROp } from './irop.js'
-import { Filter, Group, Derive, Select, Sort, Take, From, type TablePath } from './rops.js'
+import {
+    AntiJoin,
+    Filter,
+    Group,
+    Derive,
+    Join,
+    Select,
+    SemiJoin,
+    Sort,
+    Take,
+    From,
+    type BuiltinROp,
+    type JoinHow,
+    type TablePath,
+} from './rops.js'
+import {
+    checkJoinPredicate,
+    isReducingOp,
+    joinOutputs,
+    keysPredicate,
+    sideRef,
+    type JoinKey,
+    type JoinSchema,
+    type KeysOf,
+    type Nullable,
+    type PairJoinHow,
+    type SuffixClash,
+} from './join.js'
 import { compile, type Compiler, type ResultOf } from '../compilers/rules.js'
 import { REQ, type CompileCheck, type DtReq, type ReqOf, type ReqOfRecord } from '../req.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
-import { SortKey, type SortKeyOp, type NullsOrder } from '../value/ops.js'
-import { BooleanExpr, SortExpr, col, VExpr } from '../value/expr.js'
+import {
+    ScalarSubquery,
+    SortKey,
+    type JoinSide,
+    type SortKeyOp,
+    type NullsOrder,
+} from '../value/ops.js'
+import { someVOp, walkVOp } from '../value/walk.js'
+import { BooleanExpr, SortExpr, col, vOpToVExpr, VExpr, type IsOneColumn } from '../value/expr.js'
+import type * as dt from '../datatype.js'
 import type { DataShape } from '../datashape.js'
 import { suggestColumnName } from '../utils/typo.js'
 
@@ -27,10 +62,12 @@ export type Cols<S extends Schema> = {
     readonly [K in keyof S & string]: Col<S[K]>
 }
 
-function buildCols<S extends Schema>(sch: S): Cols<S> {
+function buildCols<S extends Schema>(sch: S, side?: JoinSide): Cols<S> {
     const target: Record<string, Col> = {}
     for (const name of Object.keys(sch)) {
-        target[name] = col(name, sch[name]!) as unknown as Col
+        target[name] = (side
+            ? vOpToVExpr(sideRef(name, sch[name]!, side))
+            : col(name, sch[name]!)) as unknown as Col
     }
     return new Proxy(target, {
         get(t, prop) {
@@ -97,6 +134,50 @@ type SortKeyInput = SortExpr<string> | IVExpr<any, any>
 /** The tokens of the keys a sort callback returns. */
 type SortKeysReq<K> = K extends readonly (infer E)[] ? ReqOf<E> : ReqOf<K>
 
+/** `S` when it has exactly one column; otherwise a schema whose only key names the problem. */
+type OneColumn<S extends Schema> =
+    IsOneColumn<S> extends true
+        ? S
+        : { 'asScalar() needs a relation with exactly one column': DataType }
+
+/** The dtype of a one-column relation used as a value: nullable, since there may be no row. */
+type ScalarDtype<S extends Schema> =
+    Nullable<S[keyof S]> extends infer D extends DataType ? D : DataType
+
+/** The `on` argument of a join: a predicate over both sides, or shared key column names. */
+type JoinOn<L extends Schema, R extends Schema> =
+    | ((l: Cols<L>, r: Cols<R>) => IVExpr<dt.DTBoolean, any>)
+    | JoinKey<L, R>
+    | readonly JoinKey<L, R>[]
+
+/** The tokens of a join's `on`: those of the predicate, or the equalities of shorthand keys. */
+type OnReq<On> = On extends (...args: any[]) => infer E
+    ? ReqOf<E>
+    : On extends readonly unknown[]
+      ? 'eq' | 'and' | 'col_ref'
+      : 'eq' | 'col_ref'
+
+/** `coalesce` when a full join merges shorthand keys. */
+type KeyMergeReq<How, On> = How extends 'full'
+    ? [KeysOf<On>] extends [never]
+        ? never
+        : 'coalesce'
+    : never
+
+/** Turns a suffix collision into a type error on the `right` argument. */
+type NoSuffixClash<
+    L extends Schema,
+    R extends Schema,
+    Keys extends PropertyKey,
+    Suffix extends string,
+> = [SuffixClash<L, R, Keys, Suffix>] extends [never]
+    ? unknown
+    : {
+          [
+              K in `Renaming a right column to '${SuffixClash<L, R, Keys, Suffix> & string}' collides with another column; pass a different suffix`
+          ]: never
+      }
+
 type SortDir = 'asc' | 'desc'
 type SortKeyOpts = { dir: SortDir; nulls?: NullsOrder }
 type SortKeysObject<S extends Schema> = {
@@ -138,8 +219,9 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
     filter<C extends BooleanExpr<DataShape, string>>(
         cb: (r: Cols<S>) => C,
     ): Relation<S, R | 'filter' | ReqOf<C>> {
-        const condition = cb(this.cols)
-        return new Relation(Filter.make({ source: this._op, condition: condition.toOp() }, {}))
+        const condition = cb(this.cols).toOp()
+        checkRowExprs('filter', [condition], false)
+        return new Relation(Filter.make({ source: this._op, condition }, {}))
     }
 
     /**
@@ -178,10 +260,12 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
             'group by',
         )
 
-        // We could extend this to support empty keys (aggregating the whole table) in the future.
         if (Object.keys(keyExprs).length === 0) {
-            throw new Error('groupBy() requires at least one grouping key')
+            throw new Error(
+                'groupBy() requires at least one grouping key; use agg() to aggregate every row',
+            )
         }
+        checkRowExprs('groupBy', Object.values(keyExprs), false)
 
         return new GroupedRelation<S, SelectSchema<S, K>, R | SelectionReq<K>>(
             this,
@@ -212,7 +296,18 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         const derivations = typeof input === 'function' ? input(this.cols) : input
         const exprs: Record<string, IVOp> = {}
         for (const [k, v] of Object.entries(derivations)) exprs[k] = v.toOp()
+        checkRowExprs('derive', Object.values(exprs), true)
         return new Relation(Derive.make({ source: this._op, exprs }, {})) as any
+    }
+
+    /**
+     * Aggregate every row into one row. Takes the same input as {@link GroupedRelation.agg}.
+     * @example penguins.agg(r => ({ n: ty.count(), longest: r.bill_length_mm.max() }))
+     */
+    agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
+        input: A | ((r: Cols<S>) => A),
+    ): Relation<Prettify<AggResultSchema<A>>, R | 'group' | ReqOfRecord<A>> {
+        return new GroupedRelation<S, {}, R>(this, {}, {}).agg(input as any) as any
     }
 
     /**
@@ -246,6 +341,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         if (Object.keys(exprs).length === 0) {
             throw new Error('select() requires at least one expression')
         }
+        checkRowExprs('select', Object.values(exprs), true)
 
         return new Relation(Select.make({ source: this._op, exprs }, {})) as any
     }
@@ -308,6 +404,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         if (sortKeys.length === 0) {
             throw new Error('sort() requires at least one key')
         }
+        checkRowExprs('sort', sortKeys, false)
         return new Relation(Sort.make({ source: this._op, keys: sortKeys }, {}))
     }
 
@@ -348,6 +445,141 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      */
     take(n: number): Relation<S, R | 'take'> {
         return new Relation(Take.make({ source: this._op }, { n }))
+    }
+
+    /**
+     * Join with another relation.
+     *
+     * `on` is either a predicate callback, which receives the columns of each side,
+     * or the name (or names) of columns that both sides share, which are compared with `eq`.
+     *
+     * The result has every left column, then every right column.
+     * A right column whose name is also a left column gets `suffix` appended (default `'_right'`).
+     * With the shorthand, each key appears once:
+     * for `inner` and `left` it holds the left value, for `right` the right value,
+     * and for `full` the first non-null of the two.
+     *
+     * With `how: 'left'` the right columns become nullable, with `'right'` the left ones,
+     * and with `'full'` both.
+     *
+     * @example orders.join(customers, (o, c) => o.customer_id.eq(c.id))
+     * @example orders.join(shipments, 'order_id', { how: 'left' })
+     * @example employees.join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
+     */
+    join<
+        RS extends Schema,
+        RR extends string,
+        On extends JoinOn<S, RS>,
+        How extends PairJoinHow = 'inner',
+        Suffix extends string = '_right',
+    >(
+        right: Relation<RS, RR> & NoSuffixClash<S, RS, KeysOf<On>, Suffix>,
+        on: On,
+        opts?: { how?: How; suffix?: Suffix },
+    ): Relation<
+        JoinSchema<S, RS, How, KeysOf<On>, Suffix>,
+        R | RR | 'join' | 'col_ref' | OnReq<On> | KeyMergeReq<How, On>
+    > {
+        return this._join(right, opts?.how ?? 'inner', on, opts?.suffix ?? '_right') as any
+    }
+
+    /**
+     * Pair every left row with every right row. Column names are resolved as in {@link Relation.join}.
+     * @example sizes.crossJoin(colors)
+     */
+    crossJoin<RS extends Schema, RR extends string, Suffix extends string = '_right'>(
+        right: Relation<RS, RR> & NoSuffixClash<S, RS, never, Suffix>,
+        opts?: { suffix?: Suffix },
+    ): Relation<JoinSchema<S, RS, 'cross', never, Suffix>, R | RR | 'join' | 'col_ref'> {
+        return this._join(right, 'cross', undefined, opts?.suffix ?? '_right') as any
+    }
+
+    /**
+     * Keep the rows that match at least one row of `right`, each once. Only the columns of this
+     * relation are kept. `on` is as in {@link Relation.join}.
+     * @example customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+     */
+    semiJoin<RS extends Schema, RR extends string, On extends JoinOn<S, RS>>(
+        right: Relation<RS, RR>,
+        on: On,
+    ): Relation<S, R | RR | 'semi_join' | OnReq<On>> {
+        return new Relation(SemiJoin.make(this._exists(right, on), {}))
+    }
+
+    /**
+     * Keep the rows that match no row of `right`. Only the columns of this relation are kept.
+     * A row whose key is null matches nothing, so it is kept. `on` is as in {@link Relation.join}.
+     * @example customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+     */
+    antiJoin<RS extends Schema, RR extends string, On extends JoinOn<S, RS>>(
+        right: Relation<RS, RR>,
+        on: On,
+    ): Relation<S, R | RR | 'anti_join' | OnReq<On>> {
+        return new Relation(AntiJoin.make(this._exists(right, on), {}))
+    }
+
+    /** The predicate of a join, and the shorthand keys if `on` names them. */
+    private _predicate(
+        right: Relation<any, any>,
+        on: unknown,
+    ): { predicate: IVOp<dt.DTBoolean>; keys: string[] } {
+        if (typeof on === 'function') {
+            const predicate = (
+                on(buildCols(this.schema, 'left'), buildCols(right.schema, 'right')) as IVExpr
+            ).toOp() as IVOp<dt.DTBoolean>
+            checkJoinPredicate(predicate)
+            return { predicate, keys: [] }
+        }
+        const keys = Array.isArray(on) ? (on as string[]) : [on as string]
+        return { predicate: keysPredicate(this.schema, right.schema, keys), keys }
+    }
+
+    private _join(right: Relation<any, any>, how: JoinHow, on: unknown, suffix: string) {
+        if (how === 'cross') {
+            const outputs = joinOutputs(this.schema, right.schema, how, [], suffix)
+            return new Relation(Join.make({ left: this._op, right: right._op, outputs }, { how }))
+        }
+        const { predicate, keys } = this._predicate(right, on)
+        const outputs = joinOutputs(this.schema, right.schema, how, keys, suffix)
+        return new Relation(
+            Join.make({ left: this._op, right: right._op, on: predicate, outputs }, { how }),
+        )
+    }
+
+    private _exists(right: Relation<any, any>, on: unknown) {
+        return { left: this._op, right: right._op, on: this._predicate(right, on).predicate }
+    }
+
+    /**
+     * Use this relation as a single value, eg to compare a column with an aggregate of another relation.
+     *
+     * The relation must have exactly one column (checked by the types) and provably at most one row
+     * (checked when called): it must end in a whole-relation {@link Relation.agg} or a `take(1)`,
+     * followed only by ops that do not add rows. The value is null when there are no rows.
+     *
+     * The subquery is uncorrelated: it cannot read the columns of the relation it is used in.
+     *
+     * @example
+     * ```
+     * const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+     * orders.filter(r => r.amount.gt(avg))
+     * ```
+     */
+    asScalar(
+        this: Relation<OneColumn<S>, R>,
+    ): VExpr<ScalarDtype<S>, 'scalar', R | 'scalar_subquery' | DtReq<ScalarDtype<S>>> {
+        const names = Object.keys(this.schema)
+        if (names.length !== 1) {
+            throw new Error(
+                `asScalar() needs a relation with exactly one column, got ${names.length}: ${names.join(', ')}`,
+            )
+        }
+        if (!atMostOneRow(this._op)) {
+            throw new Error(
+                'asScalar() needs a relation with at most one row: end it with agg() or take(1)',
+            )
+        }
+        return vOpToVExpr(ScalarSubquery.make({ relation: this._op }, {})) as any
     }
 
     /**
@@ -415,6 +647,9 @@ export class GroupedRelation<S extends Schema, KS extends Schema, R extends stri
                     `Aggregation '${key}' must be a scalar expression, but got dshape='${expr.dshape()}'`,
                 )
             }
+            if (someVOp(expr.toOp(), o => o.kind === 'window')) {
+                throw new Error(`agg() cannot contain a window function: '${key}'`)
+            }
         }
 
         const aggs: Record<string, IVOp> = {}
@@ -422,6 +657,60 @@ export class GroupedRelation<S extends Schema, KS extends Schema, R extends stri
         return new Relation(
             Group.make({ source: this._source._op, keys: this._keys, aggs }, {}),
         ) as any
+    }
+}
+
+/** Whether `op` contains an aggregate or ranking op that is not the function of a window. */
+function hasBareReduction(op: IVOp): boolean {
+    let found = false
+    walkVOp(op, o => {
+        if (found || o.kind === 'window') return false
+        if (isReducingOp(o)) found = true
+        return !found
+    })
+    return found
+}
+
+/**
+ * Check the per-row expressions of `verb`: no aggregate outside a window, and, unless
+ * `windows` is set, no window function.
+ */
+function checkRowExprs(verb: string, exprs: IVOp[], windows: boolean): void {
+    for (const op of exprs) {
+        if (!windows && someVOp(op, o => o.kind === 'window')) {
+            throw new Error(
+                `${verb}() cannot contain a window function: compute it with derive() first`,
+            )
+        }
+        if (hasBareReduction(op)) {
+            throw new Error(
+                `${verb}() cannot contain an aggregate: use agg(), or .over() to evaluate it over a window`,
+            )
+        }
+    }
+}
+
+/**
+ * Whether `op` provably produces at most one row: a whole-relation aggregate or a take of at
+ * most one row, followed only by ops that do not add rows.
+ */
+function atMostOneRow(op: IROp): boolean {
+    const node = op as BuiltinROp
+    switch (node.kind) {
+        case 'group':
+            return Object.keys(node.args.keys).length === 0 || atMostOneRow(node.args.source)
+        case 'take':
+            return node.params.n <= 1 || atMostOneRow(node.args.source)
+        case 'filter':
+        case 'sort':
+        case 'derive':
+        case 'select':
+            return atMostOneRow(node.args.source)
+        case 'semi_join':
+        case 'anti_join':
+            return atMostOneRow(node.args.left)
+        default:
+            return false
     }
 }
 

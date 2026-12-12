@@ -21,5 +21,14 @@ export {
     max,
     vOpToVExpr,
     lit,
+    rowNumber,
+    rank,
+    denseRank,
+    type AggregateExpr,
+    type Windowable,
+    type WindowSpec,
+    type RankingFunction,
+    type SubqueryLike,
+    type IsOneColumn,
 } from './expr.js'
 export { childVOps, walkVOp, someVOp } from './walk.js'

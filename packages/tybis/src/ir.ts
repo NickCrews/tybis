@@ -115,9 +115,20 @@ export type ROpNode<K extends string, A extends Args, P extends Params> = IROp<S
     readonly params: P
 }
 
-/** Metadata for documentation and tooling. */
+/** Metadata for documentation, tooling and validation. */
 export interface OpMeta {
     readonly description?: string
+    /** The op reduces rows to one value, like `sum`: it is valid in `agg()` or as the function of a window. */
+    readonly aggregate?: boolean
+    /** The op ranks rows, like `row_number`: it is valid only as the function of a window. */
+    readonly ranking?: boolean
+}
+
+const META = new Map<string, OpMeta>()
+
+/** The metadata of the op definition of `kind`, if one has been made. */
+export function opMeta(kind: string): OpMeta | undefined {
+    return META.get(kind)
 }
 
 /** The definition of a value op: its kind, how to compute its type, and a constructor. */
@@ -165,9 +176,11 @@ export function defineVOp<const K extends string, A extends Args, P extends Para
     type: (args: A, params: P) => { dtype: DataType; dshape: DataShape }
     meta?: OpMeta
 }): VOpDef<K, A, P> {
+    const meta = spec.meta ?? {}
+    META.set(spec.kind, meta)
     return {
         kind: spec.kind,
-        meta: spec.meta ?? {},
+        meta,
         type: spec.type,
         make(args, params) {
             const { dtype, dshape } = spec.type(args, params)
@@ -198,9 +211,11 @@ export function defineROp<const K extends string, A extends Args, P extends Para
     schema: (args: A, params: P) => Schema
     meta?: OpMeta
 }): ROpDef<K, A, P> {
+    const meta = spec.meta ?? {}
+    META.set(spec.kind, meta)
     return {
         kind: spec.kind,
-        meta: spec.meta ?? {},
+        meta,
         schema: spec.schema,
         make(args, params) {
             return Object.freeze({

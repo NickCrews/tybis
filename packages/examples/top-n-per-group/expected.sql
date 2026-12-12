@@ -1,0 +1,1 @@
+WITH _cte_0 AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "amount" DESC) AS "rn", SUM("amount") OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "running_total" FROM "orders") SELECT * FROM _cte_0 WHERE "rn" <= 2

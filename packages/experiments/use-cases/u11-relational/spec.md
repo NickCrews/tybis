@@ -1,7 +1,6 @@
 # u11: Joins, subqueries and window functions
 
-The API and semantics follow `docs/relational/joins-subqueries-windows.md` on the
-`claude/relational-joins` branch, which implements them on current tybis. This use case
+The API and semantics follow `docs/relational/joins-subqueries-windows.md`. This use case
 checks whether an architecture can represent them: relational ops with two relation
 children, value ops that hold a relation, column references scoped to one side of a
 join, window specs with their own child expressions, and ops that are valid only in

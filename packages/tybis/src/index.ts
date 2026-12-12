@@ -7,7 +7,16 @@ export {
     schema,
     type Schema,
     type InferSchema,
+    type JoinHow,
 } from './relation/index.js'
+export type {
+    JoinKey,
+    JoinSchema,
+    KeysOf,
+    Nullable,
+    PairJoinHow,
+    SuffixClash,
+} from './relation/join.js'
 export {
     ALL_TYPECODES,
     canCompile,
@@ -58,6 +67,7 @@ export {
     type Arg,
     type Json,
     type OpMeta,
+    opMeta,
 } from './ir.js'
 export {
     count,
@@ -71,6 +81,15 @@ export {
     type IVExpr,
     type VExpr,
     type LitReq,
+    rowNumber,
+    rank,
+    denseRank,
+    type AggregateExpr,
+    type Windowable,
+    type WindowSpec,
+    type RankingFunction,
+    type SubqueryLike,
+    type IsOneColumn,
     type IVOp,
     type BuiltinVOp,
     childVOps,
