@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["node"],
+    "paths": {
+      "tybis": ["../tybis/src/index.ts"],
+      "tybis-sql-compiler": ["../sql-compiler/src/index.ts"],
+      "tybis-sql-compiler/ops": ["../sql-compiler/src/ops.ts"],
+      "tybis-prql-compiler": ["../prql-compiler/src/index.ts"]
+    }
+  }
+}
