@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectTypeOf } from 'expect-type'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler, SqliteSqlCompiler } from 'tybis-sql-compiler'
+import { duckdbSql, sqliteSql } from 'tybis-sql-compiler'
 import { run, type UseCaseMeta } from '../../harness/index.js'
 import { invoices } from '../../use-cases/u10-nullability/fixtures.js'
 import { tybisSchema } from './lib/schema.js'
@@ -29,8 +29,8 @@ describe('u10: nullable columns and null propagation', () => {
 
     it('lets nulls flow through untracked', async () => {
         for (const [dialect, c] of [
-            ['duckdb', new DuckDbSqlCompiler()],
-            ['sqlite', new SqliteSqlCompiler()],
+            ['duckdb', duckdbSql],
+            ['sqlite', sqliteSql],
         ] as const) {
             const rows = await run(dialect, [invoices], query.compile(c))
             expect(rows.filter(r => r['raw'] === null)).toHaveLength(2)

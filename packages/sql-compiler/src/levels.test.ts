@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler } from './dialects/duckdb.js'
+import { duckdbSql } from './dialects/duckdb.js'
 
-const compiler = new DuckDbSqlCompiler()
-const compileR = (rel: ty.Relation<any, any>) => rel.compile(compiler)
+const compileR = (rel: ty.Relation<any, string>) => rel.compile(duckdbSql)
 
 const penguins = ty.table('penguins', {
     species: 'string',

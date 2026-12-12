@@ -1,64 +1,139 @@
 import { describe, it, expect } from 'vitest'
 import { expectTypeOf } from 'expect-type'
 import { table, type Relation } from '../relation/index.js'
-import type { RCompiler } from './base.js'
-import type { BuiltinROp, IROp } from '../relation/index.js'
-import { SUPPORTS, type AnyDtReq, type ReqOf } from '../req.js'
+import { Filter, From, Take } from '../relation/rops.js'
+import { ColRef, Gt, Add } from '../value/ops.js'
+import { FloatLiteral, IntLiteral } from '../value/lit.js'
+import { col, lit } from '../value/expr.js'
+import { compile, canCompile, extend, ruleKit, ALL_TYPECODES, type Lowering } from './rules.js'
+import type { ReqOf } from '../req.js'
 import type { DTFloat } from '../datatype.js'
+import type { Node } from '../ir.js'
 
-const penguins = table('penguins', { species: 'string', bill_length_mm: 'float64' })
+const repr = ruleKit<string, { quote: string }>()
+const RULES = [
+    repr.on(From, op => op.params.path.join('.')),
+    repr.on(
+        Filter,
+        (op, c) => `${c.compile(op.args.source)} | filter ${c.compile(op.args.condition)}`,
+    ),
+    repr.on(Gt, (op, c) => `${c.compile(op.args.left)} > ${c.compile(op.args.right)}`),
+    repr.on(ColRef, (op, c) => `${c.target.quote}${op.params.name}${c.target.quote}`),
+    repr.on(FloatLiteral, op => String(op.params.value)),
+] as const
+const noTimestamps = repr.compiler({
+    name: 'repr',
+    target: { quote: '' },
+    dtypes: ['int', 'float', 'string', 'boolean'],
+    rules: RULES,
+})
 
-describe('Compiler<Result>', () => {
-    it('rel.compile returns R for an arbitrary RCompiler<R>', () => {
-        type CompiledQuery = { sql: string; params: unknown[] }
+const nums = table('nums', { x: 'float64' })
+const events = table('events', { id: 'int64', at: 'timestamp' })
 
-        class StubSqlCompiler implements RCompiler<CompiledQuery> {
-            compileROp(_op: BuiltinROp): CompiledQuery {
-                return { sql: 'SELECT 1', params: [] }
-            }
-        }
-        expectTypeOf<StubSqlCompiler>().toMatchTypeOf<RCompiler<CompiledQuery>>()
-
-        const result = penguins.compile(new StubSqlCompiler())
-        expect(result).toEqual({ sql: 'SELECT 1', params: [] })
-        expectTypeOf(result).toEqualTypeOf<CompiledQuery>()
+describe('compilers from rules', () => {
+    it('folds a tree with the rules', () => {
+        const q = nums.filter(r => r.x.gt(1.5))
+        expect(q.compile(noTimestamps)).toBe('nums | filter x > 1.5')
+        expect(compile(q, noTimestamps)).toBe('nums | filter x > 1.5')
+        expectTypeOf(q.compile(noTimestamps)).toEqualTypeOf<string>()
     })
 
-    it('Compiler<Result> requires only compileROp', () => {
-        // A minimal object with just compileROp satisfies the interface
-        const minimal: RCompiler<number> = {
-            compileROp: _op => 42,
+    it('compiles a value expression', () => {
+        expect(compile(col('x', 'float64').gt(2.5), noTimestamps)).toBe('x > 2.5')
+    })
+
+    it('applies finish to the result', () => {
+        const counted = ruleKit<string, {}, number>(out => out.length)
+        const c = counted.compiler({
+            name: 'len',
+            target: {},
+            dtypes: ALL_TYPECODES,
+            rules: [counted.on(From, op => op.params.path.join('.'))],
+        })
+        expect(compile(nums, c)).toBe(4)
+    })
+
+    it('extends a compiler with rules and a target without changing the base', () => {
+        const quoted = extend(noTimestamps, {
+            name: 'repr+add',
+            target: { quote: '"' },
+            rules: [
+                repr.on(Add, (op, c) => `${c.compile(op.args.left)} + ${c.compile(op.args.right)}`),
+            ],
+        })
+        const e = col('x', 'float64').add(1.5)
+        expect(compile(e, quoted)).toBe('"x" + 1.5')
+        // @ts-expect-error cannot compile: add
+        expect(() => compile(e, noTimestamps)).toThrow('repr cannot compile: add')
+    })
+
+    it('uses the last rule whose guard accepts the node', () => {
+        const c = extend(noTimestamps, {
+            name: 'repr+guard',
+            rules: [
+                repr.on(
+                    FloatLiteral,
+                    op => `${op.params.value}f`,
+                    op => op.params.value > 2,
+                ),
+            ],
+        })
+        expect(compile(lit(1.5), c)).toBe('1.5')
+        expect(compile(lit(2.5), c)).toBe('2.5f')
+    })
+
+    it('runs lowerings before the rules', () => {
+        const dropTake: Lowering<'take'> = {
+            kinds: ['take'],
+            lower: function strip(n: Node): Node {
+                return n.kind === 'take' ? strip(n.args['source'] as Node) : n
+            },
         }
-        expectTypeOf(penguins.compile(minimal)).toEqualTypeOf<number>()
+        const c = repr.compiler({
+            name: 'no-take',
+            target: { quote: '' },
+            dtypes: ['float'],
+            rules: RULES,
+            lowerings: [dropTake],
+        })
+        expect(nums.take(3).compile(c)).toBe('nums')
+    })
+
+    it('checks dtypes at runtime', () => {
+        const unknownReq = events as Relation<
+            typeof events extends Relation<infer S, string> ? S : never,
+            string
+        >
+        expect(() => unknownReq.compile(noTimestamps)).toThrow(
+            'repr cannot compile: dtype:timestamp',
+        )
+    })
+
+    it('canCompile checks kinds and dtypes and narrows', () => {
+        const unknownReq = nums.filter(r => r.x.gt(1.5)) as Relation<{ x: DTFloat<64> }, string>
+        expect(canCompile(unknownReq, noTimestamps)).toBe(true)
+        expect(canCompile(nums.take(1), noTimestamps)).toBe(false)
+        expect(canCompile(events, noTimestamps)).toBe(false)
+        expect(canCompile(Take.make({ source: nums._op }, { n: 1 }), noTimestamps)).toBe(false)
+        expect(
+            canCompile(
+                IntLiteral.make(
+                    {},
+                    { value: 1, dtype: { typecode: 'int', size: 64, nullable: true } },
+                ),
+                noTimestamps,
+            ),
+        ).toBe(false)
     })
 })
 
 describe('Relation.compile() checks requirement tokens', () => {
-    type CompiledQuery = { sql: string }
-    class NoTimestamps implements RCompiler<CompiledQuery> {
-        declare readonly [SUPPORTS]?:
-            | 'from'
-            | 'filter'
-            | 'gt'
-            | 'col_ref'
-            | 'float_literal'
-            | Exclude<AnyDtReq, 'dtype:timestamp'>
-        compileROp(_op: IROp): CompiledQuery {
-            return { sql: 'SELECT 1' }
-        }
-    }
-    const events = table('events', { id: 'int64', at: 'timestamp' })
-    const nums = table('nums', { x: 'float64' })
-
-    it('accepts a relation whose tokens the compiler supports', () => {
-        expect(nums.filter(r => r.x.gt(1)).compile(new NoTimestamps())).toEqual({ sql: 'SELECT 1' })
-    })
-
     it('rejects a missing op kind, naming it', () => {
         const q = nums.take(1)
         expectTypeOf<ReqOf<typeof q>>().toEqualTypeOf<'from' | 'dtype:float' | 'take'>()
         // @ts-expect-error cannot compile: take
-        q.compile(new NoTimestamps())
+        expect(() => q.compile(noTimestamps)).toThrow('repr cannot compile: take')
     })
 
     it('rejects a data type anywhere in the tree, including unread columns', () => {
@@ -66,17 +141,12 @@ describe('Relation.compile() checks requirement tokens', () => {
             'from' | 'dtype:int' | 'dtype:timestamp'
         >()
         // @ts-expect-error cannot compile: dtype:timestamp
-        events.compile(new NoTimestamps())
+        expect(() => events.compile(noTimestamps)).toThrow('repr cannot compile: dtype:timestamp')
     })
 
-    it('leaves a tree whose tokens are unknown to the compiler at runtime', () => {
+    it('leaves a tree whose tokens are unknown to the runtime check', () => {
         const unknownReq = nums as Relation<{ x: DTFloat<64> }, string>
-        expect(unknownReq.compile(new NoTimestamps())).toEqual({ sql: 'SELECT 1' })
-    })
-
-    it('does not check a compiler that declares no tokens', () => {
-        const any: RCompiler<number> = { compileROp: () => 1 }
-        expect(events.compile(any)).toBe(1)
+        expect(unknownReq.compile(noTimestamps)).toBe('nums')
     })
 })
 

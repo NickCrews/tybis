@@ -1,7 +1,7 @@
 import { describe, it } from 'vitest'
 import { expectTypeOf } from 'expect-type'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler, SqliteSqlCompiler } from 'tybis-sql-compiler'
+import { duckdbSql, sqliteSql } from 'tybis-sql-compiler'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { expected, MIN_AMOUNT, orders, TAX } from '../../use-cases/u1-basic-query/fixtures.js'
 import { tybisSchema } from './lib/schema.js'
@@ -32,16 +32,10 @@ describe('u1: basic query on two dialects', () => {
     })
 
     it('runs on DuckDB', async () => {
-        expectSameRows(
-            await run('duckdb', [orders], query.compile(new DuckDbSqlCompiler())),
-            expected,
-        )
+        expectSameRows(await run('duckdb', [orders], query.compile(duckdbSql)), expected)
     })
 
     it('runs on SQLite', async () => {
-        expectSameRows(
-            await run('sqlite', [orders], query.compile(new SqliteSqlCompiler())),
-            expected,
-        )
+        expectSameRows(await run('sqlite', [orders], query.compile(sqliteSql)), expected)
     })
 })
