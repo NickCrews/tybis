@@ -16,7 +16,7 @@ interface SortSpecLike {
  */
 export type SqlVOp = BuiltinVOp | RawSqlOp
 
-import { type CompiledQuery, type Param, type Sql, f, joinSql } from './types.js'
+import { type CompiledQuery, type Param, type Sql, f, joinSql, flattenSql } from './types.js'
 
 // ---------------------------------------------------------------------------
 // Handler record types
@@ -282,7 +282,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
     protected finalize(sql: Sql): CompiledQuery {
         const params: unknown[] = []
         let out = ''
-        for (const frag of sql) {
+        for (const frag of flattenSql(sql)) {
             if (typeof frag === 'string') {
                 out += frag
             } else {
