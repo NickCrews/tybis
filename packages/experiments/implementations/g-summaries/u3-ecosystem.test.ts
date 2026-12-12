@@ -111,7 +111,9 @@ describe('u3: all four quadrants', () => {
         const lowered = lower(cov(x, y).node, covToArithmetic)
         type Req = ReqOf<typeof lowered>
         //   ^?
-        expectTypeOf<Req>().toEqualTypeOf<'col' | 'sub' | 'mul' | 'mean' | 'dtype:float'>()
+        expectTypeOf<Req>().toEqualTypeOf<
+            'col' | 'sub' | 'mul' | 'mean' | 'dtype:float' | 'ctx:aggregate'
+        >()
         expect(lowered.kind).toBe('sub')
     })
 

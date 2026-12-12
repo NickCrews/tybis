@@ -7,20 +7,28 @@ import {
     Coalesce,
     Col,
     Count,
+    DenseRank,
     Derive,
     Eq,
     Filter,
     From,
     Group,
     Gt,
+    InSubquery,
     IsNull,
+    Join,
     Lit,
     Mean,
     Mul,
     Random,
+    Rank,
+    RowNumber,
+    ScalarSubquery,
+    Select,
     Sub,
     Sum,
     Upper,
+    Window,
     compile,
     ruleKit,
     type AnyNode,
@@ -79,6 +87,15 @@ export function flattenSql(sql: Sql): (string | Param)[] {
 }
 const ident = (name: string): Sql => [`"${name.replace(/"/g, '""')}"`]
 
+/** The aliases of a join's two inputs, which side-tagged column references use. */
+const JOIN_ALIAS = { left: '_l', right: '_r' } as const
+const JOIN_KEYWORD = {
+    inner: 'JOIN',
+    left: 'LEFT JOIN',
+    right: 'RIGHT JOIN',
+    full: 'FULL JOIN',
+} as const
+
 /** Rule kit for SQL compilers: rules produce {@link Sql} and see a {@link SqlTarget}. Use `sql.on` to write rules for your own ops. */
 export const sql = ruleKit<Sql, SqlTarget>()
 
@@ -88,7 +105,11 @@ export const ANSI_RULES = [
         if (op.dtype === 'boolean') return [op.params.value ? 'TRUE' : 'FALSE']
         return [{ value: op.params.value }]
     }),
-    sql.on(Col, op => ident(op.params.name)),
+    sql.on(Col, op =>
+        op.params.side
+            ? [...ident(JOIN_ALIAS[op.params.side]), '.', ...ident(op.params.name)]
+            : ident(op.params.name),
+    ),
     sql.on(Add, (op, c) => sqlf`(${c.compile(op.args.left)} + ${c.compile(op.args.right)})`),
     sql.on(Sub, (op, c) => sqlf`(${c.compile(op.args.left)} - ${c.compile(op.args.right)})`),
     sql.on(Mul, (op, c) => sqlf`(${c.compile(op.args.left)} * ${c.compile(op.args.right)})`),
@@ -122,8 +143,47 @@ export const ANSI_RULES = [
         const aggs = Object.entries(op.args.aggs).map(
             ([k, v]) => sqlf`${c.compile(v)} AS ${ident(k)}`,
         )
-        return sqlf`SELECT ${join([...keys, ...aggs], ', ')} FROM (${c.compile(op.args.source)}) AS _t GROUP BY ${join(keys, ', ')}`
+        const select = sqlf`SELECT ${join([...keys, ...aggs], ', ')} FROM (${c.compile(op.args.source)}) AS _t`
+        return keys.length ? sqlf`${select} GROUP BY ${join(keys, ', ')}` : select
     }),
+    sql.on(
+        Select,
+        (op, c) =>
+            sqlf`SELECT ${join(op.params.keys.map(ident), ', ')} FROM (${c.compile(op.args.source)}) AS _t`,
+    ),
+    sql.on(Join, (op, c) => {
+        const l = sqlf`(${c.compile(op.args.left)}) AS ${ident(JOIN_ALIAS.left)}`
+        const r = sqlf`(${c.compile(op.args.right)}) AS ${ident(JOIN_ALIAS.right)}`
+        const items = Object.entries(op.args.outputs).map(
+            ([k, v]) => sqlf`${c.compile(v)} AS ${ident(k)}`,
+        )
+        const select = sqlf`SELECT ${join(items, ', ')} FROM`
+        const how = op.params.how
+        if (how === 'semi' || how === 'anti') {
+            const exists = sqlf`EXISTS (SELECT 1 FROM ${r} WHERE ${c.compile(op.args.on)})`
+            return sqlf`${select} ${l} WHERE ${how === 'anti' ? sqlf`NOT ${exists}` : exists}`
+        }
+        if (how === 'cross') return sqlf`${select} ${l} CROSS JOIN ${r}`
+        return sqlf`${select} ${l} ${[JOIN_KEYWORD[how]]} ${r} ON ${c.compile(op.args.on)}`
+    }),
+    sql.on(ScalarSubquery, (op, c) => sqlf`(${c.compile(op.args.source)})`),
+    sql.on(
+        InSubquery,
+        (op, c) => sqlf`(${c.compile(op.args.value)} IN (${c.compile(op.args.source)}))`,
+    ),
+    sql.on(Window, (op, c) => {
+        const parts: Sql[] = []
+        const partition = Object.values(op.args.partitionBy).map(v => c.compile(v))
+        if (partition.length) parts.push(sqlf`PARTITION BY ${join(partition, ', ')}`)
+        const order = Object.values(op.args.orderBy).map((v, i) =>
+            op.params.descending[i] ? sqlf`${c.compile(v)} DESC` : c.compile(v),
+        )
+        if (order.length) parts.push(sqlf`ORDER BY ${join(order, ', ')}`)
+        return sqlf`${c.compile(op.args.func)} OVER (${join(parts, ' ')})`
+    }),
+    sql.on(RowNumber, () => ['ROW_NUMBER()']),
+    sql.on(Rank, () => ['RANK()']),
+    sql.on(DenseRank, () => ['DENSE_RANK()']),
 ]
 
 /** The DuckDB compiler. Supports every core op and dtype. */
