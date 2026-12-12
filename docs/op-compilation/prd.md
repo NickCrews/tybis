@@ -576,6 +576,57 @@ R12) all want to ask this question.
 - **Ibis**: `backend.supports(op_type)`.
 - **sqlglot**: `dialect.has_feature(...)`.
 
+#### R26. user-helpers
+
+**One-liner.** Users can write their own functions over expressions and
+relations with ordinary, non-generic parameter types, and the result
+still compiles.
+
+**Examples.**
+
+- `function withTax(x: FloatExpr) { return x.mul(lit(1.1, 'float')) }`
+  used in a query compiles for DuckDB without a cast.
+- `function paidOnly(rel: RelationWith<{ is_paid: 'boolean' }>)` keeps
+  the other columns of the relation it is given.
+
+**Why it matters.** Phantom type parameters that track requirements
+are invisible until a user writes a helper. If the natural parameter
+type erases them in a way the compiler rejects, every helper needs
+generics the user does not understand.
+
+**Prior art.**
+
+- **Kysely**: `Expression<T>` and `ExpressionBuilder` exist so helpers
+  have a type to name.
+- **Drizzle**: `SQL<T>` and `Column` as helper parameter types.
+
+#### R27. nullability
+
+**One-liner.** Whether a value can be null is part of its static type,
+propagates through ops by default, and composes with the dtype, shape
+and requirement parameters (R15).
+
+**Examples.**
+
+- A schema marks `discount` nullable; `amount - discount` is nullable,
+  `amount - coalesce(discount, 0)` is not.
+- A helper whose parameter requires a non-null float rejects a nullable
+  column at compile time.
+- A 3rd-party op gets null propagation from its inputs without its
+  author writing a nullability rule.
+
+**Why it matters.** Null handling is the most common source of wrong
+results in SQL. A type that cannot say "this may be null" cannot catch
+a missing `coalesce`, and every op author must otherwise repeat the
+same propagation rule.
+
+**Prior art.**
+
+- **Kysely / Drizzle**: column types carry `| null`; `notNull()` and
+  `$notNull()` narrow.
+- **Ibis**: `dt.float64` vs `dt.Float64(nullable=False)`; ops propagate
+  nullability from inputs.
+
 ---
 
 ### Performance
@@ -623,6 +674,28 @@ there. Designs that wire everything together at module load via
 - **Drizzle**: explicitly designed for ESM tree-shaking.
 - **Kysely**: same.
 - **Ibis**: irrelevant (Python).
+
+#### R25. compile-time
+
+**One-liner.** Compiling a tree to SQL takes time linear in the size
+of the tree, and a subtree shared by several parents is analysed once.
+
+**Examples.**
+
+- A filter of 2000 `and`ed conditions compiles in a few milliseconds,
+  not seconds.
+- A tree that reuses one subexpression in many places does not slow a
+  pass down by the number of paths to it.
+
+**Why it matters.** Generated queries (from UIs, saved searches,
+codegen) get large, and compiles run per request. Costs that grow
+faster than the tree are invisible on small tests and show up in
+production.
+
+**Prior art.**
+
+- **Ibis** and **sqlglot**: cache per-node results, because expressions
+  are graphs with shared subtrees.
 
 ---
 

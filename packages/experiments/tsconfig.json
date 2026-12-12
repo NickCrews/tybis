@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": ["harness", "use-cases", "scripts", "site", "*.ts"],
+  "exclude": ["**/.tmp", "site/dist", "site/public"]
+}

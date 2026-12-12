@@ -5,7 +5,15 @@ import { PostgresSqlCompiler } from './dialects/postgres.js'
 import { SqliteSqlCompiler } from './dialects/sqlite.js'
 import { CompiledQuery } from './types.js'
 
-export { type Param, type SqlFragment, type Sql, type CompiledQuery, f, param } from './types.js'
+export {
+    type Param,
+    type SqlFragment,
+    type Sql,
+    type CompiledQuery,
+    f,
+    flattenSql,
+    param,
+} from './types.js'
 
 export {
     type SqlVOp,

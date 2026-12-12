@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import * as ty from 'tybis'
 import { DuckDbSqlCompiler } from './dialects/duckdb.js'
-import { sql as sqlExpr, type SqlVOp } from './index.js'
+import { flattenSql, sql as sqlExpr, type SqlVOp } from './index.js'
 
 const compiler = new DuckDbSqlCompiler()
 const compileVal = (e: ty.VExpr<any, any>) => compiler.compileVOp(e.toOp() as SqlVOp)
@@ -11,7 +11,7 @@ const finalizeVal = (e: ty.VExpr<any, any>) => {
     // Easiest: build a one-row relation that selects the expression.
     const params: unknown[] = []
     let out = ''
-    for (const frag of sql) {
+    for (const frag of flattenSql(sql)) {
         if (typeof frag === 'string') out += frag
         else {
             params.push(frag.value)
@@ -131,7 +131,9 @@ describe('VOp output - column ref / count / raw_sql', () => {
         expect(compileVal(t.cols.s.count())).toMatchInlineSnapshot(`
       [
         "COUNT(",
-        ""s"",
+        [
+          ""s"",
+        ],
         ")",
       ]
     `)
@@ -327,5 +329,19 @@ describe('Temporal toString - DuckDB', () => {
             "sql": "SELECT *, strftime("d", $1) AS "formatted" FROM "t"",
           }
         `)
+    })
+})
+
+describe('Sql fragments', () => {
+    it('flattenSql yields nested fragments in order', () => {
+        const p = { value: 1 }
+        expect(flattenSql(['a', ['b', [p, []], 'c'], 'd'])).toEqual(['a', 'b', p, 'c', 'd'])
+    })
+    it('compiles a 5000-deep chain of ands', () => {
+        let e = t.cols.i.gt(0)
+        for (let i = 1; i <= 5000; i++) e = e.and(t.cols.i.gt(i))
+        const { sql } = finalizeVal(e)
+        expect(sql.split(' AND ')).toHaveLength(5001)
+        expect(sql.endsWith('("i" > 5000)')).toBe(true)
     })
 })

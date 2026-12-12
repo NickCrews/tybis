@@ -1,0 +1,33 @@
+{
+  "name": "tybis-experiments",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Side-by-side comparison of candidate op-compilation architectures for tybis",
+  "type": "module",
+  "scripts": {
+    "test": "vitest --run",
+    "typecheck": "tsx scripts/typecheck.ts",
+    "measure": "tsx scripts/measure.ts",
+    "results": "tsx scripts/build-results.ts",
+    "dev": "tsx scripts/build-results.ts --reuse-measurements && vite site",
+    "site": "vite site",
+    "site:build": "vite build site"
+  },
+  "dependencies": {
+    "tybis": "workspace:*",
+    "tybis-prql-compiler": "workspace:*",
+    "tybis-sql-compiler": "workspace:*"
+  },
+  "devDependencies": {
+    "@duckdb/node-api": "2.0.1-r.1",
+    "@types/node": "^20.19.39",
+    "esbuild": "^0.27.3",
+    "expect-type": "^0.19.0",
+    "marked": "^15.0.0",
+    "shiki": "^3.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.3.3",
+    "vite": "^5.0.0",
+    "vitest": "^1.2.2"
+  }
+}
