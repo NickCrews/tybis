@@ -1,64 +1,125 @@
 import { type DataType, IntoDtype } from '../datatype.js'
 import * as dt from '../datatype.js'
-import type { DataShape, HighestDataShape, InferDataShape } from '../datashape.js'
+import type { DataShape, HighestDataShape, InferDataShape, IntoDataShape } from '../datashape.js'
 import * as ops from './ops.js'
 import { IVOp, IVExpr, isVExpr } from './core.js'
+import { REQ, type DtReq, type ReqOf } from '../req.js'
 import * as cmp from './compare.js'
 import { isVOp } from './core.js'
-import { AcceptableJsVal, litOp } from './lit.js'
-
-/** Wrap `op` with its static type. The op definitions compute types at runtime; this states them statically. */
-function wrap<DT extends DataType, DS extends DataShape>(op: IVOp): VExpr<DT, DS> {
-    return vOpToVExpr(op as IVOp<DT, DS>)
-}
+import { AcceptableJsVal, ExplicitOrInferredDtype, litOp } from './lit.js'
 
 // ---------------------------------------------------------------------------
-// opToExpr — wraps an IVOp in the appropriate Expr subclass
+// Requirement tokens of arguments
 // ---------------------------------------------------------------------------
 
-export type VExpr<DT extends DataType = DataType, DS extends DataShape = DataShape> = DT extends {
+/** The kind of the literal op that a JS value of type `DT` becomes. */
+type LitKind<DT extends DataType> = DT extends dt.DTInt
+    ? 'int_literal'
+    : DT extends dt.DTFloat
+      ? 'float_literal'
+      : DT extends dt.DTString
+        ? 'string_literal'
+        : DT extends dt.DTBoolean
+          ? 'boolean_literal'
+          : DT extends dt.DTNull
+            ? 'null_literal'
+            : DT extends dt.DTTimestamp
+              ? 'timestamp_literal'
+              : DT extends dt.DTDate
+                ? 'date_literal'
+                : DT extends dt.DTTime
+                  ? 'time_literal'
+                  : DT extends dt.DTInterval
+                    ? 'interval_literal'
+                    : DT extends dt.DTUUID
+                      ? 'uuid_literal'
+                      : never
+
+/** The tokens of a literal of type `DT`. */
+export type LitReq<DT extends DataType> = LitKind<DT> | DtReq<DT>
+
+/** The expression of a literal of type `DT`. */
+type LitExpr<DT extends DataType> = VExpr<DT, 'scalar', LitReq<DT>>
+
+/**
+ * The tokens of an argument: those of an expression, `string` (unknown) for a bare op,
+ * or those of the literal of type `DT` that a JS value becomes.
+ */
+type ArgReq<O, DT extends DataType> = O extends { toOp(): unknown }
+    ? ReqOf<O>
+    : O extends IVOp
+      ? string
+      : LitReq<DT>
+
+// ---------------------------------------------------------------------------
+// vOpToVExpr — wraps an IVOp in the appropriate Expr subclass
+// ---------------------------------------------------------------------------
+
+/**
+ * The expression class for data type `DT`. `R` is the union of requirement tokens of the
+ * expression; see {@link ReqOf}.
+ */
+export type VExpr<
+    DT extends DataType = DataType,
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> = DT extends {
     typecode: 'null'
 }
-    ? NullExpr<DS>
+    ? NullExpr<DS, R>
     : DT extends { typecode: 'string' }
-      ? StringExpr<DS>
+      ? StringExpr<DS, R>
       : DT extends dt.NumericDataType
-        ? NumericExpr<DT, DS>
+        ? NumericExpr<DT, DS, R>
         : DT extends { typecode: 'boolean' }
-          ? BooleanExpr<DS>
+          ? BooleanExpr<DS, R>
           : DT extends { typecode: 'date' }
-            ? DateExpr<DS>
+            ? DateExpr<DS, R>
             : DT extends { typecode: 'time' }
-              ? TimeExpr<DS>
+              ? TimeExpr<DS, R>
               : DT extends { typecode: 'timestamp' }
-                ? TimestampExpr<DS>
+                ? TimestampExpr<DS, R>
                 : DT extends { typecode: 'uuid' }
-                  ? UUIDExpr<DS>
+                  ? UUIDExpr<DS, R>
                   : DT extends { typecode: 'interval' }
-                    ? IntervalExpr<DS>
-                    : never
+                    ? IntervalExpr<DS, R>
+                    : DT extends { typecode: 'custom' }
+                      ? GenericVExpr<DT, DS, R>
+                      : never
 
-export function vOpToVExpr<DT extends DataType, DS extends DataShape>(
+/**
+ * Wrap an op in the expression class for its data type.
+ *
+ * The static type comes from the type of `op` and from `R`, the requirement tokens of the
+ * op tree. `R` defaults to `string`, unknown, which only the compiler checks, at runtime. To
+ * have trees checked statically, an op built outside the expression API states its tokens,
+ * eg `vOpToVExpr<DT, DS, '@me/abs' | ReqOf<typeof x>>(op)`.
+ */
+export function vOpToVExpr<DT extends DataType, DS extends DataShape, R extends string = string>(
     op: IVOp<DT, DS>,
-): VExpr<DT, DS> {
+): VExpr<DT, DS, R> {
+    type Out = VExpr<DT, DS, R>
     const d = op.dtype
-    if (d.typecode === 'null') return new NullExpr(op as IVOp<dt.DTNull, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'string') return new StringExpr(op as IVOp<dt.DTString, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'int')
-        return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'float')
-        return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'boolean')
-        return new BooleanExpr(op as IVOp<dt.DTBoolean, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'date') return new DateExpr(op as IVOp<dt.DTDate, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'time') return new TimeExpr(op as IVOp<dt.DTTime, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'timestamp')
-        return new TimestampExpr(op as IVOp<dt.DTTimestamp, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'uuid') return new UUIDExpr(op as IVOp<dt.DTUUID, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'interval')
-        return new IntervalExpr(op as IVOp<dt.DTInterval, DS>) as VExpr<DT, DS>
-    if (d.typecode === 'custom') return new GenericVExpr(op) as VExpr<DT, DS>
-    throw new Error(`Unsupported dtype in opToExpr: ${d as never satisfies never}`)
+    if (d.typecode === 'null') return new NullExpr(op as IVOp<dt.DTNull, DS>) as Out
+    if (d.typecode === 'string') return new StringExpr(op as IVOp<dt.DTString, DS>) as Out
+    if (d.typecode === 'int') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as Out
+    if (d.typecode === 'float') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as Out
+    if (d.typecode === 'boolean') return new BooleanExpr(op as IVOp<dt.DTBoolean, DS>) as Out
+    if (d.typecode === 'date') return new DateExpr(op as IVOp<dt.DTDate, DS>) as Out
+    if (d.typecode === 'time') return new TimeExpr(op as IVOp<dt.DTTime, DS>) as Out
+    if (d.typecode === 'timestamp') return new TimestampExpr(op as IVOp<dt.DTTimestamp, DS>) as Out
+    if (d.typecode === 'uuid') return new UUIDExpr(op as IVOp<dt.DTUUID, DS>) as Out
+    if (d.typecode === 'interval') return new IntervalExpr(op as IVOp<dt.DTInterval, DS>) as Out
+    if (d.typecode === 'custom') return new GenericVExpr(op) as Out
+    throw new Error(`Unsupported dtype in vOpToVExpr: ${d as never satisfies never}`)
+}
+
+/**
+ * Wrap `op` in its expression class, typed as the caller's declared return type. The op
+ * definitions compute the runtime type; the builder signatures state the static one.
+ */
+function wrap<T>(op: IVOp): T {
+    return vOpToVExpr(op) as T
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +129,9 @@ export function vOpToVExpr<DT extends DataType, DS extends DataShape>(
 export abstract class BaseVExpr<
     DT extends DataType = DataType,
     DS extends DataShape = DataShape,
-> implements IVExpr<DT, DS> {
+    R extends string = string,
+> implements IVExpr<DT, DS, R> {
+    declare readonly [REQ]?: R
     constructor(private readonly _op: IVOp<DT, DS>) {}
     dtype(): DT {
         return this._op.dtype
@@ -81,106 +144,115 @@ export abstract class BaseVExpr<
     }
 }
 
+type Bool<DS extends DataShape, R extends string> = BooleanExpr<DS, R | DtReq<dt.DTBoolean>>
+type Shape2<DS extends DataShape, O extends IntoDataShape> = HighestDataShape<
+    [DS, InferDataShape<O>]
+>
+
 export class GenericVExpr<
     DT extends DataType = DataType,
     DS extends DataShape = DataShape,
-> extends BaseVExpr<DT, DS> {
-    isNotNull() {
-        return wrap<dt.DTBoolean, DS>(ops.IsNotNull.make({ operand: this.toOp() }, {}))
+    R extends string = string,
+> extends BaseVExpr<DT, DS, R> {
+    isNotNull(): Bool<DS, R | 'is_not_null'> {
+        return wrap(ops.IsNotNull.make({ operand: this.toOp() }, {}))
     }
 
-    isNull() {
-        return wrap<dt.DTBoolean, DS>(ops.IsNull.make({ operand: this.toOp() }, {}))
+    isNull(): Bool<DS, R | 'is_null'> {
+        return wrap(ops.IsNull.make({ operand: this.toOp() }, {}))
     }
 
-    eq<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
+    eq<O extends cmp.IntoValueComparableTo<DT>>(
+        other: O,
+    ): Bool<Shape2<DS, O>, R | 'eq' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.Eq.make({ left: this.toOp(), right: op }, {}),
-        )
+        return wrap(ops.Eq.make({ left: this.toOp(), right: op }, {}))
     }
-    gt<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
+    gt<O extends cmp.IntoValueComparableTo<DT>>(
+        other: O,
+    ): Bool<Shape2<DS, O>, R | 'gt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.Gt.make({ left: this.toOp(), right: op }, {}),
-        )
+        return wrap(ops.Gt.make({ left: this.toOp(), right: op }, {}))
     }
-    ge<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
+    ge<O extends cmp.IntoValueComparableTo<DT>>(
+        other: O,
+    ): Bool<Shape2<DS, O>, R | 'ge' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.Ge.make({ left: this.toOp(), right: op }, {}),
-        )
+        return wrap(ops.Ge.make({ left: this.toOp(), right: op }, {}))
     }
-    lt<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
+    lt<O extends cmp.IntoValueComparableTo<DT>>(
+        other: O,
+    ): Bool<Shape2<DS, O>, R | 'lt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.Lt.make({ left: this.toOp(), right: op }, {}),
-        )
+        return wrap(ops.Lt.make({ left: this.toOp(), right: op }, {}))
     }
-    le<O extends cmp.IntoValueComparableTo<DT>>(other: O) {
+    le<O extends cmp.IntoValueComparableTo<DT>>(
+        other: O,
+    ): Bool<Shape2<DS, O>, R | 'le' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.Le.make({ left: this.toOp(), right: op }, {}),
-        )
+        return wrap(ops.Le.make({ left: this.toOp(), right: op }, {}))
     }
-    count() {
-        return wrap<dt.DTInt<64>, 'scalar'>(ops.Count.make({ operand: this.toOp() }, {}))
+    count(): NumericExpr<dt.DTInt<64>, 'scalar', R | 'count' | DtReq<dt.DTInt>> {
+        return wrap(ops.Count.make({ operand: this.toOp() }, {}))
     }
-    min() {
-        return wrap<DT, 'scalar'>(ops.Min.make({ operand: this.toOp() }, {}))
+    min(): VExpr<DT, 'scalar', R | 'min'> {
+        return wrap(ops.Min.make({ operand: this.toOp() }, {}))
     }
-    max() {
-        return wrap<DT, 'scalar'>(ops.Max.make({ operand: this.toOp() }, {}))
+    max(): VExpr<DT, 'scalar', R | 'max'> {
+        return wrap(ops.Max.make({ operand: this.toOp() }, {}))
     }
-    desc(opts?: { nulls?: ops.NullsOrder }) {
+    desc(opts?: { nulls?: ops.NullsOrder }): SortExpr<R | 'sort_key'> {
         return new SortExpr(this, 'desc', opts?.nulls)
     }
-    asc(opts?: { nulls?: ops.NullsOrder }) {
+    asc(opts?: { nulls?: ops.NullsOrder }): SortExpr<R | 'sort_key'> {
         return new SortExpr(this, 'asc', opts?.nulls)
     }
 }
 
-export class NullExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTNull, DS> {
-    // no methods yet, but could add null-specific things here if desired
-}
+export class NullExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTNull, DS, R> {}
 
 // ---------------------------------------------------------------------------
 // Numeric expressions (int32, int64, float32, float64)
 // ---------------------------------------------------------------------------
 
+type NumArg = number | IVExpr<dt.NumericDataType, any>
+type Arith<
+    DT extends dt.NumericDataType,
+    DS extends DataShape,
+    R extends string,
+    K extends string,
+    O extends NumArg,
+> = NumericExpr<
+    dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
+    HighestDataShape<[DS, InferDataShape<O>]>,
+    R | K | ArgReq<O, ops.ValueDtype<O>> | DtReq<dt.HighestDataType<[DT, ops.ValueDtype<O>]>>
+>
+
 export class NumericExpr<
     DT extends dt.NumericDataType = dt.NumericDataType,
     DS extends DataShape = DataShape,
-> extends GenericVExpr<DT, DS> {
-    add<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return wrap<
-            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
-            HighestDataShape<[DS, InferDataShape<O>]>
-        >(ops.Add.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+    R extends string = string,
+> extends GenericVExpr<DT, DS, R> {
+    add<O extends NumArg>(other: O): Arith<DT, DS, R, 'add', O> {
+        return wrap(ops.Add.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
-    sub<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return wrap<
-            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
-            HighestDataShape<[DS, InferDataShape<O>]>
-        >(ops.Sub.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+    sub<O extends NumArg>(other: O): Arith<DT, DS, R, 'sub', O> {
+        return wrap(ops.Sub.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
-    mul<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return wrap<
-            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
-            HighestDataShape<[DS, InferDataShape<O>]>
-        >(ops.Mul.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+    mul<O extends NumArg>(other: O): Arith<DT, DS, R, 'mul', O> {
+        return wrap(ops.Mul.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
-    div<O extends number | IVExpr<dt.NumericDataType, any>>(other: O) {
-        return wrap<
-            dt.HighestDataType<[DT, ops.ValueDtype<O>]>,
-            HighestDataShape<[DS, InferDataShape<O>]>
-        >(ops.Div.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+    div<O extends NumArg>(other: O): Arith<DT, DS, R, 'div', O> {
+        return wrap(ops.Div.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
     }
-    sum() {
-        return wrap<DT, 'scalar'>(ops.Sum.make({ operand: this.toOp() }, {}))
+    sum(): NumericExpr<DT, 'scalar', R | 'sum'> {
+        return wrap(ops.Sum.make({ operand: this.toOp() }, {}))
     }
-    mean() {
-        return wrap<dt.DTFloat<64>, 'scalar'>(ops.Mean.make({ operand: this.toOp() }, {}))
+    mean(): NumericExpr<dt.DTFloat<64>, 'scalar', R | 'mean' | DtReq<dt.DTFloat>> {
+        return wrap(ops.Mean.make({ operand: this.toOp() }, {}))
     }
 }
 
@@ -188,30 +260,36 @@ export class NumericExpr<
 // String expressions
 // ---------------------------------------------------------------------------
 
-export class StringExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTString, DS> {
-    upper() {
-        return wrap<dt.DTString, DS>(ops.Upper.make({ operand: this.toOp() }, {}))
+type StrTest<
+    DS extends DataShape,
+    R extends string,
+    K extends string,
+    O extends IntoDataShape,
+> = Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | K | ArgReq<O, dt.DTString>>
+
+export class StringExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTString, DS, R> {
+    upper(): StringExpr<DS, R | 'upper'> {
+        return wrap(ops.Upper.make({ operand: this.toOp() }, {}))
     }
-    lower() {
-        return wrap<dt.DTString, DS>(ops.Lower.make({ operand: this.toOp() }, {}))
+    lower(): StringExpr<DS, R | 'lower'> {
+        return wrap(ops.Lower.make({ operand: this.toOp() }, {}))
     }
-    contains<O extends IntoValueOfType<'string', any>>(pattern: O) {
+    contains<O extends IntoValueOfType<'string', any>>(pattern: O): StrTest<DS, R, 'contains', O> {
         const op = intoValueOfType(pattern, dt.DTString())
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.Contains.make({ operand: this.toOp(), pattern: op }, {}),
-        )
+        return wrap(ops.Contains.make({ operand: this.toOp(), pattern: op }, {}))
     }
-    startsWith<O extends IntoValueOfType<'string', any>>(prefix: O) {
+    startsWith<O extends IntoValueOfType<'string', any>>(
+        prefix: O,
+    ): StrTest<DS, R, 'starts_with', O> {
         const op = intoValueOfType(prefix, dt.DTString())
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.StartsWith.make({ operand: this.toOp(), prefix: op }, {}),
-        )
+        return wrap(ops.StartsWith.make({ operand: this.toOp(), prefix: op }, {}))
     }
-    endsWith<O extends IntoValueOfType<'string', any>>(suffix: O) {
+    endsWith<O extends IntoValueOfType<'string', any>>(suffix: O): StrTest<DS, R, 'ends_with', O> {
         const op = intoValueOfType(suffix, dt.DTString())
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.EndsWith.make({ operand: this.toOp(), suffix: op }, {}),
-        )
+        return wrap(ops.EndsWith.make({ operand: this.toOp(), suffix: op }, {}))
     }
 }
 type IntoValueOfType<DT extends dt.IntoDtype, DS extends DataShape = DataShape> =
@@ -246,83 +324,91 @@ function intoValueOfType<TargetDT extends dt.IntoDtype, T extends IntoValueOfTyp
 // Boolean expressions
 // ---------------------------------------------------------------------------
 
-export class BooleanExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTBoolean, DS> {
-    and<O extends boolean | IVExpr<dt.DTBoolean, any>>(other: O) {
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.LogicalAnd.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}),
-        )
-    }
-    or<O extends boolean | IVExpr<dt.DTBoolean, any>>(other: O) {
-        return wrap<dt.DTBoolean, HighestDataShape<[DS, InferDataShape<O>]>>(
-            ops.LogicalOr.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}),
-        )
-    }
-    not() {
-        return wrap<dt.DTBoolean, DS>(ops.LogicalNot.make({ operand: this.toOp() }, {}))
-    }
-}
+type BoolArg = boolean | IVExpr<dt.DTBoolean, any>
 
-// ---------------------------------------------------------------------------
-// Date expressions
-// ---------------------------------------------------------------------------
-
-export class DateExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTDate, DS> {
-    toString(format: string) {
-        return wrap<dt.DTString, DS>(
-            ops.TemporalToString.make({ operand: this.toOp() }, { format }),
-        )
+export class BooleanExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTBoolean, DS, R> {
+    and<O extends BoolArg>(
+        other: O,
+    ): Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | 'and' | ArgReq<O, dt.DTBoolean>> {
+        return wrap(ops.LogicalAnd.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+    }
+    or<O extends BoolArg>(
+        other: O,
+    ): Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | 'or' | ArgReq<O, dt.DTBoolean>> {
+        return wrap(ops.LogicalOr.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+    }
+    not(): Bool<DS, R | 'not'> {
+        return wrap(ops.LogicalNot.make({ operand: this.toOp() }, {}))
     }
 }
 
 // ---------------------------------------------------------------------------
-// Time expressions
+// Temporal expressions
 // ---------------------------------------------------------------------------
 
-export class TimeExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTTime, DS> {
-    toString(format: string) {
-        return wrap<dt.DTString, DS>(
-            ops.TemporalToString.make({ operand: this.toOp() }, { format }),
-        )
+type ToString<DS extends DataShape, R extends string> = StringExpr<
+    DS,
+    R | 'temporal_to_string' | DtReq<dt.DTString>
+>
+
+export class DateExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTDate, DS, R> {
+    toString(format: string): ToString<DS, R> {
+        return wrap(ops.TemporalToString.make({ operand: this.toOp() }, { format }))
     }
 }
 
-export class TimestampExpr<DS extends DataShape = DataShape> extends GenericVExpr<
-    dt.DTTimestamp,
-    DS
-> {
-    toString(format: string) {
-        return wrap<dt.DTString, DS>(
-            ops.TemporalToString.make({ operand: this.toOp() }, { format }),
-        )
+export class TimeExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTTime, DS, R> {
+    toString(format: string): ToString<DS, R> {
+        return wrap(ops.TemporalToString.make({ operand: this.toOp() }, { format }))
     }
 }
 
-export class IntervalExpr<DS extends DataShape = DataShape> extends GenericVExpr<
-    dt.DTInterval,
-    DS
-> {
-    // could add interval-specific methods here, e.g. to extract components like years, months, etc.
+export class TimestampExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTTimestamp, DS, R> {
+    toString(format: string): ToString<DS, R> {
+        return wrap(ops.TemporalToString.make({ operand: this.toOp() }, { format }))
+    }
 }
+
+export class IntervalExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTInterval, DS, R> {}
 
 // ---------------------------------------------------------------------------
 // UUID expressions
 // ---------------------------------------------------------------------------
 
-export class UUIDExpr<DS extends DataShape = DataShape> extends GenericVExpr<dt.DTUUID, DS> {
-    // no methods yet, but could add things like uuidv4(), etc.
-}
+export class UUIDExpr<
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<dt.DTUUID, DS, R> {}
 
-export function col<N extends string, DT extends IntoDtype>(name: N, dtype: DT) {
-    return wrap<dt.InferDtype<DT>, 'columnar'>(
-        ops.ColRef.make({}, { name, dtype: dt.dtype(dtype) }),
-    )
+/** A reference to the column `name` of type `dtype`, outside any relation. */
+export function col<N extends string, DT extends IntoDtype>(
+    name: N,
+    dtype: DT,
+): VExpr<dt.InferDtype<DT>, 'columnar', 'col_ref' | DtReq<dt.InferDtype<DT>>> {
+    return wrap(ops.ColRef.make({}, { name, dtype: dt.dtype(dtype) }))
 }
 
 // ---------------------------------------------------------------------------
 // SortExpr — sort key with direction (public-facing)
 // ---------------------------------------------------------------------------
 
-export class SortExpr {
+export class SortExpr<R extends string = string> {
+    declare readonly [REQ]?: R
     constructor(
         readonly expr: BaseVExpr,
         readonly direction: 'asc' | 'desc',
@@ -343,46 +429,58 @@ export class SortExpr {
 // Factory functions
 // ---------------------------------------------------------------------------
 
+type Int64Scalar<R extends string> = NumericExpr<dt.DTInt<64>, 'scalar', R | DtReq<dt.DTInt>>
+
 /**
  * With no argument, counts the number of rows, analogous to SQL's COUNT(*).
  * With an expression, counts its non-null values, analogous to SQL's COUNT(x). Equivalent to `expr.count()`.
  * Returns an int64 scalar expression.
  */
-export function count(expr?: IVExpr) {
-    if (expr === undefined) return wrap<dt.DTInt<64>, 'scalar'>(ops.CountStar.make({}, {}))
-    return wrap<dt.DTInt<64>, 'scalar'>(ops.Count.make({ operand: expr.toOp() }, {}))
+export function count(): Int64Scalar<'count_star'>
+export function count<E extends IVExpr>(expr: E): Int64Scalar<'count' | ReqOf<E>>
+export function count(expr?: IVExpr): Int64Scalar<string> {
+    if (expr === undefined) return wrap(ops.CountStar.make({}, {}))
+    return wrap(ops.Count.make({ operand: expr.toOp() }, {}))
 }
 
 /**
  * Sums a numeric expression. Analogous to SQL's SUM(x). Equivalent to `expr.sum()`.
  * Returns a scalar expression with the same dtype as the input.
  */
-export function sum<DT extends dt.NumericDataType>(expr: IVExpr<DT>) {
-    return wrap<DT, 'scalar'>(ops.Sum.make({ operand: expr.toOp() }, {}))
+export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
+    expr: E & IVExpr<DT>,
+): NumericExpr<DT, 'scalar', 'sum' | ReqOf<E>> {
+    return wrap(ops.Sum.make({ operand: expr.toOp() }, {}))
 }
 
 /**
  * Averages a numeric expression. Analogous to SQL's AVG(x). Equivalent to `expr.mean()`.
  * Returns a float64 scalar expression.
  */
-export function mean(expr: IVExpr<dt.NumericDataType>) {
-    return wrap<dt.DTFloat<64>, 'scalar'>(ops.Mean.make({ operand: expr.toOp() }, {}))
+export function mean<E extends IVExpr<dt.NumericDataType>>(
+    expr: E,
+): NumericExpr<dt.DTFloat<64>, 'scalar', 'mean' | ReqOf<E> | DtReq<dt.DTFloat>> {
+    return wrap(ops.Mean.make({ operand: expr.toOp() }, {}))
 }
 
 /**
  * The minimum value of an expression. Analogous to SQL's MIN(x). Equivalent to `expr.min()`.
  * Returns a scalar expression with the same dtype as the input.
  */
-export function min<DT extends DataType>(expr: IVExpr<DT>) {
-    return wrap<DT, 'scalar'>(ops.Min.make({ operand: expr.toOp() }, {}))
+export function min<DT extends DataType, E extends IVExpr<DT>>(
+    expr: E & IVExpr<DT>,
+): VExpr<DT, 'scalar', 'min' | ReqOf<E>> {
+    return wrap(ops.Min.make({ operand: expr.toOp() }, {}))
 }
 
 /**
  * The maximum value of an expression. Analogous to SQL's MAX(x). Equivalent to `expr.max()`.
  * Returns a scalar expression with the same dtype as the input.
  */
-export function max<DT extends DataType>(expr: IVExpr<DT>) {
-    return wrap<DT, 'scalar'>(ops.Max.make({ operand: expr.toOp() }, {}))
+export function max<DT extends DataType, E extends IVExpr<DT>>(
+    expr: E & IVExpr<DT>,
+): VExpr<DT, 'scalar', 'max' | ReqOf<E>> {
+    return wrap(ops.Max.make({ operand: expr.toOp() }, {}))
 }
 
 /**
@@ -399,7 +497,6 @@ export function max<DT extends DataType>(expr: IVExpr<DT>) {
 export function lit<
     JS extends AcceptableJsVal<DT>,
     DT extends dt.IntoDtype | undefined = undefined,
->(value: JS, dtype?: DT) {
-    const op = litOp(value, dtype)
-    return vOpToVExpr(op)
+>(value: JS, dtype?: DT): LitExpr<ExplicitOrInferredDtype<JS, NoInfer<DT>>> {
+    return wrap(litOp(value, dtype))
 }

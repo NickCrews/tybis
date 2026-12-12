@@ -31,7 +31,7 @@ const t = ty.table('t', {
     tm: 'time',
     u: 'uuid',
 })
-const compileR = (rel: ty.Relation<any>) => rel.compile(compiler)
+const compileR = (rel: ty.Relation<any, any>) => rel.compile(compiler)
 
 describe('VOp output - literals', () => {
     it('int', () => {
@@ -338,7 +338,7 @@ describe('Sql fragments', () => {
         expect(flattenSql(['a', ['b', [p, []], 'c'], 'd'])).toEqual(['a', 'b', p, 'c', 'd'])
     })
     it('compiles a 5000-deep chain of ands', () => {
-        let e = t.cols.i.gt(0)
+        let e: ty.VExpr<ty.DTBoolean, 'columnar'> = t.cols.i.gt(0)
         for (let i = 1; i <= 5000; i++) e = e.and(t.cols.i.gt(i))
         const { sql } = finalizeVal(e)
         expect(sql.split(' AND ')).toHaveLength(5001)

@@ -941,3 +941,17 @@ describe('Relation.compile() with explicit PrqlCompiler', () => {
         `)
     })
 })
+
+describe('PrqlCompiler — static check', () => {
+    it('rejects an interval literal, which PRQL cannot express', () => {
+        const t = ty.table('data', { x: 'float64', d: 'interval' })
+        const q = t.filter(r => r.d.eq(ty.lit(5, 'interval')))
+        // @ts-expect-error cannot compile: interval_literal
+        expect(() => toPrql(q)).toThrow('Unhandled op: interval_literal')
+    })
+
+    it('accepts an interval column', () => {
+        const t = ty.table('data', { x: 'float64', d: 'interval' })
+        expect(toPrql(t.take(1))).toContain('take 1')
+    })
+})

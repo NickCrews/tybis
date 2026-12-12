@@ -1,4 +1,5 @@
-import { BuiltinROp, Relation, Schema } from 'tybis'
+import type { CompileCheck, Relation, Schema } from 'tybis'
+import type { SqlCompiler } from './compiler.js'
 import { DuckDbSqlCompiler } from './dialects/duckdb.js'
 import { MySqlSqlCompiler } from './dialects/mysql.js'
 import { PostgresSqlCompiler } from './dialects/postgres.js'
@@ -17,6 +18,7 @@ export {
 
 export {
     type SqlVOp,
+    type SqlSupported,
     type VOpHandlers,
     type ROpPlanHandlers,
     type PlannerCtx,
@@ -46,8 +48,8 @@ export const DIALECTS = Object.keys(
 export type Dialect = (typeof DIALECTS)[number]
 
 /** Compile a {@link Relation} to a SQL string and params. */
-export function toSql(
-    relation: Relation<Schema, BuiltinROp>,
+export function toSql<R extends string>(
+    relation: Relation<Schema, R> & CompileCheck<R, SqlCompiler>,
     dialect: Dialect = 'duckdb',
 ): CompiledQuery {
     const compiler = new DIALECT_TO_COMPILER_CLASS[dialect]()

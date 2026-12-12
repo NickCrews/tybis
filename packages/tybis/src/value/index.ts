@@ -2,6 +2,7 @@ export type { BuiltinVOp } from './ops.js'
 export { isVOp, isVExpr, type IVExpr, type IVOp } from './core.js'
 export {
     type VExpr,
+    type LitReq,
     BaseVExpr,
     NumericExpr,
     StringExpr,

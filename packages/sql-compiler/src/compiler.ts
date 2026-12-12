@@ -5,6 +5,8 @@ import {
     type Schema,
     type IROp,
     type IVOp,
+    type AnyDtReq,
+    SUPPORTS,
 } from 'tybis'
 
 import { RawSqlOp } from './ops.js'
@@ -14,6 +16,9 @@ import { RawSqlOp } from './ops.js'
  * plus the SQL-specific {@link RawSqlOp} escape hatch.
  */
 export type SqlVOp = BuiltinVOp | RawSqlOp
+
+/** The requirement tokens the SQL compilers support: every op kind they handle and every data type. */
+export type SqlSupported = SqlVOp['kind'] | BuiltinROp['kind'] | AnyDtReq
 
 import { type CompiledQuery, type Param, type Sql, f, joinSql, flattenSql } from './types.js'
 
@@ -99,14 +104,25 @@ export function closeLevel(ctx: PlannerCtx, sourceSchema: Schema): string {
 // Abstract base compiler
 // ---------------------------------------------------------------------------
 
-export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp, IROp> {
+/**
+ * Base class of the SQL dialect compilers. `Extra` lists the requirement tokens a subclass
+ * adds handlers for, eg `'@stats/cov'`, so relations that use them type-check.
+ */
+export abstract class SqlCompiler<Extra extends string = never> implements Compiler<
+    Sql,
+    CompiledQuery,
+    SqlVOp,
+    IROp,
+    SqlSupported | Extra
+> {
+    declare readonly [SUPPORTS]?: SqlSupported | Extra
     abstract readonly vHandlers: VOpHandlers<SqlCompiler>
     abstract readonly rHandlers: ROpPlanHandlers<SqlCompiler>
 
     /** Compile a value op to a {@link Sql} fragment array. */
     compileVOp(op: SqlVOp): Sql {
         // Indexing the handler record reduces precision — cast to the kind-narrowed signature.
-        const handler = this.vHandlers[op.kind] as (this: this, op: SqlVOp) => Sql
+        const handler = this.vHandlers[op.kind] as unknown as (this: this, op: SqlVOp) => Sql
         if (!handler) throw new Error(`No handler for VOp kind: ${op.kind}`)
         return handler.call(this, op)
     }
@@ -140,7 +156,7 @@ export abstract class SqlCompiler implements Compiler<Sql, CompiledQuery, SqlVOp
         }
         for (let i = 1; i < chain.length; i++) {
             const op = chain[i]!
-            const handler = this.rHandlers[op.kind] as (
+            const handler = this.rHandlers[op.kind] as unknown as (
                 this: this,
                 op: BuiltinROp,
                 ctx: PlannerCtx,

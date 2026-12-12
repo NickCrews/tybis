@@ -4,6 +4,9 @@ import { DuckDbSqlCompiler } from './dialects/duckdb.js'
 import { PostgresSqlCompiler } from './dialects/postgres.js'
 import { MySqlSqlCompiler } from './dialects/mysql.js'
 import { SqliteSqlCompiler } from './dialects/sqlite.js'
+import type { SqlCompiler, SqlVOp, VOpHandlers } from './compiler.js'
+import { f } from './types.js'
+import { toSql } from './index.js'
 
 const t = ty.table('users', {
     id: 'int32',
@@ -253,5 +256,48 @@ describe('Table paths', () => {
         expect(q.compile(new PostgresSqlCompiler()).sql).toMatchInlineSnapshot(
             `"SELECT * FROM "_cte_0""`,
         )
+    })
+})
+
+describe('static check of requirement tokens', () => {
+    const Cov = ty.defineVOp({
+        kind: '@stats/cov',
+        type: (_args: { x: ty.IVOp; y: ty.IVOp }) => ({
+            dtype: ty.dtype('float64'),
+            dshape: 'scalar',
+        }),
+    })
+    const t = ty.table('r', { x: 'float64', y: 'float64' })
+    const cov = ty.vOpToVExpr<ty.DTFloat<64>, 'scalar', '@stats/cov' | ty.ReqOf<typeof t.cols.x>>(
+        Cov.make({ x: t.cols.x.toOp(), y: t.cols.y.toOp() }, {}) as ty.IVOp<
+            ty.DTFloat<64>,
+            'scalar'
+        >,
+    )
+    const q = t.groupBy({ x: true }).agg({ c: cov })
+
+    it('rejects an op the dialect has no handler for', () => {
+        // @ts-expect-error cannot compile: @stats/cov
+        expect(() => q.compile(new DuckDbSqlCompiler())).toThrow(
+            'No handler for VOp kind: @stats/cov',
+        )
+    })
+
+    it('accepts it once a subclass declares and handles it', () => {
+        const base = new DuckDbSqlCompiler().vHandlers
+        class WithCov extends DuckDbSqlCompiler<'@stats/cov'> {
+            override readonly vHandlers = {
+                ...base,
+                '@stats/cov'(this: SqlCompiler, op: ty.NodeOf<typeof Cov>) {
+                    return f`covar_pop(${this.compileVOp(op.args.x as SqlVOp)}, ${this.compileVOp(op.args.y as SqlVOp)})`
+                },
+            } as VOpHandlers<SqlCompiler>
+        }
+        expect(q.compile(new WithCov()).sql).toContain('covar_pop("x", "y")')
+    })
+
+    it('leaves a tree whose tokens are unknown to the runtime check', () => {
+        const unknown = q as ty.Relation<typeof q.schema, string>
+        expect(() => toSql(unknown, 'sqlite')).toThrow('No handler for VOp kind: @stats/cov')
     })
 })

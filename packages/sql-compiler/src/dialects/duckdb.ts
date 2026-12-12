@@ -2,7 +2,7 @@ import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from
 import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
 import { f, param } from '../types.js'
 
-export class DuckDbSqlCompiler extends SqlCompiler {
+export class DuckDbSqlCompiler<Extra extends string = never> extends SqlCompiler<Extra> {
     readonly vHandlers: VOpHandlers<SqlCompiler> = {
         ...ANSI_V_HANDLERS,
         contains(op) {

@@ -8,7 +8,20 @@ export {
     type Schema,
     type InferSchema,
 } from './relation/index.js'
-export type { Compiler } from './compilers/base.js'
+export type { Compiler, RCompiler, VCompiler } from './compilers/base.js'
+export {
+    REQ,
+    SUPPORTS,
+    type HasReq,
+    type HasSupports,
+    type ReqOf,
+    type ReqOfRecord,
+    type DtReq,
+    type AnyDtReq,
+    type SupportedOf,
+    type Unsupported,
+    type CompileCheck,
+} from './req.js'
 export {
     defineVOp,
     defineROp,
@@ -39,6 +52,7 @@ export {
     vOpToVExpr,
     type IVExpr,
     type VExpr,
+    type LitReq,
     type IVOp,
     type BuiltinVOp,
     childVOps,
