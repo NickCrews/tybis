@@ -6,8 +6,8 @@ tybis represents expressions/queries as trees of typed ops (`IVOp` for value-lev
 operations, `IROp` for relational ones). Each op holds a
 `DataType` and `DataShape` both statically _and_ at runtime.
 A `Compiler` is anything that takes an op tree and produces an output:
-SQL text for `SqlCompiler` subclasses,
-PRQL text for `PrqlCompiler`,
+SQL text for the SQL dialect compilers (`duckdbSql`, `sqliteSql`, …),
+PRQL text for `prqlCompiler`,
 a new op tree for a `LiteralOptimizer`,
 a friendly string representation for `Stringifier`,
 an `Array<Record>` for an `DuckdbBackend` or a `InMemoryBackend`.
@@ -289,11 +289,10 @@ modifying the tree.
 - An in-browser executor runs the same tree against a tiny dataset
   for preview while the backend runs it against the real warehouse.
 
-**Why it matters.** tybis already does this (SqlCompiler subclasses
-
-- PrqlCompiler). The op typing must not assume a single target;
-  "this tree is compatible with these targets" needs to be a
-  multi-valued type, not a single tag.
+**Why it matters.** tybis already does this (one SQL compiler per
+dialect, plus `prqlCompiler`). The op typing must not assume a single target;
+"this tree is compatible with these targets" needs to be a
+multi-valued type, not a single tag.
 
 **Prior art.**
 

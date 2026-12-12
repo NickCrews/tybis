@@ -1,30 +1,25 @@
-import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import { ops } from 'tybis'
+import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
-export class SqliteSqlCompiler<Extra extends string = never> extends SqlCompiler<Extra> {
-    readonly vHandlers: VOpHandlers<SqlCompiler> = {
-        ...ANSI_V_HANDLERS,
-        contains(op) {
-            return f`instr(${this.compileVOp(op.args.operand as SqlVOp)}, ${this.compileVOp(op.args.pattern as SqlVOp)}) > 0`
-        },
-        starts_with(op) {
-            const operand = this.compileVOp(op.args.operand as SqlVOp)
-            const prefix = this.compileVOp(op.args.prefix as SqlVOp)
-            return f`substr(${operand}, 1, length(${prefix})) = ${prefix}`
-        },
-        ends_with(op) {
-            const operand = this.compileVOp(op.args.operand as SqlVOp)
-            const suffix = this.compileVOp(op.args.suffix as SqlVOp)
-            return f`substr(${operand}, length(${operand}) - length(${suffix}) + 1) = ${suffix}`
-        },
-        temporal_to_string(op) {
-            return f`strftime(${[param(op.params.format)]}, ${this.compileVOp(op.args.operand as SqlVOp)})`
-        },
-    }
-    readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
-
-    protected override placeholder(_n: number): string {
-        return `?`
-    }
-}
+/** Compiles to SQLite: `?` placeholders. */
+export const sqliteSql = sqlDialect('sqlite', { ...ANSI_TARGET, placeholder: () => '?' }, [
+    sqlKit.on(
+        ops.Contains,
+        (op, c) => f`instr(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,
+    ),
+    sqlKit.on(ops.StartsWith, (op, c) => {
+        const operand = c.compile(op.args.operand)
+        const prefix = c.compile(op.args.prefix)
+        return f`substr(${operand}, 1, length(${prefix})) = ${prefix}`
+    }),
+    sqlKit.on(ops.EndsWith, (op, c) => {
+        const operand = c.compile(op.args.operand)
+        const suffix = c.compile(op.args.suffix)
+        return f`substr(${operand}, length(${operand}) - length(${suffix}) + 1) = ${suffix}`
+    }),
+    sqlKit.on(
+        ops.TemporalToString,
+        (op, c) => f`strftime(${[param(op.params.format)]}, ${c.compile(op.args.operand)})`,
+    ),
+])

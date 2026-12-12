@@ -1,45 +1,49 @@
 import { describe, expect, it } from 'vitest'
-import {
-    DuckDbSqlCompiler,
-    SqliteSqlCompiler,
-    f,
-    type SqlCompiler,
-    type SqlVOp,
-    type VOpHandlers,
-} from 'tybis-sql-compiler'
+import { duckdbSql, sqliteSql, f, sqlKit } from 'tybis-sql-compiler'
 import * as ty from 'tybis'
 import { type UseCaseMeta } from '../../harness/index.js'
 
 export const meta: UseCaseMeta = {
     status: 'partial',
     notes:
-        "A compiler's handler record can be listed at runtime, and a tree's op kinds and dtypes are a type (`ReqOf`). " +
-        'Every SQL dialect declares the same static token set (`SqlSupported`), `supports()` means try and catch, ' +
-        'and ops carry no metadata.',
+        "A compiler's rules can be listed at runtime, its tokens (`SupportedOf`) and a tree's (`ReqOf`) are types, " +
+        'and `canCompile` checks a tree. Ops carry only a description, and the core has no registry of ops for docs.',
 }
 
-const duckdbHandlers = new DuckDbSqlCompiler().vHandlers
-class MyDuckdb extends DuckDbSqlCompiler {
-    override readonly vHandlers = {
-        ...duckdbHandlers,
-        '@stats/cov': () => f`covar_pop(x, y)`,
-    } as VOpHandlers<SqlCompiler>
-}
+const Cov = ty.defineVOp({
+    kind: '@stats/cov',
+    type: () => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
+    meta: { description: 'Population covariance' },
+})
+const myDuckdb = ty.extend(duckdbSql, {
+    name: 'duckdb+stats',
+    rules: [sqlKit.on(Cov, () => f`covar_pop(x, y)`)],
+})
+const kindsOf = (c: { rules: readonly { def: { kind: string } }[] }) => [
+    ...new Set(c.rules.map(r => r.def.kind)),
+]
 
 describe('u8: tooling', () => {
     it('lists the ops a compiler supports at runtime', () => {
-        expect(Object.keys(new DuckDbSqlCompiler().vHandlers)).toContain('upper')
-        expect(Object.keys(new MyDuckdb().vHandlers)).toContain('@stats/cov')
+        expect(kindsOf(duckdbSql)).toContain('upper')
+        expect(kindsOf(myDuckdb)).toContain('@stats/cov')
+        expect(Cov.meta.description).toBe('Population covariance')
     })
 
-    it('has one static op set for every dialect', () => {
-        type Supported = SqlVOp['kind']
-        //   ^?
-        const sqliteKinds = Object.keys(new SqliteSqlCompiler().vHandlers).sort()
-        const duckdbKinds = Object.keys(new DuckDbSqlCompiler().vHandlers).sort()
-        expect(sqliteKinds).toEqual(duckdbKinds)
-        const kinds: Supported[] = ['upper', 'timestamp_literal']
-        expect(kinds).toHaveLength(2)
+    it("has each compiler's supported tokens as a type", () => {
+        type Supported = ty.SupportedOf<typeof myDuckdb>
+        const kinds: Supported[] = ['upper', '@stats/cov', 'dtype:timestamp']
+        // @ts-expect-error — sqlite has no rule for cov
+        const missing: ty.SupportedOf<typeof sqliteSql> = '@stats/cov'
+        expect([kinds, missing]).toHaveLength(2)
+    })
+
+    it('checks a tree against a compiler at runtime', () => {
+        const t = ty.table('t', { x: 'float64' })
+        expect(ty.canCompile(t, sqliteSql)).toBe(true)
+        const covTree = Cov.make({}, {})
+        expect(ty.canCompile(covTree, sqliteSql)).toBe(false)
+        expect(ty.canCompile(covTree, myDuckdb)).toBe(true)
     })
 
     it("exposes a tree's tokens as a type", () => {

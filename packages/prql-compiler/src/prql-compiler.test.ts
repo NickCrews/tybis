@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import * as ty from 'tybis'
 import { type VExpr } from 'tybis'
-import { PrqlCompiler, type SupportedPrqlVops } from './prql-compiler.js'
+import { prqlCompiler } from './prql-compiler.js'
 import { toPrql } from './index.js'
 import { sql } from 'tybis-sql-compiler'
 
-const compiler = new PrqlCompiler()
-const compile = (e: VExpr<any, any>) => compiler.compileVOp(e.toOp() as SupportedPrqlVops)
+const compile = (e: VExpr<any, any>) => ty.compile(e.toOp(), prqlCompiler)
 
 describe('PrqlCompiler value ops', () => {
     describe('literals', () => {
@@ -927,7 +926,7 @@ describe('PrqlCompiler — uuid', () => {
     })
 })
 
-describe('Relation.compile() with explicit PrqlCompiler', () => {
+describe('Relation.compile() with prqlCompiler', () => {
     it('compiles via the public Relation.compile API', () => {
         const penguins = ty.table('penguins', {
             species: 'string',
@@ -935,7 +934,7 @@ describe('Relation.compile() with explicit PrqlCompiler', () => {
             bill_length_mm: 'float64',
         })
         const q = penguins.filter(r => r.bill_length_mm.gt(40))
-        expect(q.compile(new PrqlCompiler())).toMatchInlineSnapshot(`
+        expect(q.compile(prqlCompiler)).toMatchInlineSnapshot(`
           "from penguins
           filter bill_length_mm > 40"
         `)
@@ -947,7 +946,7 @@ describe('PrqlCompiler — static check', () => {
         const t = ty.table('data', { x: 'float64', d: 'interval' })
         const q = t.filter(r => r.d.eq(ty.lit(5, 'interval')))
         // @ts-expect-error cannot compile: interval_literal
-        expect(() => toPrql(q)).toThrow('Unhandled op: interval_literal')
+        expect(() => toPrql(q)).toThrow('prql cannot compile: interval_literal')
     })
 
     it('accepts an interval column', () => {
