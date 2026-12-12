@@ -72,6 +72,12 @@ export const CASES: readonly CaseInfo[] = [
         kind: 'use-case',
     },
     {
+        id: 'u11-relational',
+        title: 'Joins, subqueries and window functions',
+        tags: ['R2', 'R3', 'R15', 'R16'],
+        kind: 'use-case',
+    },
+    {
         id: 'm1-typecheck-cost',
         title: 'Type-check cost and soundness at scale',
         tags: ['R3', 'R23'],

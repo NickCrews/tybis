@@ -48,6 +48,7 @@ the cases that are expected to fail at type level (`@ts-expect-error`) or at run
 - **u8** tooling: list what a compiler supports and what a query uses, generate op docs
 - **u9** helper functions written by users, with plain and generic parameter types
 - **u10** nullable columns: propagation, `coalesce`, non-null parameters
+- **u11** joins, scalar and `IN` subqueries, window functions, and where each is allowed
 - **m1** type-check cost and soundness as trees grow
 - **m2** bundle size of the u1 query
 - **m3** authoring a new op

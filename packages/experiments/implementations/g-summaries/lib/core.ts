@@ -56,6 +56,8 @@ export interface NodeBase<R extends string = string> {
     readonly params: { readonly [k: string]: Json }
     /** Effects declared by the op's definition, eg `nondeterministic`. */
     readonly effects?: readonly Effect[]
+    /** Contexts this value needs from an enclosing op, eg `aggregate`. Computed from the op's {@link OpMeta}. */
+    readonly contexts?: readonly Context[]
     /** Phantom: what a backend must support to compile this subtree. Never set at runtime. */
     readonly [REQ]?: R
 }
@@ -160,7 +162,24 @@ export interface OpMeta {
     readonly since?: string
     readonly deprecated?: string
     readonly effects?: readonly Effect[]
+    /**
+     * Contexts the op is valid in only, eg `['aggregate']` for an op that reduces rows. A value carries the
+     * contexts of its ops until an enclosing op provides them: `agg()` provides `aggregate`, a window provides
+     * `aggregate` and `ranking` to its function, and `derive()` provides `select`. The static twin is a
+     * `ctx:<context>` token in the builder's requirements.
+     */
+    readonly context?: readonly Context[]
+    /** Contexts this op provides to its value children. */
+    readonly provides?: readonly Context[]
 }
+
+/**
+ * Where a value is valid: `aggregate` inside `agg()` or a window, `ranking` only as a window's function,
+ * `select` only in `derive()`.
+ */
+export type Context = 'aggregate' | 'ranking' | 'select'
+/** The requirement token for context `C`. Builders add it; the op that provides the context removes it. */
+export type CtxReq<C extends Context = Context> = `ctx:${C}`
 
 /** A node as it appears on the wire, before validation. */
 export interface RawNode {
@@ -246,6 +265,7 @@ export function defineOp<
             const ty = def.type(args as ArgsOf<Slots>, params) as Record<string, unknown>
             const nullable =
                 'dtype' in ty && !('nullable' in ty) ? { nullable: anyNullChild(args) } : {}
+            const contexts = 'dtype' in ty ? contextsOf(args, def.meta) : []
             return Object.freeze({
                 kind: def.kind,
                 ...ty,
@@ -253,10 +273,56 @@ export function defineOp<
                 args,
                 params,
                 ...(def.meta?.effects?.length ? { effects: def.meta.effects } : {}),
+                ...(contexts.length ? { contexts } : {}),
             }) as any
         },
     }
 }
+
+/** The value children in `args`, including those in records. Relation children are left out: they are their own scope. */
+export function valueChildren(args: object): ValueNode[] {
+    const out: ValueNode[] = []
+    for (const v of Object.values(args)) {
+        if (!v || typeof v !== 'object') continue
+        if ('kind' in v) {
+            if ('dtype' in v) out.push(v as ValueNode)
+        } else {
+            for (const c of Object.values(v as Record<string, object>))
+                if (c && 'dtype' in c) out.push(c as ValueNode)
+        }
+    }
+    return out
+}
+
+/** The contexts a new value node needs: its own, plus its children's that it does not provide. */
+function contextsOf(args: object, meta: OpMeta | undefined): Context[] {
+    const out = new Set<Context>()
+    for (const c of valueChildren(args)) for (const x of c.contexts ?? []) out.add(x)
+    for (const x of meta?.provides ?? []) out.delete(x)
+    for (const x of meta?.context ?? []) out.add(x)
+    return [...out]
+}
+
+/**
+ * Throw unless every expression only needs contexts in `allowed`. The runtime twin of the `ctx:` checks on
+ * `filter`, `derive`, `agg` and `join`.
+ */
+export function checkContexts(
+    where: string,
+    exprs: readonly ValueNode[],
+    allowed: readonly Context[],
+): void {
+    for (const e of exprs) {
+        const bad = (e.contexts ?? []).filter(c => !allowed.includes(c))
+        if (bad.length) throw new Error(`${where}: ${bad.map(describeContext).join('; ')}`)
+    }
+}
+const describeContext = (c: Context): string =>
+    c === 'aggregate'
+        ? 'an aggregate needs agg() or .over()'
+        : c === 'ranking'
+          ? 'a ranking function needs .over()'
+          : 'a window is only allowed in derive()'
 
 /** Runtime twin of {@link AnyNull}: whether any value child in `args` can be null. */
 function anyNullChild(args: object): boolean {
@@ -353,7 +419,86 @@ export class BaseExpr<
     isNull() {
         return isNull(this)
     }
+    /** Sort descending, eg in a window's `orderBy`. */
+    desc(): SortKey<R> {
+        return new SortKey(this.node, true)
+    }
+    /** Sort ascending, eg in a window's `orderBy`. */
+    asc(): SortKey<R> {
+        return new SortKey(this.node, false)
+    }
+    /**
+     * Whether `this` equals any value of `rel`, a relation with one column of a comparable type.
+     *
+     * @example
+     * ```ts
+     * orders.filter(r => r.customer_id.isIn(customers.select('id')))
+     * ```
+     */
+    isIn<E extends AnyExpr, S2 extends Schema, R2 extends string>(
+        this: E,
+        rel: Relation<S2, R2> & OneColumn<S2>,
+    ): Expr<
+        'boolean',
+        DSOf<E>,
+        ReqOf<E> | R2 | 'in_subquery' | DtReq<'boolean'>,
+        [NullOf<E>] extends [false] ? IsNullableCol<S2[keyof S2]> : true
+    > {
+        checkOneColumn(rel.node)
+        return wrap(InSubquery.make({ value: this.node, source: rel.node }, {})) as any
+    }
+    /**
+     * Evaluate this aggregate over each row's window instead of reducing the rows. Without `orderBy` it is the
+     * aggregate of the whole partition; with `orderBy` it is a running aggregate up to the row's peers.
+     * The result is only allowed in `derive()`.
+     *
+     * @example
+     * ```ts
+     * r.amount.sum().over({ partitionBy: [r.customer_id], orderBy: [r.day] })
+     * ```
+     */
+    over<
+        E extends AnyExpr,
+        const P extends readonly AnyExpr[] = [],
+        const O extends readonly OrderKey[] = [],
+    >(
+        this: E & AggregateOnly<ReqOf<E>>,
+        spec: WindowSpec<P, O> = {},
+    ): Expr<
+        DTOf<E>,
+        'columnar',
+        WindowReq<Exclude<ReqOf<E>, CtxReq<'aggregate'>>, P, O>,
+        NullOf<E>
+    > {
+        return windowOf(this.node, spec)
+    }
 }
+
+/** An expression with a sort direction, for a window's `orderBy`. Create with `expr.desc()` or `expr.asc()`. */
+export class SortKey<R extends string = string> {
+    constructor(
+        readonly node: ValueNode<DataType, DataShape, R>,
+        readonly descending: boolean,
+    ) {}
+}
+/** A window ordering key: an expression (ascending) or a {@link SortKey}. */
+export type OrderKey = AnyExpr | SortKey
+/** The rows a window function sees for each row: those with the same `partitionBy` values, in `orderBy` order. */
+export interface WindowSpec<P extends readonly AnyExpr[], O extends readonly OrderKey[]> {
+    readonly partitionBy?: P
+    readonly orderBy?: O
+}
+/** The requirements of a window over a function with requirements `F`. */
+export type WindowReq<
+    F extends string,
+    P extends readonly unknown[],
+    O extends readonly unknown[],
+> = F | 'window' | CtxReq<'select'> | ReqOf<P[number]> | ReqOf<O[number]>
+/** `unknown` if requirements `R` include an aggregate, else an object type whose `error` field explains. */
+export type AggregateOnly<R extends string> =
+    CtxReq<'aggregate'> extends R
+        ? unknown
+        : { error: 'over() needs an aggregate, eg sum() or count()' }
 /** Methods of numeric expressions. */
 export class NumExpr<
     DT extends Numeric,
@@ -464,13 +609,18 @@ export function lit<DT extends DataType>(
 export const Col = defineOp({
     kind: 'col',
     slots: {},
-    type: (_args, p: { name: string; dtype: DataType; nullable?: boolean }) => ({
+    type: (_args, p: { name: string; dtype: DataType; nullable?: boolean; side?: Side }) => ({
         dtype: p.dtype,
         dshape: 'columnar' as DataShape,
         nullable: p.nullable ?? false,
     }),
-    meta: { description: 'A column of the input relation', since: '0.1.0' },
+    meta: {
+        description: 'A column of the input relation, or of one side of a join',
+        since: '0.1.0',
+    },
 })
+/** Which input of a join a column reference reads. */
+export type Side = 'left' | 'right'
 /** A reference to column `name` of the input relation, of type `dtype`. Pass `nullable: true` if it can be null. */
 export function col<DT extends DataType, const N extends boolean = false>(
     name: string,
@@ -642,10 +792,10 @@ export const Count = defineOp({
     kind: 'count',
     slots: {},
     type: (_args, _p: NoParams) => ({ dtype: 'int' as const, dshape: 'scalar' as const }),
-    meta: { description: 'Number of rows', since: '0.1.0' },
+    meta: { description: 'Number of rows', since: '0.1.0', context: ['aggregate'] },
 })
 /** The number of rows. An aggregate: use inside `agg()`. */
-export function count(): Built<'count', 'int', 'scalar', never> {
+export function count(): Built<'count' | CtxReq<'aggregate'>, 'int', 'scalar', never> {
     return wrap(Count.make({}, {})) as any
 }
 /** Op definition of `sum`. */
@@ -653,10 +803,12 @@ export const Sum = defineOp({
     kind: 'sum',
     slots: { operand: 'numeric' },
     type: ({ operand }, _p: NoParams) => ({ dtype: operand.dtype, dshape: 'scalar' as const }),
-    meta: { description: 'Sum of a numeric column', since: '0.1.0' },
+    meta: { description: 'Sum of a numeric column', since: '0.1.0', context: ['aggregate'] },
 })
 /** Sum of a numeric column. An aggregate: use inside `agg()`. */
-export function sum<X extends NumIn>(x: X): Built<'sum', DTOf<X>, 'scalar', X> {
+export function sum<X extends NumIn>(
+    x: X,
+): Built<'sum' | CtxReq<'aggregate'>, DTOf<X>, 'scalar', X> {
     return wrap(Sum.make({ operand: x.node }, {})) as any
 }
 /** Op definition of `mean`. */
@@ -664,10 +816,16 @@ export const Mean = defineOp({
     kind: 'mean',
     slots: { operand: 'numeric' },
     type: (_args, _p: NoParams) => ({ dtype: 'float' as const, dshape: 'scalar' as const }),
-    meta: { description: 'Arithmetic mean of a numeric column', since: '0.1.0' },
+    meta: {
+        description: 'Arithmetic mean of a numeric column',
+        since: '0.1.0',
+        context: ['aggregate'],
+    },
 })
 /** Arithmetic mean of a numeric column, as a float. An aggregate: use inside `agg()`. */
-export function mean<X extends NumIn>(x: X): Built<'mean', 'float', 'scalar', X> {
+export function mean<X extends NumIn>(
+    x: X,
+): Built<'mean' | CtxReq<'aggregate'>, 'float', 'scalar', X> {
     return wrap(Mean.make({ operand: x.node }, {})) as any
 }
 
@@ -693,6 +851,131 @@ export function random(): Built<
     never
 > {
     return wrap(Random.make({}, {})) as any
+}
+
+// --- Windows and subqueries -------------------------------------------------
+
+/** Op definition of a window: a function evaluated over each row's partition. Build with `aggregate.over()`. */
+export const Window = defineOp({
+    kind: 'window',
+    slots: { func: 'value', partitionBy: 'values', orderBy: 'values' },
+    type: ({ func }, _p: { descending: readonly boolean[] }) => ({
+        dtype: func.dtype,
+        dshape: 'columnar' as DataShape,
+        nullable: func.nullable,
+    }),
+    meta: {
+        description: 'A function evaluated over a window of rows',
+        since: '0.2.0',
+        provides: ['aggregate', 'ranking'],
+        context: ['select'],
+    },
+})
+const toRecord = (nodes: readonly ValueNode[]) =>
+    Object.fromEntries(nodes.map((n, i) => [String(i), n]))
+function windowOf(func: ValueNode, spec: WindowSpec<readonly AnyExpr[], readonly OrderKey[]>): any {
+    const order = spec.orderBy ?? []
+    return wrap(
+        Window.make(
+            {
+                func,
+                partitionBy: toRecord((spec.partitionBy ?? []).map(e => e.node)),
+                orderBy: toRecord(order.map(k => k.node)),
+            },
+            { descending: order.map(k => k instanceof SortKey && k.descending) },
+        ),
+    )
+}
+
+const ranking = <const K extends string>(kind: K, description: string) =>
+    defineOp({
+        kind,
+        slots: {},
+        type: (_args, _p: NoParams) => ({
+            dtype: 'int' as const,
+            dshape: 'scalar' as const,
+            nullable: false,
+        }),
+        meta: { description, since: '0.2.0', context: ['ranking'] },
+    })
+/** Op definition of `ROW_NUMBER()`. Build with {@link rowNumber}. */
+export const RowNumber = ranking('row_number', "The row's position in its window, from 1")
+/** Op definition of `RANK()`. Build with {@link rank}. */
+export const Rank = ranking('rank', "The row's rank in its window, with gaps after ties")
+/** Op definition of `DENSE_RANK()`. Build with {@link denseRank}. */
+export const DenseRank = ranking('dense_rank', "The row's rank in its window, without gaps")
+
+/** A ranking function. It has no value until `.over()` gives it a window, whose `orderBy` it requires. */
+export interface RankingFunction<K extends string> {
+    over<
+        const O extends readonly [OrderKey, ...OrderKey[]],
+        const P extends readonly AnyExpr[] = [],
+    >(spec: {
+        readonly partitionBy?: P
+        readonly orderBy: O
+    }): Expr<'int', 'columnar', WindowReq<K | DtReq<'int'>, P, O>, false>
+}
+const rankingFn = <K extends string>(def: DefinedOp<K, {}, NoParams, any>): RankingFunction<K> => ({
+    over: spec => windowOf(def.make({}, {}) as ValueNode, spec),
+})
+/**
+ * The row's position in its window, from 1. Ties are numbered in an unspecified order.
+ *
+ * @example
+ * ```ts
+ * rowNumber().over({ partitionBy: [r.customer_id], orderBy: [r.amount.desc()] })
+ * ```
+ */
+export const rowNumber = () => rankingFn(RowNumber)
+/** The row's rank in its window: ties share a rank, and the next rank skips (1, 1, 3). */
+export const rank = () => rankingFn(Rank)
+/** Like {@link rank}, without gaps (1, 1, 2). */
+export const denseRank = () => rankingFn(DenseRank)
+
+/** Op definition of a relation used as a value. Build with `relation.asScalar()`. */
+export const ScalarSubquery = defineOp({
+    kind: 'scalar_subquery',
+    slots: { source: 'rel' },
+    type: ({ source }, _p: NoParams) => ({
+        dtype: parseColType(Object.values(source.schema)[0]!).dtype,
+        dshape: 'scalar' as DataShape,
+        nullable: true,
+    }),
+    meta: { description: 'The single value of a one-row, one-column relation', since: '0.2.0' },
+})
+/** Op definition of `x IN (subquery)`. Build with `expr.isIn(relation)`. */
+export const InSubquery = defineOp({
+    kind: 'in_subquery',
+    slots: { value: 'value', source: 'rel' },
+    type: ({ value, source }, _p: NoParams) => ({
+        dtype: 'boolean' as const,
+        dshape: value.dshape,
+        nullable: value.nullable || parseColType(Object.values(source.schema)[0]!).nullable,
+    }),
+    meta: { description: 'Whether a value is in a one-column relation', since: '0.2.0' },
+})
+
+type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (
+    x: infer I,
+) => void
+    ? I
+    : never
+/** `unknown` if schema `S` has exactly one column, else an object type whose `error` field explains. */
+export type OneColumn<S extends Schema> = [keyof S] extends [never]
+    ? { error: 'the relation has no columns' }
+    : [keyof S] extends [UnionToIntersection<keyof S>]
+      ? unknown
+      : { error: 'a relation used as a value must have exactly one column' }
+function checkOneColumn(rel: RelNode): void {
+    if (Object.keys(rel.schema).length !== 1)
+        throw new Error('a relation used as a value must have exactly one column')
+}
+/** Whether a relation has at most one row: a whole-relation `agg()`, then only ops that do not add rows. */
+function atMostOneRow(rel: RelNode): boolean {
+    if (rel.kind === 'group') return (rel.params['keys'] as readonly string[]).length === 0
+    if (rel.kind === 'filter' || rel.kind === 'derive' || rel.kind === 'select')
+        return atMostOneRow(rel.args['source'] as RelNode)
+    return false
 }
 
 // --- Core relational ops -----------------------------------------------------
@@ -740,6 +1023,32 @@ export const Group = defineOp({
     meta: { description: 'Group by keys and aggregate', since: '0.1.0' },
 })
 
+/** Op definition of keeping some columns. Build with `relation.select()`. */
+export const Select = defineOp({
+    kind: 'select',
+    slots: { source: 'rel' },
+    type: ({ source }, p: { keys: readonly string[] }) => ({
+        schema: Object.fromEntries(p.keys.map(k => [k, source.schema[k]!])) as Schema,
+    }),
+    meta: { description: 'Keep some columns', since: '0.2.0' },
+})
+/** How a join matches rows. `semi` and `anti` keep the left rows that have, or lack, a match. */
+export type JoinHow = 'inner' | 'left' | 'right' | 'full' | 'cross' | 'semi' | 'anti'
+/**
+ * Op definition of a join. Its `outputs` are the output columns as expressions over the two sides, so
+ * compilers need not re-derive names or nullability. Build with `relation.join()` and its siblings.
+ */
+export const Join = defineOp({
+    kind: 'join',
+    slots: { left: 'rel', right: 'rel', on: 'boolean', outputs: 'values' },
+    type: ({ outputs }, _p: { how: JoinHow }) => ({
+        schema: Object.fromEntries(
+            Object.entries(outputs).map(([k, v]) => [k, colTypeOf(v)]),
+        ) as Schema,
+    }),
+    meta: { description: 'Join two relations', since: '0.2.0' },
+})
+
 /** Every core op definition. Pass to {@link parse} and {@link serialize} as the registry, plus any 3rd-party ops. */
 export const CORE_OPS = [
     Lit,
@@ -761,6 +1070,14 @@ export const CORE_OPS = [
     Filter,
     Derive,
     Group,
+    Select,
+    Join,
+    Window,
+    RowNumber,
+    Rank,
+    DenseRank,
+    ScalarSubquery,
+    InSubquery,
 ] as const
 
 /** The columns of a relation with schema `S`, as expressions. */
@@ -776,6 +1093,130 @@ export type Cols<S extends Schema> = {
 export type Prettify<T> = { [K in keyof T]: T[K] } & {}
 /** The union of the requirements of every expression in a record. */
 export type ReqOfRecord<D> = { [K in keyof D]: ReqOf<D[K]> }[keyof D]
+
+// --- Scopes ------------------------------------------------------------------
+//
+// Each callback (`filter`, `derive`, a join predicate, ...) receives column
+// expressions registered to a fresh scope. What the callback returns may read only
+// columns of its own scope, or unscoped ones (`col()`, `relation.cols`). A column
+// of another callback's scope is a correlated reference, which this IR cannot
+// express, so it is rejected when the relation is built instead of compiling to a
+// query that reads the wrong table.
+
+const scopes = new WeakMap<AnyNode, symbol>()
+
+function scopedCols<S extends Schema>(schema: S, scope: symbol, side?: Side): Cols<S> {
+    const out: Record<string, unknown> = {}
+    for (const [k, c] of Object.entries(schema)) {
+        const { dtype, nullable } = parseColType(c)
+        const node = Col.make(
+            {},
+            { name: k, dtype, ...(nullable ? { nullable } : {}), ...(side ? { side } : {}) },
+        )
+        scopes.set(node, scope)
+        out[k] = wrap(node as ValueNode)
+    }
+    return out as Cols<S>
+}
+
+function checkScope(where: string, exprs: readonly ValueNode[], allowed: readonly symbol[]): void {
+    const visit = (n: ValueNode): void => {
+        const scope = scopes.get(n)
+        if (scope && !allowed.includes(scope))
+            throw new Error(
+                `${where}: column '${String(n.params['name'])}' belongs to another relation; correlated subqueries are not supported`,
+            )
+        for (const c of valueChildren(n.args)) visit(c)
+    }
+    exprs.forEach(visit)
+}
+
+/** Run a callback's checks: contexts, then scopes. */
+function checkExprs(
+    where: string,
+    exprs: readonly ValueNode[],
+    allowed: readonly Context[],
+    scope: readonly symbol[],
+) {
+    checkContexts(where, exprs, allowed)
+    checkScope(where, exprs, scope)
+}
+
+/**
+ * `unknown` if requirements `R` need no context outside `Allowed`, else an object type whose `error` field explains,
+ * which TypeScript prints in the error message.
+ */
+export type CtxCheck<R extends string, Allowed extends Context, Where extends string> = [
+    Exclude<Extract<R, CtxReq>, CtxReq<Allowed>>,
+] extends [never]
+    ? unknown
+    : { error: `${Where}: ${CtxMessage<Exclude<Extract<R, CtxReq>, CtxReq<Allowed>>>}` }
+type CtxMessage<T> =
+    T extends CtxReq<'aggregate'>
+        ? 'an aggregate needs agg() or .over()'
+        : T extends CtxReq<'select'>
+          ? 'a window is only allowed in derive()'
+          : 'a ranking function needs .over()'
+
+// --- Join types ----------------------------------------------------------------
+
+/** The joins that pair rows of both sides. */
+export type PairHow = 'inner' | 'left' | 'right' | 'full'
+/** Column type `C`, made nullable. */
+export type Nullable<C extends ColType> = C extends `${string}?` ? C : `${C & DataType}?`
+type MaybeNull<Sch, B extends boolean> = {
+    [K in keyof Sch]: B extends true ? Nullable<Sch[K] & ColType> : Sch[K]
+}
+type LeftNull<How> = How extends 'right' | 'full' ? true : false
+type RightNull<How> = How extends 'left' | 'full' ? true : false
+type RightRenamed<SL, SR, Sfx extends string, Drop extends PropertyKey = never> = {
+    [K in Exclude<keyof SR, Drop> & string as K extends keyof SL ? `${K}${Sfx}` : K]: SR[K]
+}
+/** The schema of a join: the left columns, then the right ones, renamed with `Sfx` where they collide. */
+export type JoinSchema<SL extends Schema, SR extends Schema, How, Sfx extends string> = Prettify<
+    MaybeNull<SL, LeftNull<How>> & MaybeNull<RightRenamed<SL, SR, Sfx>, RightNull<How>>
+>
+/** The schema of a join on shared key columns `Keys`, each of which appears once. */
+export type KeyJoinSchema<
+    SL extends Schema,
+    SR extends Schema,
+    Keys extends string,
+    How,
+    Sfx extends string,
+> = Prettify<
+    MaybeNull<Omit<SL, Keys>, LeftNull<How>> & {
+        [K in Keys]: How extends 'right' ? SR[K] : How extends 'full' ? Nullable<SL[K]> : SL[K]
+    } & MaybeNull<RightRenamed<SL, SR, Sfx, Keys>, RightNull<How>>
+>
+/** `unknown` unless a renamed right column still collides with a left one; then an object type whose `error` field explains. */
+export type ClashCheck<SL, SR, Sfx extends string, Drop extends PropertyKey = never> = [
+    Extract<keyof RightRenamed<SL, SR, Sfx, Drop>, keyof SL>,
+] extends [never]
+    ? unknown
+    : {
+          error: `join: '${Extract<keyof RightRenamed<SL, SR, Sfx, Drop>, keyof SL> & string}' is taken; pick another suffix`
+      }
+/** The column names two schemas share. */
+export type SharedKey<SL, SR> = keyof SL & keyof SR & string
+/** A join condition: a predicate over both sides, or the name or names of shared key columns. */
+export type JoinOn<SL extends Schema, SR extends Schema> =
+    | ((l: Cols<SL>, r: Cols<SR>) => AnyExpr<'boolean'>)
+    | SharedKey<SL, SR>
+    | readonly SharedKey<SL, SR>[]
+type KeysOf<On> = On extends readonly (infer K extends string)[]
+    ? K
+    : On extends string
+      ? On
+      : never
+type OnReq<On> = On extends (...a: any[]) => infer C ? ReqOf<C> : 'eq' | 'and' | DtReq<'boolean'>
+type OnSchema<SL extends Schema, SR extends Schema, On, How, Sfx extends string> = On extends (
+    ...a: any[]
+) => any
+    ? JoinSchema<SL, SR, How, Sfx>
+    : KeyJoinSchema<SL, SR, KeysOf<On>, How, Sfx>
+type OnChecks<SL, SR, On, Sfx extends string> = On extends (...a: any[]) => infer C
+    ? CtxCheck<ReqOf<C>, never, 'join'> & ClashCheck<SL, SR, Sfx>
+    : ClashCheck<SL, SR, Sfx, KeysOf<On>>
 
 /**
  * A table expression: a relational node with query methods.
@@ -803,12 +1244,16 @@ export class Relation<S extends Schema, R extends string = string> {
      * ```
      */
     filter<C extends AnyExpr<'boolean'>>(
+        this: Relation<S, R> & CtxCheck<ReqOf<C>, never, 'filter'>,
         cb: (r: Cols<S>) => C,
     ): Relation<S, R | 'filter' | ReqOf<C>> {
-        return new Relation(Filter.make({ source: this.node, cond: cb(this.cols).node }, {}) as any)
+        const scope = Symbol('filter')
+        const cond = cb(scopedCols(this.node.schema, scope)).node
+        checkExprs('filter', [cond], [], [scope])
+        return new Relation(Filter.make({ source: this.node, cond }, {}) as any)
     }
     /**
-     * Add columns, or replace columns of the same name.
+     * Add columns, or replace columns of the same name. The only place a window is allowed.
      *
      * @example
      * ```ts
@@ -816,18 +1261,191 @@ export class Relation<S extends Schema, R extends string = string> {
      * ```
      */
     derive<D extends Record<string, AnyExpr>>(
+        this: Relation<S, R> & CtxCheck<ReqOfRecord<D>, 'select', 'derive'>,
         cb: (r: Cols<S>) => D,
     ): Relation<
         Prettify<Omit<S, keyof D> & { [K in keyof D]: ColTypeOf<D[K]> }>,
-        R | 'derive' | ReqOfRecord<D>
+        R | 'derive' | Exclude<ReqOfRecord<D>, CtxReq<'select'>>
     > {
-        const exprs = Object.fromEntries(Object.entries(cb(this.cols)).map(([k, v]) => [k, v.node]))
+        const scope = Symbol('derive')
+        const exprs = Object.fromEntries(
+            Object.entries(cb(scopedCols(this.node.schema, scope))).map(([k, v]) => [k, v.node]),
+        )
+        checkExprs('derive', Object.values(exprs), ['select'], [scope])
         return new Relation(Derive.make({ source: this.node, exprs }, {}) as any)
+    }
+    /** Keep only the given columns. */
+    select<K extends keyof S & string>(...keys: K[]): Relation<Pick<S, K>, R | 'select'> {
+        return new Relation(Select.make({ source: this.node }, { keys }) as any)
     }
     /** Group by the given columns. Call `.agg()` on the result. */
     groupBy<K extends keyof S & string>(...keys: K[]): Grouped<S, R, K> {
         return new Grouped(this, keys)
     }
+    /**
+     * Aggregate the whole relation into one row.
+     *
+     * @example
+     * ```ts
+     * orders.agg(r => ({ avg: r.amount.mean() }))
+     * ```
+     */
+    agg<A extends Record<string, AnyExpr<DataType, 'scalar'>>>(
+        this: Relation<S, R> & CtxCheck<ReqOfRecord<A>, 'aggregate', 'agg'>,
+        cb: (r: Cols<S>) => A,
+    ): Relation<
+        Prettify<{ [N in keyof A]: ColTypeOf<A[N]> }>,
+        R | 'group' | Exclude<ReqOfRecord<A>, CtxReq<'aggregate'>>
+    > {
+        return new Grouped(this, []).agg(cb as any) as any
+    }
+    /**
+     * Join with `right`. `on` is a predicate over both sides, or the name (or names) of columns both share, which
+     * then appear once. The output is the left columns, then the right ones; a right column whose name is taken
+     * gets `suffix` (default `'_right'`). The columns of a side that may have no match become nullable.
+     *
+     * @example
+     * ```ts
+     * orders.join(customers, (o, c) => o.customer_id.eq(c.id), { how: 'left' })
+     * orders.join(shipments, 'order_id', { how: 'full' })
+     * ```
+     */
+    join<
+        S2 extends Schema,
+        R2 extends string,
+        const On extends JoinOn<S, S2>,
+        const How extends PairHow = 'inner',
+        const Sfx extends string = '_right',
+    >(
+        this: Relation<S, R> & OnChecks<S, S2, On, Sfx>,
+        right: Relation<S2, R2>,
+        on: On,
+        opts?: { readonly how?: How; readonly suffix?: Sfx },
+    ): Relation<OnSchema<S, S2, On, How, Sfx>, R | R2 | 'join' | 'col' | OnReq<On>> {
+        return new Relation(
+            buildJoin(
+                this.node,
+                right.node,
+                on as any,
+                opts?.how ?? 'inner',
+                opts?.suffix ?? '_right',
+            ) as any,
+        )
+    }
+    /** Every pair of rows. */
+    crossJoin<S2 extends Schema, R2 extends string, const Sfx extends string = '_right'>(
+        this: Relation<S, R> & ClashCheck<S, S2, Sfx>,
+        right: Relation<S2, R2>,
+        opts?: { readonly suffix?: Sfx },
+    ): Relation<
+        JoinSchema<S, S2, 'inner', Sfx>,
+        R | R2 | 'join' | 'col' | 'lit' | DtReq<'boolean'>
+    > {
+        return new Relation(
+            buildJoin(this.node, right.node, undefined, 'cross', opts?.suffix ?? '_right') as any,
+        )
+    }
+    /** The rows of this relation that have a match in `right`. */
+    semiJoin<S2 extends Schema, R2 extends string, C extends AnyExpr<'boolean'>>(
+        this: Relation<S, R> & CtxCheck<ReqOf<C>, never, 'semiJoin'>,
+        right: Relation<S2, R2>,
+        on: (l: Cols<S>, r: Cols<S2>) => C,
+    ): Relation<S, R | R2 | 'join' | 'col' | ReqOf<C>> {
+        return new Relation(buildJoin(this.node, right.node, on as any, 'semi', '') as any)
+    }
+    /** The rows of this relation that have no match in `right`. */
+    antiJoin<S2 extends Schema, R2 extends string, C extends AnyExpr<'boolean'>>(
+        this: Relation<S, R> & CtxCheck<ReqOf<C>, never, 'antiJoin'>,
+        right: Relation<S2, R2>,
+        on: (l: Cols<S>, r: Cols<S2>) => C,
+    ): Relation<S, R | R2 | 'join' | 'col' | ReqOf<C>> {
+        return new Relation(buildJoin(this.node, right.node, on as any, 'anti', '') as any)
+    }
+    /**
+     * This one-column relation as a value. It must have at most one row: a whole-relation `agg()`, then only
+     * `filter`, `derive` or `select`. The value is null when the relation is empty.
+     *
+     * @example
+     * ```ts
+     * orders.filter(r => r.amount.gt(orders.agg(o => ({ avg: o.amount.mean() })).asScalar()))
+     * ```
+     * @throws if the relation could have more than one row
+     */
+    asScalar(
+        this: Relation<S, R> & OneColumn<S>,
+    ): Expr<BaseDT<S[keyof S]>, 'scalar', R | 'scalar_subquery' | DtReq<BaseDT<S[keyof S]>>, true> {
+        checkOneColumn(this.node)
+        if (!atMostOneRow(this.node))
+            throw new Error(
+                'asScalar: the relation may have more than one row; end it with a whole-relation agg()',
+            )
+        return wrap(ScalarSubquery.make({ source: this.node }, {})) as any
+    }
+}
+
+function buildJoin(
+    left: RelNode,
+    right: RelNode,
+    on: JoinOn<Schema, Schema> | undefined,
+    how: JoinHow,
+    suffix: string,
+): RelNode {
+    const ls = Symbol('left')
+    const rs = Symbol('right')
+    const nullL = how === 'right' || how === 'full'
+    const nullR = how === 'left' || how === 'full'
+    const side = (sch: Schema, scope: symbol, s: Side, nullable: boolean) =>
+        scopedCols(
+            nullable
+                ? (Object.fromEntries(
+                      Object.entries(sch).map(([k, c]) => [k, c.endsWith('?') ? c : `${c}?`]),
+                  ) as Schema)
+                : sch,
+            scope,
+            s,
+        ) as Record<string, AnyExpr>
+    const lc = side(left.schema, ls, 'left', nullL)
+    const rc = side(right.schema, rs, 'right', nullR)
+    const keys =
+        typeof on === 'function' || on === undefined ? [] : typeof on === 'string' ? [on] : [...on]
+    let cond: ValueNode
+    if (typeof on === 'function') {
+        cond = on(lc as any, rc as any).node
+        checkExprs(
+            how === 'semi' ? 'semiJoin' : how === 'anti' ? 'antiJoin' : 'join',
+            [cond],
+            [],
+            [ls, rs],
+        )
+    } else if (keys.length) {
+        cond = keys
+            .map(k => eq(lc[k]!, rc[k]! as any) as AnyExpr<'boolean'>)
+            .reduce((a, b) => and(a, b)).node
+    } else {
+        cond = lit(true, 'boolean').node
+    }
+    const outputs: Record<string, ValueNode> = {}
+    if (how === 'semi' || how === 'anti') {
+        for (const k of Object.keys(left.schema)) outputs[k] = lc[k]!.node
+    } else {
+        for (const k of Object.keys(left.schema)) {
+            if (!keys.includes(k)) outputs[k] = lc[k]!.node
+            else
+                outputs[k] =
+                    how === 'right'
+                        ? rc[k]!.node
+                        : how === 'full'
+                          ? coalesce(lc[k]!, rc[k]! as any).node
+                          : lc[k]!.node
+        }
+        for (const k of Object.keys(right.schema)) {
+            if (keys.includes(k)) continue
+            const name = k in left.schema ? `${k}${suffix}` : k
+            if (name in outputs) throw new Error(`join: '${name}' is taken; pick another suffix`)
+            outputs[name] = rc[k]!.node
+        }
+    }
+    return Join.make({ left, right, on: cond as any, outputs }, { how })
 }
 
 /** A relation grouped by `K`, waiting for its aggregations. */
@@ -845,14 +1463,20 @@ export class Grouped<S extends Schema, R extends string, K extends keyof S & str
      * ```
      */
     agg<A extends Record<string, AnyExpr<DataType, 'scalar'>>>(
+        this: Grouped<S, R, K> & CtxCheck<ReqOfRecord<A>, 'aggregate', 'agg'>,
         cb: (r: Cols<S>) => A,
     ): Relation<
         Prettify<Pick<S, K> & { [N in keyof A]: ColTypeOf<A[N]> }>,
-        R | 'group' | ReqOfRecord<A>
+        R | 'group' | Exclude<ReqOfRecord<A>, CtxReq<'aggregate'>>
     > {
+        const scope = Symbol('agg')
         const aggs = Object.fromEntries(
-            Object.entries(cb(this.source.cols)).map(([k, v]) => [k, v.node]),
+            Object.entries(cb(scopedCols(this.source.node.schema, scope))).map(([k, v]) => [
+                k,
+                v.node,
+            ]),
         )
+        checkExprs('agg', Object.values(aggs), ['aggregate'], [scope])
         return new Relation(
             Group.make({ source: this.source.node, aggs }, { keys: this.keys }) as any,
         )
@@ -1072,9 +1696,11 @@ export function definePass<D extends AnyDef, N extends { readonly node: AnyNode 
 export function withPass<Name extends string, S extends string, Out, T, P extends Pass>(
     c: Compiler<Name, S, Out, T>,
     pass: P &
-        ([PassTo<P>] extends [S]
+        ([Exclude<PassTo<P>, NotCapability>] extends [S]
             ? unknown
-            : { error: `pass produces ops ${Name} cannot compile: ${Exclude<PassTo<P>, S>}` }),
+            : {
+                  error: `pass produces ops ${Name} cannot compile: ${Exclude<PassTo<P>, S | NotCapability>}`
+              }),
 ): Compiler<Name, S | PassFrom<P>, Out, T> {
     return { ...c, passes: [...c.passes, pass] }
 }
@@ -1172,8 +1798,10 @@ export function lower<N extends AnyNode, P extends Pass>(
 const dtypesOf = (n: AnyNode): DataType[] =>
     'dtype' in n ? [n.dtype] : Object.values(n.schema).map(c => parseColType(c).dtype)
 
-/** The requirements of `N` that a compiler supporting `S` lacks. Effect tokens are ignored. */
-export type Unsupported<N, S extends string> = Exclude<ReqOf<N>, S | `effect:${string}`>
+/** The requirements of `N` that a compiler supporting `S` lacks. Effect and context tokens are not capabilities, so they are ignored. */
+export type Unsupported<N, S extends string> = Exclude<ReqOf<N>, S | NotCapability>
+/** Requirement tokens that record facts about a tree rather than what a compiler must support. */
+export type NotCapability = `effect:${string}` | CtxReq
 
 // The check sits on the tree argument, so tsc prints the message itself:
 // "Property 'error' is missing in ... { error: "sqlite cannot compile: dtype:timestamp" }".
