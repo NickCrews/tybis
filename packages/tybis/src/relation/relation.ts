@@ -2,7 +2,7 @@ import { type DataType } from '../datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'
 import type { IROp } from './irop.js'
 import { Filter, Group, Derive, Select, Sort, Take, From, type TablePath } from './rops.js'
-import type { RCompiler } from '../compilers/base.js'
+import { compile, type Compiler, type ResultOf } from '../compilers/rules.js'
 import { REQ, type CompileCheck, type DtReq, type ReqOf, type ReqOfRecord } from '../req.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
 import { SortKey, type SortKeyOp, type NullsOrder } from '../value/ops.js'
@@ -354,11 +354,11 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * Compile with `compiler`. A type error if the relation needs a token the compiler does
      * not support, eg an op or data type it lacks.
      */
-    compile<C extends RCompiler<unknown>>(
+    compile<C extends Compiler<string, string, any, any, any>>(
         this: Relation<S, R> & CompileCheck<R, C>,
         compiler: C,
-    ): ReturnType<C['compileROp']> {
-        return compiler.compileROp(this._op) as ReturnType<C['compileROp']>
+    ): ResultOf<C> {
+        return compile(this._op, compiler)
     }
 }
 

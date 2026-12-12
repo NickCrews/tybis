@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler, SqliteSqlCompiler } from 'tybis-sql-compiler'
+import { duckdbSql, sqliteSql } from 'tybis-sql-compiler'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { events } from '../../use-cases/u2-dialect-gating/fixtures.js'
 import { expected, orders, TAX } from '../../use-cases/u9-helpers/fixtures.js'
@@ -37,10 +37,7 @@ const query = paidOnly(ty.table(orders.name, tybisSchema(orders.schema)))
 
 describe('u9: helper functions written by users', () => {
     it('compiles a query built with plain helpers', async () => {
-        expectSameRows(
-            await run('duckdb', [orders], query.compile(new DuckDbSqlCompiler())),
-            expected,
-        )
+        expectSameRows(await run('duckdb', [orders], query.compile(duckdbSql)), expected)
     })
 
     it('keeps the schema through a relation helper', () => {
@@ -51,6 +48,6 @@ describe('u9: helper functions written by users', () => {
 
     it('compiles the timestamp helper for SQLite without complaint', () => {
         const q = ty.table(events.name, tybisSchema(events.schema)).filter(r => recent(r.at))
-        expect(q.compile(new SqliteSqlCompiler()).params).toContain('2026-01-01T00:00:00.000Z')
+        expect(q.compile(sqliteSql).params).toContain('2026-01-01T00:00:00.000Z')
     })
 })

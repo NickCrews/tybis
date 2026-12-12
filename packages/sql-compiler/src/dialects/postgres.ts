@@ -1,23 +1,23 @@
-import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import { ops } from 'tybis'
+import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
-export class PostgresSqlCompiler<Extra extends string = never> extends SqlCompiler<Extra> {
-    readonly vHandlers: VOpHandlers<SqlCompiler> = {
-        ...ANSI_V_HANDLERS,
-        contains(op) {
-            return f`strpos(${this.compileVOp(op.args.operand as SqlVOp)}, ${this.compileVOp(op.args.pattern as SqlVOp)}) > 0`
-        },
-        starts_with(op) {
-            return f`starts_with(${this.compileVOp(op.args.operand as SqlVOp)}, ${this.compileVOp(op.args.prefix as SqlVOp)})`
-        },
-        ends_with(op) {
-            const suffix = this.compileVOp(op.args.suffix as SqlVOp)
-            return f`right(${this.compileVOp(op.args.operand as SqlVOp)}, length(${suffix})) = ${suffix}`
-        },
-        temporal_to_string(op) {
-            return f`to_char(${this.compileVOp(op.args.operand as SqlVOp)}, ${[param(op.params.format)]})`
-        },
-    }
-    readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
-}
+/** Compiles to PostgreSQL. */
+export const postgresSql = sqlDialect('postgres', ANSI_TARGET, [
+    sqlKit.on(
+        ops.Contains,
+        (op, c) => f`strpos(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,
+    ),
+    sqlKit.on(
+        ops.StartsWith,
+        (op, c) => f`starts_with(${c.compile(op.args.operand)}, ${c.compile(op.args.prefix)})`,
+    ),
+    sqlKit.on(ops.EndsWith, (op, c) => {
+        const suffix = c.compile(op.args.suffix)
+        return f`right(${c.compile(op.args.operand)}, length(${suffix})) = ${suffix}`
+    }),
+    sqlKit.on(
+        ops.TemporalToString,
+        (op, c) => f`to_char(${c.compile(op.args.operand)}, ${[param(op.params.format)]})`,
+    ),
+])

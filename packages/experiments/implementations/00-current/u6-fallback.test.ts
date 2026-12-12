@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as ty from 'tybis'
-import {
-    DuckDbSqlCompiler,
-    f,
-    SqliteSqlCompiler,
-    type SqlCompiler,
-    type SqlVOp,
-    type VOpHandlers,
-} from 'tybis-sql-compiler'
+import { duckdbSql, f, sqlKit, sqliteSql } from 'tybis-sql-compiler'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { expected, readings } from '../../use-cases/u6-fallback/fixtures.js'
 import { tybisSchema } from './lib/schema.js'
@@ -15,8 +8,9 @@ import { tybisSchema } from './lib/schema.js'
 export const meta: UseCaseMeta = {
     status: 'partial',
     notes:
-        'A compiler subclass can branch on its version and call a lowering @stats exports. ' +
-        'Adopting it means a subclass per dialect with casts, and nothing is checked statically: the unadopted query type-checks.',
+        'A rule can call a lowering @stats exports, and one compiler value per engine version picks native or lowered. ' +
+        "The op's helper declares its tokens, so the unadopted query is a type error. " +
+        '@stats cannot ship the lowering as a pass that every compiler picks up; each compiler needs a rule.',
 }
 
 // --- @stats ---
@@ -26,8 +20,10 @@ const VarPop = ty.defineVOp({
     type: (_args: { x: ty.IVOp<F64> }) => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
 })
 type VarPopOp = ty.NodeOf<typeof VarPop>
-const varPop = (x: ty.IVExpr<F64>) =>
-    ty.vOpToVExpr(VarPop.make({ x: x.toOp() }, {}) as ty.IVOp<F64, 'scalar'>)
+const varPop = <X extends ty.IVExpr<F64>>(x: X) =>
+    ty.vOpToVExpr<F64, 'scalar', '@stats/var_pop' | 'dtype:float' | ty.ReqOf<X>>(
+        VarPop.make({ x: x.toOp() }, {}) as ty.IVOp<F64, 'scalar'>,
+    )
 /** var_pop(x) = mean(x*x) - mean(x)*mean(x), as core ops. */
 const lowerVarPop = (op: VarPopOp) => {
     const x = ty.vOpToVExpr(op.args.x)
@@ -40,51 +36,34 @@ const query = ty
     .agg(r => ({ v: varPop(r.x) }))
 
 // --- end-user glue ---
-const duckdbHandlers = new DuckDbSqlCompiler().vHandlers
-class MyDuckdb extends DuckDbSqlCompiler {
-    constructor(readonly version: number) {
-        super()
-    }
-    override readonly vHandlers = {
-        ...duckdbHandlers,
-        '@stats/var_pop'(this: MyDuckdb, op: VarPopOp) {
-            return this.version >= 1
-                ? f`var_pop(${this.compileVOp(op.args.x as SqlVOp)})`
-                : this.compileVOp(lowerVarPop(op) as SqlVOp)
-        },
-    } as VOpHandlers<SqlCompiler>
-}
-const sqliteHandlers = new SqliteSqlCompiler().vHandlers
-class MySqlite extends SqliteSqlCompiler {
-    override readonly vHandlers = {
-        ...sqliteHandlers,
-        '@stats/var_pop'(this: SqlCompiler, op: VarPopOp) {
-            return this.compileVOp(lowerVarPop(op) as SqlVOp)
-        },
-    } as VOpHandlers<SqlCompiler>
-}
+const lowered = sqlKit.on(VarPop, (op, c) => c.compile(lowerVarPop(op)))
+const duckdb11 = ty.extend(duckdbSql, {
+    name: 'duckdb-1.1+stats',
+    rules: [sqlKit.on(VarPop, (op, c) => f`var_pop(${c.compile(op.args.x)})`)],
+})
+const duckdb08 = ty.extend(duckdbSql, { name: 'duckdb-0.8+stats', rules: [lowered] })
+const mySqlite = ty.extend(sqliteSql, { name: 'sqlite+stats', rules: [lowered] })
 
 describe('u6: native implementation with a portable fallback', () => {
     it('uses var_pop on DuckDB 1.1', async () => {
-        const q = query.compile(new MyDuckdb(1.1))
+        const q = query.compile(duckdb11)
         expect(q.sql).toContain('var_pop(')
         expectSameRows(await run('duckdb', [readings], q), expected)
     })
 
     it('falls back to the lowering on DuckDB 0.8', async () => {
-        const q = query.compile(new MyDuckdb(0.8))
+        const q = query.compile(duckdb08)
         expect(q.sql).not.toContain('var_pop')
         expectSameRows(await run('duckdb', [readings], q), expected)
     })
 
     it('uses the lowering on SQLite', async () => {
-        const q = query.compile(new MySqlite())
+        const q = query.compile(mySqlite)
         expectSameRows(await run('sqlite', [readings], q), expected)
     })
 
-    it('type-checks the query on a compiler that cannot compile it', () => {
-        expect(() => query.compile(new SqliteSqlCompiler())).toThrow(
-            'No handler for VOp kind: @stats/var_pop',
-        )
+    it('rejects the query on a compiler that cannot compile it', () => {
+        // @ts-expect-error cannot compile: @stats/var_pop
+        expect(() => query.compile(sqliteSql)).toThrow('sqlite cannot compile: @stats/var_pop')
     })
 })

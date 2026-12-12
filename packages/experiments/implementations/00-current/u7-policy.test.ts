@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler, f, type SqlCompiler, type VOpHandlers } from 'tybis-sql-compiler'
+import { duckdbSql, f, sqlKit } from 'tybis-sql-compiler'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { expected, orders } from '../../use-cases/u7-policy/fixtures.js'
 import { tybisSchema } from './lib/schema.js'
@@ -32,14 +32,10 @@ function nodesIn(root: ty.Node): ty.Node[] {
     return [root, ...ty.childNodes(root).flatMap(nodesIn)]
 }
 
-const duckdbHandlers = new DuckDbSqlCompiler().vHandlers
-class MyDuckdb extends DuckDbSqlCompiler {
-    override readonly vHandlers = {
-        ...duckdbHandlers,
-        random: () => f`random()`,
-        '@acme/uuid': () => f`uuid()`,
-    } as VOpHandlers<SqlCompiler>
-}
+const myDuckdb = ty.extend(duckdbSql, {
+    name: 'duckdb+random',
+    rules: [sqlKit.on(Random, () => f`random()`), sqlKit.on(Uuid, () => f`uuid()`)],
+})
 
 // --- end-user policy ---
 function materialize(name: string, query: ty.Relation): string {
@@ -47,7 +43,7 @@ function materialize(name: string, query: ty.Relation): string {
         .filter(o => NONDETERMINISTIC.has(o.kind))
         .map(o => o.kind)
     if (bad.length) throw new Error(`not deterministic: ${bad.join(', ')}`)
-    return `CREATE TABLE "${name}" AS ${query.compile(new MyDuckdb()).sql}`
+    return `CREATE TABLE "${name}" AS ${query.compile(myDuckdb).sql}`
 }
 
 const orders_ = ty.table(orders.name, tybisSchema(orders.schema))
@@ -69,11 +65,11 @@ describe('u7: determinism policy', () => {
     })
 
     it('still compiles random() outside the policy', () => {
-        expect(sampled.compile(new MyDuckdb()).sql).toContain('random()')
+        expect(sampled.compile(myDuckdb).sql).toContain('random()')
     })
 
     it('accepts a deterministic query', async () => {
         expect(materialize('paid', paid)).toMatch(/^CREATE TABLE "paid" AS SELECT/)
-        expectSameRows(await run('duckdb', [orders], paid.compile(new MyDuckdb())), expected)
+        expectSameRows(await run('duckdb', [orders], paid.compile(myDuckdb)), expected)
     })
 })

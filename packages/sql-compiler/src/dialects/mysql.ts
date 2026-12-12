@@ -1,33 +1,29 @@
-import { type ROpPlanHandlers, type SqlVOp, type VOpHandlers, SqlCompiler } from '../compiler.js'
-import { ANSI_R_HANDLERS, ANSI_V_HANDLERS } from '../ansi-handlers.js'
+import { ops } from 'tybis'
+import { sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
-export class MySqlSqlCompiler<Extra extends string = never> extends SqlCompiler<Extra> {
-    readonly vHandlers: VOpHandlers<SqlCompiler> = {
-        ...ANSI_V_HANDLERS,
-        contains(op) {
-            return f`LOCATE(${this.compileVOp(op.args.pattern as SqlVOp)}, ${this.compileVOp(op.args.operand as SqlVOp)}) > 0`
-        },
-        starts_with(op) {
-            const operand = this.compileVOp(op.args.operand as SqlVOp)
-            const prefix = this.compileVOp(op.args.prefix as SqlVOp)
+/** Compiles to MySQL: backtick-quoted identifiers and `?` placeholders. */
+export const mysqlSql = sqlDialect(
+    'mysql',
+    { placeholder: () => '?', quoteIdent: name => `\`${name.replace(/`/g, '``')}\`` },
+    [
+        sqlKit.on(
+            ops.Contains,
+            (op, c) => f`LOCATE(${c.compile(op.args.pattern)}, ${c.compile(op.args.operand)}) > 0`,
+        ),
+        sqlKit.on(ops.StartsWith, (op, c) => {
+            const operand = c.compile(op.args.operand)
+            const prefix = c.compile(op.args.prefix)
             return f`LEFT(${operand}, CHAR_LENGTH(${prefix})) = ${prefix}`
-        },
-        ends_with(op) {
-            const operand = this.compileVOp(op.args.operand as SqlVOp)
-            const suffix = this.compileVOp(op.args.suffix as SqlVOp)
+        }),
+        sqlKit.on(ops.EndsWith, (op, c) => {
+            const operand = c.compile(op.args.operand)
+            const suffix = c.compile(op.args.suffix)
             return f`RIGHT(${operand}, CHAR_LENGTH(${suffix})) = ${suffix}`
-        },
-        temporal_to_string(op) {
-            return f`DATE_FORMAT(${this.compileVOp(op.args.operand as SqlVOp)}, ${[param(op.params.format)]})`
-        },
-    }
-    readonly rHandlers: ROpPlanHandlers<SqlCompiler> = ANSI_R_HANDLERS
-
-    protected override placeholder(_n: number): string {
-        return `?`
-    }
-    protected override quoteIdent(name: string): string {
-        return `\`${name.replace(/`/g, '``')}\``
-    }
-}
+        }),
+        sqlKit.on(
+            ops.TemporalToString,
+            (op, c) => f`DATE_FORMAT(${c.compile(op.args.operand)}, ${[param(op.params.format)]})`,
+        ),
+    ],
+)

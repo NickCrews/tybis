@@ -1,24 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import * as ty from 'tybis'
-import { toPrql } from 'tybis-prql-compiler'
-import {
-    DuckDbSqlCompiler,
-    f,
-    SqliteSqlCompiler,
-    type SqlCompiler,
-    type SqlVOp,
-    type VOpHandlers,
-} from 'tybis-sql-compiler'
+import { prqlCompiler, prqlKit, toPrql } from 'tybis-prql-compiler'
+import { duckdbSql, f, sqlKit, sqliteSql } from 'tybis-sql-compiler'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { expected, readings } from '../../use-cases/u3-ecosystem/fixtures.js'
 import { tybisSchema } from './lib/schema.js'
 
 export const meta: UseCaseMeta = {
-    status: 'partial',
+    status: 'full',
     notes:
-        'tybis ships no compiler of its own; the PRQL compiler stands in for it. It is a closed switch, so @stats cannot teach it cov. ' +
-        'Teaching the SQL compilers needs a subclass and casts on the handler record. ' +
-        'Nothing statically connects a tree to the compiler that must handle it: the unglued query type-checks and fails at runtime.',
+        'tybis ships no compiler of its own; the PRQL compiler stands in for it. ' +
+        'Each compiler is a value, and `extend` adds a rule for a 3rd-party op without editing it. ' +
+        "The op's helper declares its tokens, so the unglued query is a type error.",
 }
 
 // --- @stats ---
@@ -30,64 +23,73 @@ const Cov = ty.defineVOp({
         dshape: 'scalar',
     }),
 })
-type CovOp = ty.NodeOf<typeof Cov>
-const cov = (x: ty.IVExpr<ty.DTFloat<64>>, y: ty.IVExpr<ty.DTFloat<64>>) =>
-    ty.vOpToVExpr(Cov.make({ x: x.toOp(), y: y.toOp() }, {}) as ty.IVOp<ty.DTFloat<64>, 'scalar'>)
+const cov = <X extends ty.IVExpr<ty.DTFloat<64>>, Y extends ty.IVExpr<ty.DTFloat<64>>>(
+    x: X,
+    y: Y,
+) =>
+    ty.vOpToVExpr<
+        ty.DTFloat<64>,
+        'scalar',
+        '@stats/cov' | 'dtype:float' | ty.ReqOf<X> | ty.ReqOf<Y>
+    >(Cov.make({ x: x.toOp(), y: y.toOp() }, {}) as ty.IVOp<ty.DTFloat<64>, 'scalar'>)
 
 const readings_ = ty.table(readings.name, tybisSchema(readings.schema))
 const query = readings_.groupBy({ sensor: true }).agg(r => ({ c: cov(r.x, r.y) }))
 
-// --- end-user glue: the only code that knows about both @stats and @sql ---
-const duckdbHandlers = new DuckDbSqlCompiler().vHandlers
-const sqliteHandlers = new SqliteSqlCompiler().vHandlers
-class MyDuckdb extends DuckDbSqlCompiler {
-    override readonly vHandlers = {
-        ...duckdbHandlers,
-        '@stats/cov'(this: SqlCompiler, op: CovOp) {
-            return f`covar_pop(${this.compileVOp(op.args.x as SqlVOp)}, ${this.compileVOp(op.args.y as SqlVOp)})`
-        },
-    } as VOpHandlers<SqlCompiler>
-}
-class MySqlite extends SqliteSqlCompiler {
-    override readonly vHandlers = {
-        ...sqliteHandlers,
-        '@stats/cov'(this: SqlCompiler, op: CovOp) {
+// --- end-user glue: the only code that knows about both @stats and the compilers ---
+const myPrql = ty.extend(prqlCompiler, {
+    name: 'prql+stats',
+    rules: [
+        prqlKit.on(
+            Cov,
+            (op, c) => `s"covar_pop({${c.compile(op.args.x)}}, {${c.compile(op.args.y)}})"`,
+        ),
+    ],
+})
+const myDuckdb = ty.extend(duckdbSql, {
+    name: 'duckdb+stats',
+    rules: [
+        sqlKit.on(Cov, (op, c) => f`covar_pop(${c.compile(op.args.x)}, ${c.compile(op.args.y)})`),
+    ],
+})
+const mySqlite = ty.extend(sqliteSql, {
+    name: 'sqlite+stats',
+    rules: [
+        sqlKit.on(Cov, (op, c) => {
             // No covariance function: compile the equivalent core ops instead.
             const x = ty.vOpToVExpr(op.args.x as NumOp),
                 y = ty.vOpToVExpr(op.args.y as NumOp)
-            const lowered = x.mul(y).mean().sub(x.mean().mul(y.mean()))
-            return this.compileVOp(lowered.toOp() as SqlVOp)
-        },
-    } as VOpHandlers<SqlCompiler>
-}
+            return c.compile(x.mul(y).mean().sub(x.mean().mul(y.mean())).toOp())
+        }),
+    ],
+})
 
 describe('u3: all four quadrants', () => {
     it('core op × core compiler (PRQL stands in)', () => {
         expect(toPrql(readings_.derive(r => ({ x1: r.x.add(1) })))).toContain('x + 1')
     })
 
-    it('3rd-party op × core compiler: not possible without editing the compiler', () => {
-        expect(() => toPrql(query)).toThrow()
+    it('3rd-party op × core compiler', () => {
+        expect(ty.compile(query, myPrql)).toContain('covar_pop({x}, {y})')
     })
 
     it('core op × 3rd-party compiler', () => {
-        expect(
-            readings_.derive(r => ({ x1: r.x.add(1) })).compile(new DuckDbSqlCompiler()).sql,
-        ).toContain('"x" + 1')
-    })
-
-    it('3rd-party op × 3rd-party compiler, before the glue: type-checks, fails at runtime', () => {
-        expect(() => query.compile(new DuckDbSqlCompiler())).toThrow(
-            'No handler for VOp kind: @stats/cov',
+        expect(readings_.derive(r => ({ x1: r.x.add(1) })).compile(duckdbSql).sql).toContain(
+            '"x" + 1',
         )
     })
 
+    it('3rd-party op × 3rd-party compiler, before the glue: a type error', () => {
+        // @ts-expect-error cannot compile: @stats/cov
+        expect(() => query.compile(duckdbSql)).toThrow('duckdb cannot compile: @stats/cov')
+    })
+
     it('3rd-party op × 3rd-party compiler, with the glue (DuckDB)', async () => {
-        expectSameRows(await run('duckdb', [readings], query.compile(new MyDuckdb())), expected)
+        expectSameRows(await run('duckdb', [readings], query.compile(myDuckdb)), expected)
     })
 
     it('3rd-party op × 3rd-party compiler, with the glue (SQLite)', async () => {
-        expectSameRows(await run('sqlite', [readings], query.compile(new MySqlite())), expected)
+        expectSameRows(await run('sqlite', [readings], query.compile(mySqlite)), expected)
     })
 
     it('kinds are plain strings; namespacing is a convention', () => {

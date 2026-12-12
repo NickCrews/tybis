@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler, SqliteSqlCompiler } from 'tybis-sql-compiler'
+import { duckdbSql, sqliteSql } from 'tybis-sql-compiler'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { CUTOFF, events, expected } from '../../use-cases/u2-dialect-gating/fixtures.js'
 import { tybisSchema } from './lib/schema.js'
@@ -27,14 +27,11 @@ const query = events_
 
 describe('u2: dialect gating', () => {
     it('runs on DuckDB', async () => {
-        expectSameRows(
-            await run('duckdb', [events], query.compile(new DuckDbSqlCompiler())),
-            expected,
-        )
+        expectSameRows(await run('duckdb', [events], query.compile(duckdbSql)), expected)
     })
 
     it('compiles for SQLite without complaint, comparing strings', () => {
-        const compiled = query.compile(new SqliteSqlCompiler())
+        const compiled = query.compile(sqliteSql)
         expect(compiled.params).toContain('2026-01-01T00:00:00.000Z')
     })
 })

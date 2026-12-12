@@ -1,6 +1,6 @@
 // m2: the u1 query compiled for DuckDB.
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler } from 'tybis-sql-compiler'
+import { duckdbSql } from 'tybis-sql-compiler'
 
 const orders = ty.table('orders', { customer: 'string', amount: 'float64', is_paid: 'boolean' })
 const query = orders
@@ -9,4 +9,4 @@ const query = orders
     .groupBy({ customer_upper: true })
     .agg(r => ({ n: ty.count(), total: r.amount_with_tax.sum() }))
 
-export default query.compile(new DuckDbSqlCompiler())
+export default query.compile(duckdbSql)

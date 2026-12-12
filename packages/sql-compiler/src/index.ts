@@ -1,10 +1,10 @@
 import type { CompileCheck, Relation, Schema } from 'tybis'
-import type { SqlCompiler } from './compiler.js'
-import { DuckDbSqlCompiler } from './dialects/duckdb.js'
-import { MySqlSqlCompiler } from './dialects/mysql.js'
-import { PostgresSqlCompiler } from './dialects/postgres.js'
-import { SqliteSqlCompiler } from './dialects/sqlite.js'
-import { CompiledQuery } from './types.js'
+import { compile } from 'tybis'
+import { duckdbSql } from './dialects/duckdb.js'
+import { mysqlSql } from './dialects/mysql.js'
+import { postgresSql } from './dialects/postgres.js'
+import { sqliteSql } from './dialects/sqlite.js'
+import { type CompiledQuery } from './types.js'
 
 export {
     type Param,
@@ -12,46 +12,46 @@ export {
     type Sql,
     type CompiledQuery,
     f,
+    joinSql,
     flattenSql,
     param,
 } from './types.js'
-
 export {
-    type SqlVOp,
-    type SqlSupported,
-    type VOpHandlers,
-    type ROpPlanHandlers,
-    type PlannerCtx,
-    type QueryLevel,
-    type LevelSource,
-    SqlCompiler,
-    closeLevel,
+    type SqlTarget,
+    ANSI_RULES,
+    ANSI_TARGET,
+    finalize,
+    sqlDialect,
+    sqlKit,
 } from './compiler.js'
-
-export { ANSI_V_HANDLERS, ANSI_R_HANDLERS } from './ansi-handlers.js'
-
-export { DuckDbSqlCompiler } from './dialects/duckdb.js'
-export { PostgresSqlCompiler } from './dialects/postgres.js'
-export { MySqlSqlCompiler } from './dialects/mysql.js'
-export { SqliteSqlCompiler } from './dialects/sqlite.js'
+export {
+    SqlSelect,
+    planSql,
+    sqlPlanner,
+    type SqlSelectArgs,
+    type SqlSelectOp,
+    type SqlSelectParams,
+} from './plan.js'
+export { RawSql, type RawSqlOp } from './ops.js'
+export { duckdbSql } from './dialects/duckdb.js'
+export { postgresSql } from './dialects/postgres.js'
+export { mysqlSql } from './dialects/mysql.js'
+export { sqliteSql } from './dialects/sqlite.js'
 export { sql } from './vexpr.js'
 
-export const DIALECT_TO_COMPILER_CLASS = {
-    duckdb: DuckDbSqlCompiler,
-    postgres: PostgresSqlCompiler,
-    mysql: MySqlSqlCompiler,
-    sqlite: SqliteSqlCompiler,
+export const DIALECT_COMPILERS = {
+    duckdb: duckdbSql,
+    postgres: postgresSql,
+    mysql: mysqlSql,
+    sqlite: sqliteSql,
 } as const
-export const DIALECTS = Object.keys(
-    DIALECT_TO_COMPILER_CLASS,
-) as (keyof typeof DIALECT_TO_COMPILER_CLASS)[]
-export type Dialect = (typeof DIALECTS)[number]
+export type Dialect = keyof typeof DIALECT_COMPILERS
+export const DIALECTS = Object.keys(DIALECT_COMPILERS) as Dialect[]
 
-/** Compile a {@link Relation} to a SQL string and params. */
+/** Compile a {@link Relation} to a SQL string and params. Every dialect supports the same tokens. */
 export function toSql<R extends string>(
-    relation: Relation<Schema, R> & CompileCheck<R, SqlCompiler>,
+    relation: Relation<Schema, R> & CompileCheck<R, typeof duckdbSql>,
     dialect: Dialect = 'duckdb',
 ): CompiledQuery {
-    const compiler = new DIALECT_TO_COMPILER_CLASS[dialect]()
-    return compiler.compileROp(relation._op)
+    return compile(relation as Relation<Schema, string>, DIALECT_COMPILERS[dialect])
 }

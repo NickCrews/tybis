@@ -8,7 +8,25 @@ export {
     type Schema,
     type InferSchema,
 } from './relation/index.js'
-export type { Compiler, RCompiler, VCompiler } from './compilers/base.js'
+export {
+    ALL_TYPECODES,
+    canCompile,
+    compile,
+    extend,
+    ruleKit,
+    type AnyOpDef,
+    type Compilable,
+    type Compiler,
+    type Ctx,
+    type KindsOf,
+    type LoweredKindsOf,
+    type Lowering,
+    type ResultOf,
+    type Rule,
+    type Typecode,
+    type TypecodeReq,
+} from './compilers/base.js'
+export * as ops from './ops.js'
 export {
     REQ,
     SUPPORTS,

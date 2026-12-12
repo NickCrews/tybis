@@ -1,25 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler } from './dialects/duckdb.js'
-import { flattenSql, sql as sqlExpr, type SqlVOp } from './index.js'
+import { duckdbSql } from './dialects/duckdb.js'
+import { flattenSql, sql as sqlExpr, type Sql } from './index.js'
 
-const compiler = new DuckDbSqlCompiler()
-const compileVal = (e: ty.VExpr<any, any>) => compiler.compileVOp(e.toOp() as SqlVOp)
-const finalizeVal = (e: ty.VExpr<any, any>) => {
-    const sql = compiler.compileVOp(e.toOp() as SqlVOp)
-    // Use `finalize` indirectly via compileROp on a tiny relation, or implement here.
-    // Easiest: build a one-row relation that selects the expression.
-    const params: unknown[] = []
-    let out = ''
-    for (const frag of flattenSql(sql)) {
-        if (typeof frag === 'string') out += frag
-        else {
-            params.push(frag.value)
-            out += `$${params.length}`
-        }
-    }
-    return { sql: out, params }
-}
+/** The duckdb compiler, without resolving parameters. */
+const rawDuckdb = { ...duckdbSql, finish: (s: Sql) => s }
+const compileVal = (e: ty.VExpr<any, any>): Sql => ty.compile(e.toOp(), rawDuckdb)
+const finalizeVal = (e: ty.VExpr<any, any>) => ty.compile(e.toOp(), duckdbSql)
 
 const t = ty.table('t', {
     s: 'string',
@@ -31,7 +18,7 @@ const t = ty.table('t', {
     tm: 'time',
     u: 'uuid',
 })
-const compileR = (rel: ty.Relation<any, any>) => rel.compile(compiler)
+const compileR = (rel: ty.Relation<any, string>) => rel.compile(duckdbSql)
 
 describe('VOp output - literals', () => {
     it('int', () => {

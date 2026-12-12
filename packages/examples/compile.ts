@@ -1,5 +1,5 @@
 import * as ty from 'tybis'
-import { DuckDbSqlCompiler } from 'tybis-sql-compiler'
+import { duckdbSql } from 'tybis-sql-compiler'
 import { toPrql } from 'tybis-prql-compiler'
 
 export type CompileResult =
@@ -21,7 +21,7 @@ export function compileRelation(rel: ty.Relation): CompileResult {
     }
 
     try {
-        const { sql, params } = rel.compile(new DuckDbSqlCompiler())
+        const { sql, params } = rel.compile(duckdbSql)
         return { kind: 'ok', prql, sql, params, sqlError: null }
     } catch (err) {
         return { kind: 'ok', prql, sql: null, params: [], sqlError: String(err) }
