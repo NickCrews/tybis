@@ -19,6 +19,23 @@ or a query that a compiler cannot handle is a TypeScript error.
 Tybis builds and compiles queries; it does not connect to a database or run them.
 See [docs/architecture.md](docs/architecture.md) for how the layers fit together.
 
+## Use cases
+
+- **Check queries you didn't write.** When a user or an LLM agent supplies a query as a tree rather than SQL text,
+  you can check it before running it: walk it with `childNodes` to allow only certain tables, columns and ops,
+  read the result's schema from the root node, and use `canCompile` to reject what your database can't run.
+  A rewrite can add to it, eg a `tenant_id = ?` filter on every table it reads.
+  Rebuilding validated nodes from untrusted JSON is planned, not built: see [docs/architecture.md](docs/architecture.md).
+- **Swap the engine.** Compile one query to Postgres in production, SQLite in tests,
+  and DuckDB-WASM or SQLite-WASM in the user's browser.
+  If the query uses an op or data type that one of those targets lacks, that is a type error.
+- **Save queries built by a UI.** A filter builder or report designer can produce a tree, store it as JSON,
+  and load it later, without building SQL by string concatenation.
+- **Generate SQL ahead of time.** Write views, SQL files or dbt models from TypeScript at build time,
+  with no database connection.
+
+## Overview
+
 Tybis provides:
 
 - **A plain-data IR for relational queries.**
