@@ -38,6 +38,7 @@ export { Relation, table } from './relation.js'
 export {
     relation,
     replace,
+    canonicalIds,
     memTable,
     csvFile,
     parquetFile,

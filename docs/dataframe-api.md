@@ -136,18 +136,40 @@ toSql(
 
 `replace()` returns a copy of `query` with each `old` relation swapped for its `new` one, wherever it
 appears: on either side of a join, inside a subquery, or in several places at once. One call can fill
-every input of a query. Any relation can be an `old`, not only a placeholder, eg a `table()` swapped for
-a `memTable()` in a test.
+every input of a query. `old` is matched by a key that depends on what it is:
 
-Relations are matched by identity, not by schema: two `relation()` calls with the same schema make two
-placeholders, which can be joined to each other and replaced separately. A query read back from JSON
-has new identities, so `replace()` cannot find its placeholders.
+| `old`                      | Matched by                                 | So                                                                     |
+| -------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
+| a `relation()` placeholder | its id, a random UUID made by `relation()` | it is found in a copy of the query, such as one read back from JSON    |
+| a `table()`                | its path                                   | `ty.table('people', schema)` matches every `people` table in the query |
+| any other relation         | identity: the same object                  | an equal relation built separately does not match                      |
 
-Each `new` must have the same column names and dtypes as its `old`; this is checked by the type checker
-and again at run time. `replace()` also throws for an `old` that is not in the query or is listed twice.
+Two `relation()` calls with the same schema make two placeholders with different ids, which can be
+joined to each other and replaced separately. A table can be used as a named input: the query runs
+against the real table unless a test replaces it, eg with a `memTable()`. Unlike a placeholder, a table
+left unreplaced compiles.
+
+Each `new` must have the same column names and dtypes as its `old`, which is checked by the type checker
+and again at run time. A placeholder or table matched in the query must also have the schema of `old`.
+`replace()` throws for an `old` that is not in the query or is listed twice.
 
 No compiler compiles a placeholder, so compiling a query that contains one is a type error. The result of
 `replace()` is typed as having no placeholders, even if one was left unreplaced; compiling it then throws.
+
+### `canonicalIds(query)`
+
+The random ids make a query's JSON differ from run to run. `canonicalIds()` returns a copy with its
+placeholder ids renumbered `$0`, `$1`, ... in the order a walk of the query first reaches them, so two
+queries built the same way serialize identically. Use it for snapshots, hashes and diffs.
+
+```typescript
+const a = ty.relation({ id: 'int32' })
+const q = a.join(ty.relation({ id: 'int32' }), (l, r) => l.id.eq(r.id))
+ty.canonicalIds(q) // the placeholders' ids are '$0' and '$1'
+```
+
+The new ids are unique only within the query, so do not combine the placeholders of two queries that
+were each passed through `canonicalIds()`.
 
 ## `.select(selections)`
 

@@ -3,6 +3,7 @@ export {
     table,
     relation,
     replace,
+    canonicalIds,
     memTable,
     csvFile,
     parquetFile,

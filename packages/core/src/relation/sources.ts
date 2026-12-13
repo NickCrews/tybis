@@ -6,7 +6,7 @@ import {
     type InferrableJsType,
     type JSTypeFromDtype,
 } from '../datatype.js'
-import { isNode, type IROp, type IVOp, type Node } from '../ir.js'
+import { isNode, isROp, type IROp, type IVOp, type Node } from '../ir.js'
 import type { ReqOf } from '../req.js'
 import { litOp, NullLiteral } from '../value/lit.js'
 import { Relation, type SchemaReq } from './relation.js'
@@ -31,11 +31,12 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
  *
  * Build expressions on it like any other relation, then use {@link replace} to say where
  * its rows come from, eg a {@link table}, {@link memTable}, {@link csvFile} or {@link parquetFile}.
- * This lets one pipeline run against a warehouse table in production and in-memory rows in tests.
+ * This lets one query run against a warehouse table in production and in-memory rows in tests.
  * No compiler compiles a placeholder, so compiling one is a type error and throws.
  *
- * Each call makes a distinct placeholder, even for the same schema: {@link replace}
- * matches relations by identity.
+ * Each call makes a distinct placeholder with a random UUID as its id, even for the same schema.
+ * The id stays with the placeholder through copies and JSON, so {@link replace} can find it in a
+ * query read back from storage. Use {@link canonicalIds} for ids that are the same on every run.
  *
  * @example
  * const people = relation({ name: 'string', age: 'int32' })
@@ -45,7 +46,7 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 export function relation<S extends IntoSchema>(
     sch: S,
 ): Relation<InferSchema<S>, 'unbound' | SchemaReq<InferSchema<S>>> {
-    return new Relation(Unbound.make({ schema: schema(sch) }))
+    return new Relation(Unbound.make({ id: globalThis.crypto.randomUUID(), schema: schema(sch) }))
 }
 
 // ---------------------------------------------------------------------------
@@ -63,15 +64,39 @@ type CheckedReplacements<P extends readonly Replacement[]> = {
 }
 
 /**
+ * What {@link replace} matches a relation by: a placeholder by its id, a table by its path, and
+ * any other relation by the node itself.
+ */
+function matchKey(op: IROp): unknown {
+    if (op.kind === 'unbound') return `unbound:${op.args['id'] as string}`
+    if (op.kind === 'from') return `from:${JSON.stringify(op.args['path'])}`
+    return op
+}
+
+/** A relation as error messages name it. */
+function describeRelation(op: IROp): string {
+    const columns = `{${Object.keys(op.schema).join(', ')}}`
+    if (op.kind === 'unbound')
+        return `relation() placeholder ${columns} with id ${op.args['id'] as string}`
+    if (op.kind === 'from') return `table ${(op.args['path'] as string[]).join('.')}`
+    return `relation with columns ${columns}`
+}
+
+/**
  * Return a copy of `rel` with each `old` relation in it replaced by its `new` relation.
  *
  * Typically `old` is a placeholder made by {@link relation}, and `new` says where its rows
- * come from. Any relation can be replaced, eg a table can be swapped for a {@link memTable}
- * in tests. Relations are matched by identity, not by structure, wherever they appear in `rel`:
- * on either side of a join, inside a subquery, or in several places at once.
+ * come from. Each `old` is found wherever it appears in `rel`: on either side of a join, inside a
+ * subquery, or in several places at once. How `old` is matched depends on what it is:
  *
- * Each `new` must have the same column names and dtypes as its `old`.
- * Throws if an `old` is not used in `rel`, or is given twice. `rel` is unchanged.
+ * - a placeholder by its id, so it is found in a copy of `rel`, such as one read back from JSON;
+ * - a {@link table} by its path, so `table('people', schema)` matches every `people` table in
+ *   `rel`, eg to swap in a {@link memTable} for a test;
+ * - any other relation by identity: the same object, not an equal one.
+ *
+ * Each `new` must have the same column names and dtypes as its `old`, and a matched placeholder or
+ * table in `rel` must have the same schema as `old`. Throws if an `old` is not in `rel` or is given
+ * twice. `rel` is unchanged.
  *
  * The result's type drops the `unbound` requirement, so it type-checks for compiling even if
  * another placeholder is left; compiling then throws.
@@ -85,36 +110,80 @@ export function replace<S extends Schema, R extends string, const P extends read
     rel: Relation<S, R>,
     replacements: P & CheckedReplacements<P>,
 ): Relation<S, Exclude<R, 'unbound'> | ReqOf<P[number][1]>> {
-    const byOp = new Map<Node, IROp>()
+    const byKey = new Map<unknown, { old: IROp; new: IROp }>()
     for (const [oldRel, newRel] of replacements as readonly Replacement[]) {
-        if (byOp.has(oldRel._op)) {
-            throw new Error('replace() got the same relation to replace twice')
+        const key = matchKey(oldRel._op)
+        if (byKey.has(key)) {
+            throw new Error(`replace() got ${describeRelation(oldRel._op)} to replace twice`)
         }
-        checkSameSchema(oldRel.schema, newRel.schema)
-        byOp.set(oldRel._op, newRel._op)
+        checkSameSchema(
+            oldRel.schema,
+            newRel.schema,
+            (old, got) => `replace() new schema {${got}} does not match old schema {${old}}`,
+        )
+        byKey.set(key, { old: oldRel._op, new: newRel._op })
     }
-    const used = new Set<Node>()
+    const used = new Set<unknown>()
     const newOp = rewrite(rel._op, node => {
-        const replacement = byOp.get(node)
-        if (replacement !== undefined) used.add(node)
-        return replacement
+        if (!isROp(node)) return undefined
+        const key = matchKey(node)
+        const pair = byKey.get(key)
+        if (pair === undefined) return undefined
+        checkSameSchema(
+            pair.old.schema,
+            node.schema,
+            (old, got) =>
+                `replace() old ${describeRelation(node)} has schema {${old}}, but in this relation it has {${got}}`,
+        )
+        used.add(key)
+        return pair.new
     })
-    const unused = [...byOp.keys()].filter(op => !used.has(op))
+    const unused = [...byKey].filter(([key]) => !used.has(key)).map(([, pair]) => pair.old)
     if (unused.length > 0) {
-        const describe = unused
-            .map(op => `{${Object.keys((op as IROp).schema).join(', ')}}`)
-            .join(', ')
         throw new Error(
-            `replace() got ${unused.length} relation(s) that are not used in this relation, with columns ${describe}`,
+            `replace() got ${unused.length} relation(s) that are not in this relation: ${unused.map(describeRelation).join(', ')}`,
         )
     }
     return new Relation(newOp as IROp)
 }
 
+// ---------------------------------------------------------------------------
+// canonicalIds()
+// ---------------------------------------------------------------------------
+
+/**
+ * Return a copy of `rel` with its placeholder ids renumbered `$0`, `$1`, ... in the order a walk of
+ * the query first reaches them. Two queries built the same way then serialize to the same JSON,
+ * whatever random ids {@link relation} gave them, so use this for snapshots, hashes and diffs.
+ *
+ * The new ids are unique only within `rel`, so do not combine its placeholders with those of
+ * another query passed through `canonicalIds()`.
+ * @example
+ * const q = relation({ a: 'int32' }).filter(r => r.a.gt(0))
+ * expect(JSON.stringify(canonicalIds(q)._op)).toMatchSnapshot()  // the placeholder's id is '$0'
+ */
+export function canonicalIds<S extends Schema, R extends string>(
+    rel: Relation<S, R>,
+): Relation<S, R> {
+    const renamed = new Map<string, string>()
+    const newOp = rewrite(rel._op, node => {
+        if (!isROp(node) || node.kind !== 'unbound') return undefined
+        const id = node.args['id'] as string
+        let newId = renamed.get(id)
+        if (newId === undefined) {
+            newId = `$${renamed.size}`
+            renamed.set(id, newId)
+        }
+        return Unbound.make({ id: newId, schema: node.schema })
+    })
+    return new Relation(newOp as IROp)
+}
+
 /**
  * Rebuild `node`, replacing each node reachable from it that `swap` returns a replacement for.
- * Each node is visited once, so a node reached along several paths stays one shared node, and a
- * node with nothing replaced below it is returned as is.
+ * Nodes are visited depth first, in the order of their args. Each node is visited once, so a node
+ * reached along several paths stays one shared node, and a node with nothing replaced below it is
+ * returned as is.
  */
 function rewrite(node: Node, swap: (node: Node) => Node | undefined): Node {
     const memo = new Map<Node, Node>()
@@ -151,7 +220,15 @@ function rewrite(node: Node, swap: (node: Node) => Node | undefined): Node {
     return visitNode(node)
 }
 
-function checkSameSchema(expected: Schema, actual: Schema): void {
+/**
+ * Throw unless `actual` has the column names and dtypes of `expected`. `message` gets both
+ * schemas, written like `a: int32, b: string`.
+ */
+function checkSameSchema(
+    expected: Schema,
+    actual: Schema,
+    message: (expected: string, actual: string) => string,
+): void {
     const describe = (sch: Schema) =>
         Object.entries(sch)
             .map(([k, v]) => `${k}: ${v.typecode}${'size' in v ? v.size : ''}`)
@@ -161,9 +238,7 @@ function checkSameSchema(expected: Schema, actual: Schema): void {
         expectedNames.length === Object.keys(actual).length &&
         expectedNames.every(name => name in actual && dtypeEq(expected[name]!, actual[name]!))
     if (!same) {
-        throw new Error(
-            `replace() new schema {${describe(actual)}} does not match old schema {${describe(expected)}}`,
-        )
+        throw new Error(message(describe(expected), describe(actual)))
     }
 }
 

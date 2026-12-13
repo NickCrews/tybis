@@ -280,4 +280,21 @@ describe('memTable() and replace(), run on SQLite', () => {
             { id: 2, name: 'y', id_right: 2, name_right: 'z' },
         ])
     })
+
+    it('fills a template stored as JSON, matching its placeholder by id', () => {
+        const people = ty.relation({ name: 'string', age: 'int32' })
+        const stored = JSON.stringify(people.filter(r => r.age.ge(18)).select({ name: true })._op)
+        const template = new ty.Relation(JSON.parse(stored) as ty.IROp) as ty.Relation<
+            ty.InferSchema<{ name: 'string' }>,
+            'unbound'
+        >
+        const rows = ty.memTable(
+            [
+                { name: 'Ann', age: 30 },
+                { name: 'Bo', age: 12 },
+            ],
+            people.schema,
+        )
+        expect(db.run(ty.replace(template, [[people, rows]]))).toEqual([{ name: 'Ann' }])
+    })
 })

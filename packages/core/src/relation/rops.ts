@@ -39,10 +39,20 @@ export type FromOp = NodeOf<typeof From>
 /**
  * A placeholder relation with a schema and no storage. {@link replace} swaps it for a
  * relation that says where the rows come from; no compiler compiles it.
+ *
+ * `id` identifies the placeholder, so it can be found again in a copy of the query, such as one
+ * read back from JSON. `relation()` sets it to a random UUID; `canonicalIds()` renumbers it.
  */
 export const Unbound = defineROp({
     kind: 'unbound',
-    schema: (a: { schema: Schema }) => a.schema,
+    schema: (a: { id: string; schema: Schema }) => {
+        if (typeof a.id !== 'string' || a.id === '') {
+            throw new Error(
+                `A placeholder id must be a non-empty string, got ${JSON.stringify(a.id)}`,
+            )
+        }
+        return a.schema
+    },
 })
 export type UnboundOp = NodeOf<typeof Unbound>
 

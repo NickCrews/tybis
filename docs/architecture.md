@@ -81,9 +81,13 @@ The nodes of a query form a directed acyclic graph. Relational ops come in three
 Value ops can hold a relation too: `scalar_subquery` and `in_subquery` hold one in `args.relation`.
 
 A node can be reached along more than one path. In `t.join(t, ...)`, both sides are the same node.
-Code that rewrites or plans a query keys on node identity, so sharing survives it: `replace()` rebuilds
+Code that rewrites or plans a query visits each node once, so sharing survives it: `replace()` rebuilds
 each node once, and the SQL planner writes a shared input as one CTE. `JSON.stringify` writes a shared node
 once per path, so a query read back from JSON is a tree with the sharing lost.
+
+Identity that must survive JSON is stored in args instead. A placeholder's `id` is a random UUID, and a
+table's `path` names it, so `replace()` finds both in a copy of a query. `canonicalIds()` renumbers
+placeholder ids `$0`, `$1`, ... so that two queries built the same way have the same JSON.
 
 ## Dataframe API
 

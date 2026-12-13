@@ -22,7 +22,27 @@ describe('ty.relation()', () => {
         expect(people._op.kind).toBe('unbound')
         expectTypeOf(people).toMatchTypeOf<ty.Relation<{ name: dt.DTString; age: dt.DTInt<32> }>>()
     })
+
+    it('gives each placeholder its own UUID, even for the same schema', () => {
+        const a = ty.relation({ x: 'int32' })
+        const b = ty.relation({ x: 'int32' })
+        expect(a._op.args['id']).toMatch(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        )
+        expect(a._op.args['id']).not.toBe(b._op.args['id'])
+    })
+
+    it('rejects an empty id', () => {
+        expect(() => ty.ops.Unbound.make({ id: '', schema: {} })).toThrow(
+            'A placeholder id must be a non-empty string, got ""',
+        )
+    })
 })
+
+/** A copy of `rel` made through JSON, as if stored and read back: no node is shared with `rel`. */
+function viaJson<S extends ty.Schema, R extends string>(rel: ty.Relation<S, R>): ty.Relation<S, R> {
+    return new ty.Relation(JSON.parse(JSON.stringify(rel._op)) as ty.IROp) as ty.Relation<S, R>
+}
 
 describe('ty.replace()', () => {
     const people = ty.relation({ name: 'string', age: 'int32' })
@@ -64,8 +84,8 @@ describe('ty.replace()', () => {
                 [people, peopleRows],
                 [pets, petsTable],
             ]),
-        ).toThrowErrorMatchingInlineSnapshot(
-            `[Error: replace() got 1 relation(s) that are not used in this relation, with columns {species}]`,
+        ).toThrow(
+            /^replace\(\) got 1 relation\(s\) that are not in this relation: relation\(\) placeholder \{species\} with id [0-9a-f-]{36}$/,
         )
     })
 
@@ -106,6 +126,57 @@ describe('ty.replace()', () => {
         expect(JSON.stringify(replaced._op)).not.toContain('"unbound"')
     })
 
+    it('finds a placeholder by its id in a copy read back from JSON', () => {
+        const rows = ty.memTable([{ name: 'Ann', age: 30 }], people.schema)
+        const select = ty.replace(viaJson(adults), [[people, rows]])._op as SelectOp
+        expect((select.args.source as FilterOp).args.source).toBe(rows._op)
+    })
+
+    it('replaces both copies of a placeholder that a self-join shared before JSON', () => {
+        const j = viaJson(people.join(people, (l, r) => l.name.eq(r.name)))
+        const rows = ty.memTable([{ name: 'Ann', age: 30 }], people.schema)
+        const replaced = ty.replace(j, [[people, rows]])._op as JoinOp
+        expect(replaced.args.left).toBe(rows._op)
+        expect(replaced.args.right).toBe(rows._op)
+    })
+
+    it('finds a table by its path, not by identity', () => {
+        const q = ty.table(['hr', 'people'], people.schema).filter(r => r.age.ge(18))
+        const rows = ty.memTable([{ name: 'Ann', age: 30 }], people.schema)
+        const sameTable = ty.table(['hr', 'people'], people.schema)
+        const filter = ty.replace(viaJson(q), [[sameTable, rows]])._op as FilterOp
+        expect(filter.args.source).toBe(rows._op)
+    })
+
+    it('does not match a table with another path', () => {
+        const q = ty.table(['hr', 'people'], people.schema)
+        expect(() =>
+            ty.replace(q, [[ty.table('people', people.schema), ty.memTable([], people.schema)]]),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() got 1 relation(s) that are not in this relation: table people]`,
+        )
+    })
+
+    it('rejects a table whose path matches but whose schema differs', () => {
+        const q = ty.table('people', { name: 'string' })
+        expect(() =>
+            ty.replace(q, [
+                [ty.table('people', people.schema), ty.memTable([], people.schema)],
+            ] as any),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: replace() old table people has schema {name: string, age: int32}, but in this relation it has {name: string}]`,
+        )
+    })
+
+    it('replaces a relation that is not a placeholder or a table by identity', () => {
+        const adultsRows = ty.memTable([{ name: 'Ann' }], adults.schema)
+        expect(ty.replace(adults, [[adults, adultsRows]])._op).toBe(adultsRows._op)
+        const equalCopy = people.filter(r => r.age.ge(18)).select({ name: true })
+        expect(() => ty.replace(adults, [[equalCopy, adultsRows]])).toThrow(
+            /not in this relation: relation with columns \{name\}/,
+        )
+    })
+
     it('replaces a relation that is not a placeholder', () => {
         const peopleTable = ty.table('people', people.schema)
         const q = peopleTable.filter(r => r.age.ge(18))
@@ -130,10 +201,8 @@ describe('ty.replace()', () => {
 
     it('rejects an old relation that is not used', () => {
         const other = ty.relation({ name: 'string', age: 'int32' })
-        expect(() =>
-            ty.replace(adults, [[other, ty.table('people', people.schema)]]),
-        ).toThrowErrorMatchingInlineSnapshot(
-            `[Error: replace() got 1 relation(s) that are not used in this relation, with columns {name, age}]`,
+        expect(() => ty.replace(adults, [[other, ty.table('people', people.schema)]])).toThrow(
+            /^replace\(\) got 1 relation\(s\) that are not in this relation: relation\(\) placeholder \{name, age\} with id [0-9a-f-]{36}$/,
         )
     })
 
@@ -144,9 +213,52 @@ describe('ty.replace()', () => {
                 [people, t],
                 [people, t],
             ]),
-        ).toThrowErrorMatchingInlineSnapshot(
-            `[Error: replace() got the same relation to replace twice]`,
+        ).toThrow(
+            /^replace\(\) got relation\(\) placeholder \{name, age\} with id [0-9a-f-]{36} to replace twice$/,
         )
+    })
+})
+
+describe('ty.canonicalIds()', () => {
+    const build = () => {
+        const a = ty.relation({ id: 'int32' })
+        const b = ty.relation({ id: 'int32' })
+        return a
+            .join(b, (l, r) => l.id.eq(r.id), { suffix: '_b' })
+            .join(a, (l, r) => l.id.eq(r.id), { suffix: '_a' })
+    }
+
+    it('gives two queries built the same way the same JSON', () => {
+        expect(JSON.stringify(build()._op)).not.toBe(JSON.stringify(build()._op))
+        expect(JSON.stringify(ty.canonicalIds(build())._op)).toBe(
+            JSON.stringify(ty.canonicalIds(build())._op),
+        )
+    })
+
+    it('numbers placeholders in the order a walk first reaches them, one id per placeholder', () => {
+        const ids: string[] = []
+        const walk = (node: unknown): void => {
+            if (ty.isROp(node) && node.kind === 'unbound') ids.push(node.args['id'] as string)
+            if (node && typeof node === 'object') Object.values(node).forEach(walk)
+        }
+        walk(ty.canonicalIds(build())._op)
+        expect(ids).toEqual(['$0', '$1', '$0'])
+    })
+
+    it('keeps a relation without placeholders as the same node', () => {
+        const t = ty.table('t', { a: 'int32' }).filter(r => r.a.gt(0))
+        expect(ty.canonicalIds(t)._op).toBe(t._op)
+    })
+
+    it('keeps the placeholders replaceable by their new ids', () => {
+        const people = ty.relation({ name: 'string' })
+        const canonical = ty.canonicalIds(people.filter(r => r.name.eq('Ann')))
+        const placeholder = new ty.Relation(
+            (canonical._op as FilterOp).args.source,
+        ) as typeof people
+        const rows = ty.memTable([{ name: 'Ann' }], people.schema)
+        const replaced = ty.replace(canonical, [[placeholder, rows]])
+        expect((replaced._op as FilterOp).args.source).toBe(rows._op)
     })
 })
 
