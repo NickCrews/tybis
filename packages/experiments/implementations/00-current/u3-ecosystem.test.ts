@@ -31,7 +31,7 @@ const cov = <X extends ty.IVExpr<ty.DTFloat<64>>, Y extends ty.IVExpr<ty.DTFloat
         ty.DTFloat<64>,
         'scalar',
         '@stats/cov' | 'dtype:float' | ty.ReqOf<X> | ty.ReqOf<Y>
-    >(Cov.make({ x: x.toOp(), y: y.toOp() }, {}) as ty.IVOp<ty.DTFloat<64>, 'scalar'>)
+    >(Cov.make({ x: x.toOp(), y: y.toOp() }) as ty.IVOp<ty.DTFloat<64>, 'scalar'>)
 
 const readings_ = ty.table(readings.name, tybisSchema(readings.schema))
 const query = readings_.groupBy({ sensor: true }).agg(r => ({ c: cov(r.x, r.y) }))

@@ -45,14 +45,14 @@ const Std = ty.defineVOp({
 })
 const std = (x: ty.IVExpr<ty.DTFloat<64>>) =>
     ty.vOpToVExpr<ty.DTFloat<64>, 'scalar', '@stats/std'>(
-        Std.make({ x: x.toOp() }, {}) as ty.IVOp<ty.DTFloat<64>, 'scalar'>,
+        Std.make({ x: x.toOp() }) as ty.IVOp<ty.DTFloat<64>, 'scalar'>,
     )
 const overPartition = (agg: ty.IVExpr, key: ty.IVExpr) =>
     ty.vOpToVExpr<ty.DTFloat<64>, 'columnar', '@stats/std' | 'window'>(
-        ty.ops.Window.make(
-            { func: agg.toOp(), partitionBy: [key.toOp()], orderBy: [] },
-            {},
-        ) as ty.IVOp<ty.DTFloat<64>, 'columnar'>,
+        ty.ops.Window.make({ func: agg.toOp(), partitionBy: [key.toOp()], orderBy: [] }) as ty.IVOp<
+            ty.DTFloat<64>,
+            'columnar'
+        >,
     )
 const withStd = ty.extend(duckdbSql, {
     name: 'duckdb+stats',

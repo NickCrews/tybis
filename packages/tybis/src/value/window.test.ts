@@ -21,7 +21,7 @@ describe('aggregate.over()', () => {
             kind: 'window',
             args: {
                 func: { kind: 'sum' },
-                partitionBy: [{ kind: 'col_ref', params: { name: 'customer_id' } }],
+                partitionBy: [{ kind: 'col_ref', args: { name: 'customer_id' } }],
                 orderBy: [],
             },
         })
@@ -34,7 +34,7 @@ describe('aggregate.over()', () => {
         })
         expect(e.toOp()).toMatchObject({
             args: {
-                orderBy: [{ params: { direction: 'desc' } }, { params: { direction: 'asc' } }],
+                orderBy: [{ args: { direction: 'desc' } }, { args: { direction: 'asc' } }],
             },
         })
     })

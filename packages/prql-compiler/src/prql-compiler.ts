@@ -37,7 +37,7 @@ const RANKING = new Set(['row_number', 'rank', 'dense_rank'])
 
 /** A join input: a table name, or a parenthesized pipeline. */
 function joinInput(op: IROp, c: PrqlCtx): string {
-    if (op.kind === 'from') return (op.params['path'] as readonly string[]).map(prqlIdent).join('.')
+    if (op.kind === 'from') return (op.args['path'] as readonly string[]).map(prqlIdent).join('.')
     const inner = c
         .compile(op)
         .split('\n')
@@ -55,7 +55,7 @@ function windowDerive(op: NodeOf<typeof ops.Derive>, c: PrqlCtx): string {
     const steps: string[] = [c.compile(op.args.source)]
     const replaced = new Set<string>()
     for (const [name, v] of Object.entries(op.args.exprs)) {
-        if (someVOp(v, o => o.kind === 'col_ref' && replaced.has(o.params['name'] as string))) {
+        if (someVOp(v, o => o.kind === 'col_ref' && replaced.has(o.args['name'] as string))) {
             throw new Error(
                 `PRQL: derivation '${name}' reads a column that an earlier derivation of the same derive() replaces`,
             )
@@ -86,9 +86,7 @@ function windowDerive(op: NodeOf<typeof ops.Derive>, c: PrqlCtx): string {
  */
 export const PRQL_RULES = [
     prqlKit.on(ops.ColRef, op =>
-        op.params.side === undefined
-            ? op.params.name
-            : `${JOIN_ALIASES[op.params.side]}.${op.params.name}`,
+        op.args.side === undefined ? op.args.name : `${JOIN_ALIASES[op.args.side]}.${op.args.name}`,
     ),
     prqlKit.on(ops.Coalesce, (op, c) => op.args.operands.map(o => c.compile(o)).join(' ?? ')),
     prqlKit.on(ops.RowNumber, () => 'row_number this'),
@@ -98,15 +96,15 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Window, () => {
         throw new Error('PRQL has window functions only as a whole column of derive()')
     }),
-    prqlKit.on(ops.IntLiteral, op => String(op.params.value)),
-    prqlKit.on(ops.FloatLiteral, op => String(op.params.value)),
-    prqlKit.on(ops.StringLiteral, op => prqlString(op.params.value)),
-    prqlKit.on(ops.BooleanLiteral, op => String(op.params.value)),
+    prqlKit.on(ops.IntLiteral, op => String(op.args.value)),
+    prqlKit.on(ops.FloatLiteral, op => String(op.args.value)),
+    prqlKit.on(ops.StringLiteral, op => prqlString(op.args.value)),
+    prqlKit.on(ops.BooleanLiteral, op => String(op.args.value)),
     prqlKit.on(ops.NullLiteral, () => 'null'),
-    prqlKit.on(ops.TimestampLiteral, op => `@${op.params.value}`),
-    prqlKit.on(ops.DateLiteral, op => `@${op.params.value}`),
-    prqlKit.on(ops.TimeLiteral, op => `@${op.params.value}`),
-    prqlKit.on(ops.UuidLiteral, op => `s"${op.params.value}"`),
+    prqlKit.on(ops.TimestampLiteral, op => `@${op.args.value}`),
+    prqlKit.on(ops.DateLiteral, op => `@${op.args.value}`),
+    prqlKit.on(ops.TimeLiteral, op => `@${op.args.value}`),
+    prqlKit.on(ops.UuidLiteral, op => `s"${op.args.value}"`),
 
     prqlKit.on(ops.Eq, infix('==')),
     prqlKit.on(ops.Gt, infix('>')),
@@ -148,7 +146,7 @@ export const PRQL_RULES = [
     // invoice_date | date.to_text "%d/%m/%Y"
     prqlKit.on(
         ops.TemporalToString,
-        (op, c) => `date.to_text ${prqlString(op.params.format)} ${c.compile(op.args.operand)}`,
+        (op, c) => `date.to_text ${prqlString(op.args.format)} ${c.compile(op.args.operand)}`,
     ),
 
     prqlKit.on(ops.Mean, prefix('average')),
@@ -157,16 +155,16 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Max, prefix('max')),
     prqlKit.on(ops.CountStar, () => 'count this'),
     prqlKit.on(ops.Count, prefix('count')),
-    prqlKit.on(RawSql, op => `s"${op.params.rawSql}"`),
+    prqlKit.on(RawSql, op => `s"${op.args.rawSql}"`),
     prqlKit.on(ops.SortKey, (op, c) => {
-        if (op.params.nulls !== undefined) {
+        if (op.args.nulls !== undefined) {
             throw new Error(`PRQL does not support NULLS FIRST/LAST in sort keys`)
         }
         const inner = c.compile(op.args.operand)
-        return op.params.direction === 'desc' ? `-${inner}` : inner
+        return op.args.direction === 'desc' ? `-${inner}` : inner
     }),
 
-    prqlKit.on(ops.From, op => `from ${op.params.path.map(prqlIdent).join('.')}`),
+    prqlKit.on(ops.From, op => `from ${op.args.path.map(prqlIdent).join('.')}`),
     prqlKit.on(
         ops.Filter,
         (op, c) => `${c.compile(op.args.source)}\nfilter ${c.compile(op.args.condition)}`,
@@ -181,7 +179,7 @@ export const PRQL_RULES = [
         (op, c) => `${c.compile(op.args.source)}\nselect {\n${exprList(op.args.exprs, c, '  ')}\n}`,
     ),
     prqlKit.on(ops.Join, (op, c) => {
-        const how = op.params.how
+        const how = op.args.how
         const left = `from ${JOIN_ALIASES.left} = ${joinInput(op.args.left, c)}`
         const side = how === 'cross' || how === 'inner' ? '' : ` side:${how}`
         const on = op.args.on === undefined ? 'true' : `(${c.compile(op.args.on)})`
@@ -189,7 +187,7 @@ export const PRQL_RULES = [
         const outputs = Object.entries(op.args.outputs)
             .map(([name, v]) => {
                 const compiled = c.compile(v)
-                return v.kind === 'col_ref' && v.params['name'] === name
+                return v.kind === 'col_ref' && v.args['name'] === name
                     ? `  ${compiled}`
                     : `  ${name} = ${compiled}`
             })
@@ -214,7 +212,7 @@ export const PRQL_RULES = [
         (op, c) =>
             `${c.compile(op.args.source)}\nsort {${op.args.keys.map(k => c.compile(k)).join(', ')}}`,
     ),
-    prqlKit.on(ops.Take, (op, c) => `${c.compile(op.args.source)}\ntake ${op.params.n}`),
+    prqlKit.on(ops.Take, (op, c) => `${c.compile(op.args.source)}\ntake ${op.args.n}`),
 ] as const
 
 /** The core value ops PRQL cannot express, which therefore have no rule. */

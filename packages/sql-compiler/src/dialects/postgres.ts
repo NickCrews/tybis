@@ -18,6 +18,6 @@ export const postgresSql = sqlDialect('postgres', ANSI_TARGET, [
     }),
     sqlKit.on(
         ops.TemporalToString,
-        (op, c) => f`to_char(${c.compile(op.args.operand)}, ${[param(op.params.format)]})`,
+        (op, c) => f`to_char(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
     ),
 ])

@@ -20,18 +20,18 @@ function exprSchema(exprs: Exprs): Schema {
 /** The rows of a table. */
 export const From = defineROp({
     kind: 'from',
-    schema: (_args: {}, params: { path: TablePath; schema: Schema }) => {
-        if (params.path.length === 0) {
+    schema: (a: { path: TablePath; schema: Schema }) => {
+        if (a.path.length === 0) {
             throw new Error('Table path must have at least one part')
         }
-        for (const part of params.path) {
+        for (const part of a.path) {
             if (typeof part !== 'string' || part === '') {
                 throw new Error(
-                    `Table path parts must be non-empty strings, got ${JSON.stringify(params.path)}`,
+                    `Table path parts must be non-empty strings, got ${JSON.stringify(a.path)}`,
                 )
             }
         }
-        return params.schema
+        return a.schema
     },
 })
 export type FromOp = NodeOf<typeof From>
@@ -80,9 +80,9 @@ export type SortOp = NodeOf<typeof Sort>
 /** The first `n` rows of `source`. */
 export const Take = defineROp({
     kind: 'take',
-    schema: (args: { source: IROp }, params: { n: number }) => {
-        if (params.n < 0) {
-            throw new Error('take requires a non-negative integer for n, got ' + params.n)
+    schema: (args: { source: IROp; n: number }) => {
+        if (args.n < 0) {
+            throw new Error('take requires a non-negative integer for n, got ' + args.n)
         }
         return args.source.schema
     },
@@ -99,11 +99,14 @@ export type JoinHow = 'inner' | 'left' | 'right' | 'full' | 'cross'
  */
 export const Join = defineROp({
     kind: 'join',
-    schema: (
-        args: { left: IROp; right: IROp; on?: IVOp<DTBoolean>; outputs: Exprs },
-        params: { how: JoinHow },
-    ) => {
-        if ((params.how === 'cross') !== (args.on === undefined)) {
+    schema: (args: {
+        left: IROp
+        right: IROp
+        on?: IVOp<DTBoolean>
+        outputs: Exprs
+        how: JoinHow
+    }) => {
+        if ((args.how === 'cross') !== (args.on === undefined)) {
             throw new Error('A cross join has no predicate, and every other join has one')
         }
         return exprSchema(args.outputs)

@@ -13,14 +13,14 @@ import type { Node } from '../ir.js'
 
 const repr = ruleKit<string, { quote: string }>()
 const RULES = [
-    repr.on(From, op => op.params.path.join('.')),
+    repr.on(From, op => op.args.path.join('.')),
     repr.on(
         Filter,
         (op, c) => `${c.compile(op.args.source)} | filter ${c.compile(op.args.condition)}`,
     ),
     repr.on(Gt, (op, c) => `${c.compile(op.args.left)} > ${c.compile(op.args.right)}`),
-    repr.on(ColRef, (op, c) => `${c.target.quote}${op.params.name}${c.target.quote}`),
-    repr.on(FloatLiteral, op => String(op.params.value)),
+    repr.on(ColRef, (op, c) => `${c.target.quote}${op.args.name}${c.target.quote}`),
+    repr.on(FloatLiteral, op => String(op.args.value)),
 ] as const
 const noTimestamps = repr.compiler({
     name: 'repr',
@@ -50,7 +50,7 @@ describe('compilers from rules', () => {
             name: 'len',
             target: {},
             dtypes: ALL_TYPECODES,
-            rules: [counted.on(From, op => op.params.path.join('.'))],
+            rules: [counted.on(From, op => op.args.path.join('.'))],
         })
         expect(compile(nums, c)).toBe(4)
     })
@@ -75,8 +75,8 @@ describe('compilers from rules', () => {
             rules: [
                 repr.on(
                     FloatLiteral,
-                    op => `${op.params.value}f`,
-                    op => op.params.value > 2,
+                    op => `${op.args.value}f`,
+                    op => op.args.value > 2,
                 ),
             ],
         })
@@ -116,13 +116,10 @@ describe('compilers from rules', () => {
         expect(canCompile(unknownReq, noTimestamps)).toBe(true)
         expect(canCompile(nums.take(1), noTimestamps)).toBe(false)
         expect(canCompile(events, noTimestamps)).toBe(false)
-        expect(canCompile(Take.make({ source: nums._op }, { n: 1 }), noTimestamps)).toBe(false)
+        expect(canCompile(Take.make({ source: nums._op, n: 1 }), noTimestamps)).toBe(false)
         expect(
             canCompile(
-                IntLiteral.make(
-                    {},
-                    { value: 1, dtype: { typecode: 'int', size: 64, nullable: true } },
-                ),
+                IntLiteral.make({ value: 1, dtype: { typecode: 'int', size: 64, nullable: true } }),
                 noTimestamps,
             ),
         ).toBe(false)

@@ -7,7 +7,7 @@ import * as dt from '../datatype.js'
 type Lit<DT extends dt.DataType> = ty.VExpr<DT, 'scalar', ty.LitReq<DT>>
 
 function litValue(e: ty.IVExpr): unknown {
-    return (e.toOp().params as { value?: unknown }).value
+    return (e.toOp().args as { value?: unknown }).value
 }
 
 describe('lit()', () => {

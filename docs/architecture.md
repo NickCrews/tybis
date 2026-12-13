@@ -30,8 +30,7 @@ A node is a frozen plain object:
 ```ts
 interface NodeBase {
     kind: string // 'add', 'filter', '@stats/cov'
-    args: { [slot: string]: Node | Node[] | { [name: string]: Node } }
-    params: { [name: string]: Json }
+    args: { [name: string]: unknown } // child nodes and JSON values
 }
 interface IVOp extends NodeBase {
     dtype: DataType // value ops
@@ -42,8 +41,11 @@ interface IROp extends NodeBase {
 }
 ```
 
-- Every child node is in `args` and everything else is JSON in `params`, so generic code
-  (`childNodes`, `walkVOp`, serializers, rewrites) can walk any tree without knowing its ops.
+- `args` holds every input of the op: child nodes, and JSON values such as a column name or a sort
+  direction. A child node may sit directly in `args` or inside arrays and plain objects there.
+  `childNodes` finds them by shape (`isVOp`/`isROp`: a `kind` and `args`, plus a valid `dtype` and
+  `dshape`, or a `schema`), so generic code (`childNodes`, `walkVOp`, serializers, rewrites) can walk
+  any tree without knowing its ops. Everything in `args` that is not a node must be JSON.
 - `JSON.stringify(node)` is a complete serialization.
 - Value and relational ops share one base, so one compiler machinery handles both.
 - Nodes are compared structurally, never with `instanceof`, so duplicate copies of the package interoperate.
@@ -56,12 +58,12 @@ export const Add = defineVOp({
     type: (args: { left: IVOp; right: IVOp }) => ({ dtype: ..., dshape: ... }),
     meta: { description: '...' },
 })
-Add.make({ left, right }, {}) // a frozen node; `type` runs here and throws on invalid input
+Add.make({ left, right }) // a frozen node; `type` runs here and throws on invalid input
 ```
 
 `defineROp` is the same for relational ops, with `schema` in place of `type`. `meta` holds a description
 and flags that the relation methods read, such as `aggregate` (valid in `agg()` or under a window) and
-`ranking` (valid only under a window). `NodeOf<typeof Add>` is the node type, with typed `args` and `params`.
+`ranking` (valid only under a window). `NodeOf<typeof Add>` is the node type, with typed `args`.
 
 The core ops are exported as `ops` from `tybis`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
@@ -133,7 +135,7 @@ compile(expr, reprCompiler)
 
 - A compiler is `{ name, target, dtypes, rules, lowerings, finish }`. Its supported tokens are
   the kinds of its rules and lowerings plus its dtypes, derived in the type from the same values the runtime uses.
-- `on(OpDef, emit, when?)` makes a rule. `emit` gets the node with typed `args` and `params`, and
+- `on(OpDef, emit, when?)` makes a rule. `emit` gets the node with typed `args` and
   `c.compile` for children.
 - For a node, `compile` uses the last rule for its kind whose `when` accepts it, so a later rule overrides
   an earlier one and guarded rules provide fallbacks.

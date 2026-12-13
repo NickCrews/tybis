@@ -267,10 +267,7 @@ describe('static check of requirement tokens', () => {
     })
     const t = ty.table('r', { x: 'float64', y: 'float64' })
     const cov = ty.vOpToVExpr<ty.DTFloat<64>, 'scalar', '@stats/cov' | ty.ReqOf<typeof t.cols.x>>(
-        Cov.make({ x: t.cols.x.toOp(), y: t.cols.y.toOp() }, {}) as ty.IVOp<
-            ty.DTFloat<64>,
-            'scalar'
-        >,
+        Cov.make({ x: t.cols.x.toOp(), y: t.cols.y.toOp() }) as ty.IVOp<ty.DTFloat<64>, 'scalar'>,
     )
     const q = t.groupBy({ x: true }).agg({ c: cov })
 

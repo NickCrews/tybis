@@ -20,8 +20,8 @@ function ensureIntLiteralValue(value: IntoIntLiteralValue): number {
 }
 export const IntLiteral = defineVOp({
     kind: 'int_literal',
-    type: (_args: {}, params: { value: number; dtype: dt.DTInt }) => ({
-        dtype: params.dtype,
+    type: (a: { value: number; dtype: dt.DTInt }) => ({
+        dtype: a.dtype,
         dshape: 'scalar',
     }),
 })
@@ -46,8 +46,8 @@ function ensureFloatLiteralValue(value: IntoFloatLiteralValue): number {
 }
 export const FloatLiteral = defineVOp({
     kind: 'float_literal',
-    type: (_args: {}, params: { value: number; dtype: dt.DTFloat }) => ({
-        dtype: params.dtype,
+    type: (a: { value: number; dtype: dt.DTFloat }) => ({
+        dtype: a.dtype,
         dshape: 'scalar',
     }),
 })
@@ -69,7 +69,7 @@ function ensureStringLiteralValue(value: IntoStringLiteralValue): string {
 }
 export const StringLiteral = defineVOp({
     kind: 'string_literal',
-    type: (_args: {}, _params: { value: string }) => ({ dtype: dt.DTString(), dshape: 'scalar' }),
+    type: (_a: { value: string }) => ({ dtype: dt.DTString(), dshape: 'scalar' }),
 })
 export type StringLiteralOp = NodeOf<typeof StringLiteral>
 
@@ -91,7 +91,7 @@ function ensureBooleanLiteralValue(value: IntoBooleanLiteralValue): boolean {
 }
 export const BooleanLiteral = defineVOp({
     kind: 'boolean_literal',
-    type: (_args: {}, _params: { value: boolean }) => ({ dtype: dt.DTBoolean(), dshape: 'scalar' }),
+    type: (_a: { value: boolean }) => ({ dtype: dt.DTBoolean(), dshape: 'scalar' }),
 })
 export type BooleanLiteralOp = NodeOf<typeof BooleanLiteral>
 
@@ -118,7 +118,7 @@ function ensureTimestampLiteralValue(value: IntoTimestampLiteralValue): Date {
 /** `value` is an ISO 8601 instant in UTC, as `Date.prototype.toISOString` gives it. */
 export const TimestampLiteral = defineVOp({
     kind: 'timestamp_literal',
-    type: (_args: {}, _params: { value: string }) => ({
+    type: (_a: { value: string }) => ({
         dtype: dt.DTTimestamp(),
         dshape: 'scalar',
     }),
@@ -160,7 +160,7 @@ function ensureDateLiteralValue(value: IntoDateLiteralValue): string {
 /** `value` is an ISO 8601 calendar date, `YYYY-MM-DD`. */
 export const DateLiteral = defineVOp({
     kind: 'date_literal',
-    type: (_args: {}, _params: { value: string }) => ({ dtype: dt.DTDate(), dshape: 'scalar' }),
+    type: (_a: { value: string }) => ({ dtype: dt.DTDate(), dshape: 'scalar' }),
 })
 export type DateLiteralOp = NodeOf<typeof DateLiteral>
 
@@ -188,7 +188,7 @@ function ensureTimeLiteralValue(value: IntoTimeLiteralValue): string {
 /** `value` is an ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone and no trailing zeros in the fraction. */
 export const TimeLiteral = defineVOp({
     kind: 'time_literal',
-    type: (_args: {}, _params: { value: string }) => ({ dtype: dt.DTTime(), dshape: 'scalar' }),
+    type: (_a: { value: string }) => ({ dtype: dt.DTTime(), dshape: 'scalar' }),
 })
 export type TimeLiteralOp = NodeOf<typeof TimeLiteral>
 
@@ -201,7 +201,7 @@ function ensureIntervalLiteralValue(value: IntoIntervalLiteralValue): number {
 }
 export const IntervalLiteral = defineVOp({
     kind: 'interval_literal',
-    type: (_args: {}, _params: { value: number }) => ({ dtype: dt.DTInterval(), dshape: 'scalar' }),
+    type: (_a: { value: number }) => ({ dtype: dt.DTInterval(), dshape: 'scalar' }),
 })
 export type IntervalLiteralOp = NodeOf<typeof IntervalLiteral>
 
@@ -220,7 +220,7 @@ function ensureUuidLiteralValue(value: IntoUuidLiteralValue): string {
 }
 export const UuidLiteral = defineVOp({
     kind: 'uuid_literal',
-    type: (_args: {}, _params: { value: string }) => ({ dtype: dt.DTUUID(), dshape: 'scalar' }),
+    type: (_a: { value: string }) => ({ dtype: dt.DTUUID(), dshape: 'scalar' }),
 })
 export type UuidLiteralOp = NodeOf<typeof UuidLiteral>
 
@@ -261,59 +261,47 @@ export function litOp<
     const tc = finalDtype.typecode
     switch (tc) {
         case 'null':
-            return NullLiteral.make({}, {}) as unknown as R
+            return NullLiteral.make({}) as unknown as R
         case 'string':
-            return StringLiteral.make(
-                {},
-                { value: ensureStringLiteralValue(value as IntoStringLiteralValue) },
-            ) as unknown as R
+            return StringLiteral.make({
+                value: ensureStringLiteralValue(value as IntoStringLiteralValue),
+            }) as unknown as R
         case 'boolean':
-            return BooleanLiteral.make(
-                {},
-                { value: ensureBooleanLiteralValue(value as IntoBooleanLiteralValue) },
-            ) as unknown as R
+            return BooleanLiteral.make({
+                value: ensureBooleanLiteralValue(value as IntoBooleanLiteralValue),
+            }) as unknown as R
         case 'int':
-            return IntLiteral.make(
-                {},
-                { value: ensureIntLiteralValue(value as IntoIntLiteralValue), dtype: finalDtype },
-            ) as unknown as R
+            return IntLiteral.make({
+                value: ensureIntLiteralValue(value as IntoIntLiteralValue),
+                dtype: finalDtype,
+            }) as unknown as R
         case 'float':
-            return FloatLiteral.make(
-                {},
-                {
-                    value: ensureFloatLiteralValue(value as IntoFloatLiteralValue),
-                    dtype: finalDtype,
-                },
-            ) as unknown as R
+            return FloatLiteral.make({
+                value: ensureFloatLiteralValue(value as IntoFloatLiteralValue),
+                dtype: finalDtype,
+            }) as unknown as R
         case 'timestamp':
-            return TimestampLiteral.make(
-                {},
-                {
-                    value: ensureTimestampLiteralValue(
-                        value as IntoTimestampLiteralValue,
-                    ).toISOString(),
-                },
-            ) as unknown as R
+            return TimestampLiteral.make({
+                value: ensureTimestampLiteralValue(
+                    value as IntoTimestampLiteralValue,
+                ).toISOString(),
+            }) as unknown as R
         case 'date':
-            return DateLiteral.make(
-                {},
-                { value: ensureDateLiteralValue(value as IntoDateLiteralValue) },
-            ) as unknown as R
+            return DateLiteral.make({
+                value: ensureDateLiteralValue(value as IntoDateLiteralValue),
+            }) as unknown as R
         case 'time':
-            return TimeLiteral.make(
-                {},
-                { value: ensureTimeLiteralValue(value as IntoTimeLiteralValue) },
-            ) as unknown as R
+            return TimeLiteral.make({
+                value: ensureTimeLiteralValue(value as IntoTimeLiteralValue),
+            }) as unknown as R
         case 'interval':
-            return IntervalLiteral.make(
-                {},
-                { value: ensureIntervalLiteralValue(value as IntoIntervalLiteralValue) },
-            ) as unknown as R
+            return IntervalLiteral.make({
+                value: ensureIntervalLiteralValue(value as IntoIntervalLiteralValue),
+            }) as unknown as R
         case 'uuid':
-            return UuidLiteral.make(
-                {},
-                { value: ensureUuidLiteralValue(value as IntoUuidLiteralValue) },
-            ) as unknown as R
+            return UuidLiteral.make({
+                value: ensureUuidLiteralValue(value as IntoUuidLiteralValue),
+            }) as unknown as R
         case 'custom':
             throw new Error(`Cannot create literal of custom dtype`)
         default:

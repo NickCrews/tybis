@@ -48,10 +48,10 @@ function materialize(name: string, query: ty.Relation): string {
 
 const orders_ = ty.table(orders.name, tybisSchema(orders.schema))
 const sampled = orders_.derive(() => ({
-    r: ty.vOpToVExpr(Random.make({}, {}) as ty.IVOp<F64, 'columnar'>),
+    r: ty.vOpToVExpr(Random.make({}) as ty.IVOp<F64, 'columnar'>),
 }))
 const tagged = orders_.derive(() => ({
-    id: ty.vOpToVExpr(Uuid.make({}, {}) as ty.IVOp<ty.DTString, 'columnar'>),
+    id: ty.vOpToVExpr(Uuid.make({}) as ty.IVOp<ty.DTString, 'columnar'>),
 }))
 const paid = orders_.filter(r => r.is_paid)
 

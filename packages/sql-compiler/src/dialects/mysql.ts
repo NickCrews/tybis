@@ -23,7 +23,7 @@ export const mysqlSql = sqlDialect(
         }),
         sqlKit.on(
             ops.TemporalToString,
-            (op, c) => f`DATE_FORMAT(${c.compile(op.args.operand)}, ${[param(op.params.format)]})`,
+            (op, c) => f`DATE_FORMAT(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
         ),
     ],
 )

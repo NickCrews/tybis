@@ -88,15 +88,15 @@ const JOIN_ALIAS = { left: 'l', right: 'r' } as const
 
 /** Whether `level` only reads a table, so it can be referenced by the table's name. */
 function isBareTable(level: SqlSelectOp): boolean {
-    const { args, params } = level
+    const { args } = level
     return (
-        params.table !== undefined &&
+        args.table !== undefined &&
         args.filters.length === 0 &&
         Object.keys(args.derives).length === 0 &&
         !args.select &&
         !args.keys &&
         args.sort.length === 0 &&
-        params.limit === undefined
+        args.limit === undefined
     )
 }
 
@@ -110,20 +110,20 @@ function inputsOf(level: SqlSelectOp): SqlSelectOp[] {
 
 /** One SELECT statement; `ref` names an input: a table, or the CTE it was emitted as. */
 function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: SqlCtx): Sql {
-    const { args, params } = level
+    const { args } = level
     const alias = (a: string) => c.target.quoteIdent(a)
     let from: string | Sql
-    if (params.join) {
+    if (args.join) {
         const l = `${ref(args.joinLeft as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
         const r = `${ref(args.joinRight as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
-        const joined = `${l} ${JOIN_KEYWORD[params.join]} ${r}`
+        const joined = `${l} ${JOIN_KEYWORD[args.join]} ${r}`
         from = args.joinOn ? f`${[joined]} ON ${c.compile(args.joinOn)}` : [joined]
-    } else if (params.exists) {
+    } else if (args.exists) {
         from = `${ref(args.source as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
     } else if (args.source) {
         from = ref(args.source as SqlSelectOp)
     } else {
-        from = params.table!.map(part => c.target.quoteIdent(part)).join('.')
+        from = args.table!.map(part => c.target.quoteIdent(part)).join('.')
     }
     const aliased = (exprs: { readonly [name: string]: IVOp }): Sql[] =>
         Object.entries(exprs).map(([name, op]) => aliasIfNeeded(c.compile(op), name, c))
@@ -136,9 +136,9 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
     } else if (Object.keys(args.derives).length > 0) {
         // A derive that shadows an input column must list the other columns explicitly.
         const derived = new Set(Object.keys(args.derives))
-        const shadows = params.sourceColumns.some(n => derived.has(n))
+        const shadows = args.sourceColumns.some(n => derived.has(n))
         const kept: Sql[] = shadows
-            ? params.sourceColumns.filter(n => !derived.has(n)).map(n => [c.target.quoteIdent(n)])
+            ? args.sourceColumns.filter(n => !derived.has(n)).map(n => [c.target.quoteIdent(n)])
             : [['*']]
         projection = joinSql([...kept, ...aliased(args.derives)], ', ')
     } else {
@@ -147,9 +147,9 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
 
     const parts: Sql[] = [f`SELECT ${projection} FROM ${typeof from === 'string' ? [from] : from}`]
     const conds = args.filters.map(cond => c.compile(cond))
-    if (params.exists) {
+    if (args.exists) {
         const right = `${ref(args.existsRight as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
-        const not = params.exists === 'anti' ? 'NOT ' : ''
+        const not = args.exists === 'anti' ? 'NOT ' : ''
         conds.unshift(
             f`${[not]}EXISTS (SELECT 1 FROM ${[right]} WHERE ${c.compile(args.existsOn as IVOp)})`,
         )
@@ -174,7 +174,7 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
             )}`,
         )
     }
-    if (params.limit !== undefined) parts.push(f` LIMIT ${[String(params.limit)]}`)
+    if (args.limit !== undefined) parts.push(f` LIMIT ${[String(args.limit)]}`)
     return joinSql(parts, '')
 }
 
@@ -187,7 +187,7 @@ function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
     const ctes: Sql[] = []
     const ref = (input: SqlSelectOp): string => {
         if (isBareTable(input)) {
-            return input.params.table!.map(part => c.target.quoteIdent(part)).join('.')
+            return input.args.table!.map(part => c.target.quoteIdent(part)).join('.')
         }
         const name = names.get(input)
         if (name === undefined) throw new Error('An input was referenced before it was emitted')
@@ -211,8 +211,8 @@ function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
 export const ANSI_RULES = [
     sqlKit.on(SqlSelect, emitSelect),
     sqlKit.on(ops.ColRef, (op, c) => {
-        const col = c.target.quoteIdent(op.params.name)
-        const side = op.params.side
+        const col = c.target.quoteIdent(op.args.name)
+        const side = op.args.side
         return side ? [`${c.target.quoteIdent(JOIN_ALIAS[side])}.${col}`] : [col]
     }),
     sqlKit.on(
@@ -253,27 +253,27 @@ export const ANSI_RULES = [
         (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(planSql(op.args.relation))})`,
     ),
 
-    sqlKit.on(ops.IntLiteral, op => [String(op.params.value)]),
+    sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),
     sqlKit.on(ops.FloatLiteral, op => {
-        const v = op.params.value
+        const v = op.args.value
         if (Number.isNaN(v)) return [`'NaN'`]
         if (!Number.isFinite(v)) return [v > 0 ? `'Infinity'` : `'-Infinity'`]
         return [String(v)]
     }),
-    sqlKit.on(ops.StringLiteral, op => [param(op.params.value)]),
-    sqlKit.on(ops.BooleanLiteral, op => [op.params.value ? 'TRUE' : 'FALSE']),
+    sqlKit.on(ops.StringLiteral, op => [param(op.args.value)]),
+    sqlKit.on(ops.BooleanLiteral, op => [op.args.value ? 'TRUE' : 'FALSE']),
     sqlKit.on(ops.NullLiteral, () => ['NULL']),
-    sqlKit.on(ops.TimestampLiteral, op => [param(op.params.value)]),
-    sqlKit.on(ops.DateLiteral, op => [param(op.params.value)]),
-    sqlKit.on(ops.TimeLiteral, op => [param(op.params.value)]),
-    sqlKit.on(ops.IntervalLiteral, op => [param(op.params.value)]),
-    sqlKit.on(ops.UuidLiteral, op => [param(op.params.value)]),
+    sqlKit.on(ops.TimestampLiteral, op => [param(op.args.value)]),
+    sqlKit.on(ops.DateLiteral, op => [param(op.args.value)]),
+    sqlKit.on(ops.TimeLiteral, op => [param(op.args.value)]),
+    sqlKit.on(ops.IntervalLiteral, op => [param(op.args.value)]),
+    sqlKit.on(ops.UuidLiteral, op => [param(op.args.value)]),
 
     sqlKit.on(ops.IsNull, (op, c) => f`${c.compile(op.args.operand)} IS NULL`),
     sqlKit.on(ops.IsNotNull, (op, c) => f`${c.compile(op.args.operand)} IS NOT NULL`),
     sqlKit.on(ops.CountStar, () => ['COUNT(*)']),
     sqlKit.on(ops.Count, (op, c) => f`COUNT(${c.compile(op.args.operand)})`),
-    sqlKit.on(RawSql, op => [op.params.rawSql]),
+    sqlKit.on(RawSql, op => [op.args.rawSql]),
 
     sqlKit.on(ops.Eq, (op, c) => infix(c, op, '=')),
     sqlKit.on(ops.Gt, (op, c) => infix(c, op, '>')),
@@ -319,15 +319,15 @@ export const ANSI_RULES = [
 
     sqlKit.on(ops.SortKey, (op, c) => {
         const inner = c.compile(op.args.operand)
-        const withDir: Sql = op.params.direction === 'desc' ? f`${inner} DESC` : inner
-        if (op.params.nulls === 'first') return f`${withDir} NULLS FIRST`
-        if (op.params.nulls === 'last') return f`${withDir} NULLS LAST`
+        const withDir: Sql = op.args.direction === 'desc' ? f`${inner} DESC` : inner
+        if (op.args.nulls === 'first') return f`${withDir} NULLS FIRST`
+        if (op.args.nulls === 'last') return f`${withDir} NULLS LAST`
         return withDir
     }),
 
     sqlKit.on(
         ops.TemporalToString,
-        (op, c) => f`TO_CHAR(${c.compile(op.args.operand)}, ${[param(op.params.format)]})`,
+        (op, c) => f`TO_CHAR(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
     ),
 ] as const
 

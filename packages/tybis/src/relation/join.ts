@@ -103,7 +103,7 @@ function nullable(d: DataType): DataType {
 
 /** A column reference into one side of a join. */
 export function sideRef(name: string, dtype: DataType, side: JoinSide): IVOp {
-    return ColRef.make({}, { name, dtype, side })
+    return ColRef.make({ name, dtype, side })
 }
 
 /** The predicate `l.k = r.k AND ...` for shorthand keys. */
@@ -128,12 +128,12 @@ export function keysPredicate(left: Schema, right: Schema, keys: string[]): IVOp
                 `Cannot join on '${k}': ${JSON.stringify(left[k])} is not comparable to ${JSON.stringify(right[k])}`,
             )
         }
-        return Eq.make(
-            { left: sideRef(k, left[k]!, 'left'), right: sideRef(k, right[k]!, 'right') },
-            {},
-        ) as IVOp<dt.DTBoolean>
+        return Eq.make({
+            left: sideRef(k, left[k]!, 'left'),
+            right: sideRef(k, right[k]!, 'right'),
+        }) as IVOp<dt.DTBoolean>
     })
-    return eqs.reduce((a, b) => LogicalAnd.make({ left: a, right: b }, {}) as IVOp<dt.DTBoolean>)
+    return eqs.reduce((a, b) => LogicalAnd.make({ left: a, right: b }) as IVOp<dt.DTBoolean>)
 }
 
 /** Whether `op` is an aggregate or a ranking op, by its definition's metadata. */
@@ -149,7 +149,7 @@ export function checkJoinPredicate(on: IVOp): void {
             `A join predicate must be a boolean expression, got ${JSON.stringify(on.dtype)}`,
         )
     }
-    if (someVOp(on, o => o.kind === 'col_ref' && o.params['side'] === undefined)) {
+    if (someVOp(on, o => o.kind === 'col_ref' && o.args['side'] === undefined)) {
         throw new Error(
             'A join predicate must read columns through the arguments of its callback, eg (l, r) => l.id.eq(r.id)',
         )
@@ -179,10 +179,10 @@ export function joinOutputs(
                 const merged = { ...d, nullable: d.nullable || r.nullable }
                 out.set(
                     k,
-                    Coalesce.make(
-                        { operands: [sideRef(k, d, 'left'), sideRef(k, r, 'right')] },
-                        { dtype: merged },
-                    ),
+                    Coalesce.make({
+                        operands: [sideRef(k, d, 'left'), sideRef(k, r, 'right')],
+                        dtype: merged,
+                    }),
                 )
             } else {
                 out.set(k, sideRef(k, d, 'left'))

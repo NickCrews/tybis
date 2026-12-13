@@ -171,18 +171,15 @@ export type AggregateExpr<DT extends DataType, R extends string> = VExpr<DT, 'sc
 function windowOp(func: IVOp, spec: WindowSpec = {}): ops.WindowOp {
     const list = <T>(x: OneOrMany<T> | undefined): readonly T[] =>
         x === undefined ? [] : Array.isArray(x) ? (x as readonly T[]) : [x as T]
-    return ops.Window.make(
-        {
-            func,
-            partitionBy: list(spec.partitionBy).map(e => e.toOp()),
-            orderBy: list(spec.orderBy).map(k =>
-                k instanceof SortExpr
-                    ? k.toOp()
-                    : ops.SortKey.make({ operand: k.toOp() }, { direction: 'asc' }),
-            ),
-        },
-        {},
-    )
+    return ops.Window.make({
+        func,
+        partitionBy: list(spec.partitionBy).map(e => e.toOp()),
+        orderBy: list(spec.orderBy).map(k =>
+            k instanceof SortExpr
+                ? k.toOp()
+                : ops.SortKey.make({ operand: k.toOp(), direction: 'asc' }),
+        ),
+    })
 }
 
 /** Wrap an aggregate op in its expression class, with `over()`. */
@@ -201,10 +198,8 @@ export interface RankingFunction<K extends string> {
     ): NumericExpr<NonNullInt64, 'columnar', K | 'window' | 'dtype:int' | KeysReq<P> | KeysReq<O>>
 }
 
-function rankingFunction<K extends string>(def: {
-    make(args: {}, params: {}): IVOp
-}): RankingFunction<K> {
-    return { over: spec => wrap(windowOp(def.make({}, {}), spec)) }
+function rankingFunction<K extends string>(def: { make(args: {}): IVOp }): RankingFunction<K> {
+    return { over: spec => wrap(windowOp(def.make({}), spec)) }
 }
 
 /**
@@ -284,51 +279,51 @@ export class GenericVExpr<
     R extends string = string,
 > extends BaseVExpr<DT, DS, R> {
     isNotNull(): Bool<DS, R | 'is_not_null'> {
-        return wrap(ops.IsNotNull.make({ operand: this.toOp() }, {}))
+        return wrap(ops.IsNotNull.make({ operand: this.toOp() }))
     }
 
     isNull(): Bool<DS, R | 'is_null'> {
-        return wrap(ops.IsNull.make({ operand: this.toOp() }, {}))
+        return wrap(ops.IsNull.make({ operand: this.toOp() }))
     }
 
     eq<O extends cmp.IntoValueComparableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'eq' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap(ops.Eq.make({ left: this.toOp(), right: op }, {}))
+        return wrap(ops.Eq.make({ left: this.toOp(), right: op }))
     }
     gt<O extends cmp.IntoValueComparableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'gt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap(ops.Gt.make({ left: this.toOp(), right: op }, {}))
+        return wrap(ops.Gt.make({ left: this.toOp(), right: op }))
     }
     ge<O extends cmp.IntoValueComparableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'ge' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap(ops.Ge.make({ left: this.toOp(), right: op }, {}))
+        return wrap(ops.Ge.make({ left: this.toOp(), right: op }))
     }
     lt<O extends cmp.IntoValueComparableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'lt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap(ops.Lt.make({ left: this.toOp(), right: op }, {}))
+        return wrap(ops.Lt.make({ left: this.toOp(), right: op }))
     }
     le<O extends cmp.IntoValueComparableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'le' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
-        return wrap(ops.Le.make({ left: this.toOp(), right: op }, {}))
+        return wrap(ops.Le.make({ left: this.toOp(), right: op }))
     }
     count(): AggregateExpr<dt.DTInt<64>, R | 'count' | DtReq<dt.DTInt>> {
-        return aggregate(ops.Count.make({ operand: this.toOp() }, {}))
+        return aggregate(ops.Count.make({ operand: this.toOp() }))
     }
     min(): AggregateExpr<DT, R | 'min'> {
-        return aggregate(ops.Min.make({ operand: this.toOp() }, {}))
+        return aggregate(ops.Min.make({ operand: this.toOp() }))
     }
     max(): AggregateExpr<DT, R | 'max'> {
-        return aggregate(ops.Max.make({ operand: this.toOp() }, {}))
+        return aggregate(ops.Max.make({ operand: this.toOp() }))
     }
     /**
      * Whether this value equals a value of `subquery`, a relation with one column of a
@@ -352,7 +347,7 @@ export class GenericVExpr<
                 `isIn(): cannot compare ${JSON.stringify(this.dtype())} to ${JSON.stringify(sch[names[0]!])}`,
             )
         }
-        return wrap(ops.InSubquery.make({ operand: this.toOp(), relation: subquery._op }, {}))
+        return wrap(ops.InSubquery.make({ operand: this.toOp(), relation: subquery._op }))
     }
     desc(opts?: { nulls?: ops.NullsOrder }): SortExpr<R | 'sort_key'> {
         return new SortExpr(this, 'desc', opts?.nulls)
@@ -390,22 +385,22 @@ export class NumericExpr<
     R extends string = string,
 > extends GenericVExpr<DT, DS, R> {
     add<O extends NumArg>(other: O): Arith<DT, DS, R, 'add', O> {
-        return wrap(ops.Add.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+        return wrap(ops.Add.make({ left: this.toOp(), right: ops.toOpValue(other) }))
     }
     sub<O extends NumArg>(other: O): Arith<DT, DS, R, 'sub', O> {
-        return wrap(ops.Sub.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+        return wrap(ops.Sub.make({ left: this.toOp(), right: ops.toOpValue(other) }))
     }
     mul<O extends NumArg>(other: O): Arith<DT, DS, R, 'mul', O> {
-        return wrap(ops.Mul.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+        return wrap(ops.Mul.make({ left: this.toOp(), right: ops.toOpValue(other) }))
     }
     div<O extends NumArg>(other: O): Arith<DT, DS, R, 'div', O> {
-        return wrap(ops.Div.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+        return wrap(ops.Div.make({ left: this.toOp(), right: ops.toOpValue(other) }))
     }
     sum(): AggregateExpr<DT, R | 'sum'> {
-        return aggregate(ops.Sum.make({ operand: this.toOp() }, {}))
+        return aggregate(ops.Sum.make({ operand: this.toOp() }))
     }
     mean(): AggregateExpr<dt.DTFloat<64>, R | 'mean' | DtReq<dt.DTFloat>> {
-        return aggregate(ops.Mean.make({ operand: this.toOp() }, {}))
+        return aggregate(ops.Mean.make({ operand: this.toOp() }))
     }
 }
 
@@ -425,24 +420,24 @@ export class StringExpr<
     R extends string = string,
 > extends GenericVExpr<dt.DTString, DS, R> {
     upper(): StringExpr<DS, R | 'upper'> {
-        return wrap(ops.Upper.make({ operand: this.toOp() }, {}))
+        return wrap(ops.Upper.make({ operand: this.toOp() }))
     }
     lower(): StringExpr<DS, R | 'lower'> {
-        return wrap(ops.Lower.make({ operand: this.toOp() }, {}))
+        return wrap(ops.Lower.make({ operand: this.toOp() }))
     }
     contains<O extends IntoValueOfType<'string', any>>(pattern: O): StrTest<DS, R, 'contains', O> {
         const op = intoValueOfType(pattern, dt.DTString())
-        return wrap(ops.Contains.make({ operand: this.toOp(), pattern: op }, {}))
+        return wrap(ops.Contains.make({ operand: this.toOp(), pattern: op }))
     }
     startsWith<O extends IntoValueOfType<'string', any>>(
         prefix: O,
     ): StrTest<DS, R, 'starts_with', O> {
         const op = intoValueOfType(prefix, dt.DTString())
-        return wrap(ops.StartsWith.make({ operand: this.toOp(), prefix: op }, {}))
+        return wrap(ops.StartsWith.make({ operand: this.toOp(), prefix: op }))
     }
     endsWith<O extends IntoValueOfType<'string', any>>(suffix: O): StrTest<DS, R, 'ends_with', O> {
         const op = intoValueOfType(suffix, dt.DTString())
-        return wrap(ops.EndsWith.make({ operand: this.toOp(), suffix: op }, {}))
+        return wrap(ops.EndsWith.make({ operand: this.toOp(), suffix: op }))
     }
 }
 type IntoValueOfType<DT extends dt.IntoDtype, DS extends DataShape = DataShape> =
@@ -486,15 +481,15 @@ export class BooleanExpr<
     and<O extends BoolArg>(
         other: O,
     ): Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | 'and' | ArgReq<O, dt.DTBoolean>> {
-        return wrap(ops.LogicalAnd.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+        return wrap(ops.LogicalAnd.make({ left: this.toOp(), right: ops.toOpValue(other) }))
     }
     or<O extends BoolArg>(
         other: O,
     ): Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | 'or' | ArgReq<O, dt.DTBoolean>> {
-        return wrap(ops.LogicalOr.make({ left: this.toOp(), right: ops.toOpValue(other) }, {}))
+        return wrap(ops.LogicalOr.make({ left: this.toOp(), right: ops.toOpValue(other) }))
     }
     not(): Bool<DS, R | 'not'> {
-        return wrap(ops.LogicalNot.make({ operand: this.toOp() }, {}))
+        return wrap(ops.LogicalNot.make({ operand: this.toOp() }))
     }
 }
 
@@ -512,7 +507,7 @@ export class DateExpr<
     R extends string = string,
 > extends GenericVExpr<dt.DTDate, DS, R> {
     toString(format: string): ToString<DS, R> {
-        return wrap(ops.TemporalToString.make({ operand: this.toOp() }, { format }))
+        return wrap(ops.TemporalToString.make({ operand: this.toOp(), format }))
     }
 }
 
@@ -521,7 +516,7 @@ export class TimeExpr<
     R extends string = string,
 > extends GenericVExpr<dt.DTTime, DS, R> {
     toString(format: string): ToString<DS, R> {
-        return wrap(ops.TemporalToString.make({ operand: this.toOp() }, { format }))
+        return wrap(ops.TemporalToString.make({ operand: this.toOp(), format }))
     }
 }
 
@@ -530,7 +525,7 @@ export class TimestampExpr<
     R extends string = string,
 > extends GenericVExpr<dt.DTTimestamp, DS, R> {
     toString(format: string): ToString<DS, R> {
-        return wrap(ops.TemporalToString.make({ operand: this.toOp() }, { format }))
+        return wrap(ops.TemporalToString.make({ operand: this.toOp(), format }))
     }
 }
 
@@ -553,7 +548,7 @@ export function col<N extends string, DT extends IntoDtype>(
     name: N,
     dtype: DT,
 ): VExpr<dt.InferDtype<DT>, 'columnar', 'col_ref' | DtReq<dt.InferDtype<DT>>> {
-    return wrap(ops.ColRef.make({}, { name, dtype: dt.dtype(dtype) }))
+    return wrap(ops.ColRef.make({ name, dtype: dt.dtype(dtype) }))
 }
 
 // ---------------------------------------------------------------------------
@@ -569,12 +564,12 @@ export class SortExpr<R extends string = string> {
     ) {}
     /** The `sort_key` op for this key. */
     toOp(): ops.SortKeyOp {
-        return ops.SortKey.make(
-            { operand: this.expr.toOp() },
-            this.nulls === undefined
+        return ops.SortKey.make({
+            ...{ operand: this.expr.toOp() },
+            ...(this.nulls === undefined
                 ? { direction: this.direction }
-                : { direction: this.direction, nulls: this.nulls },
-        )
+                : { direction: this.direction, nulls: this.nulls }),
+        })
     }
 }
 
@@ -592,8 +587,8 @@ type Int64Scalar<R extends string> = AggregateExpr<dt.DTInt<64>, R | DtReq<dt.DT
 export function count(): Int64Scalar<'count_star'>
 export function count<E extends IVExpr>(expr: E): Int64Scalar<'count' | ReqOf<E>>
 export function count(expr?: IVExpr): Int64Scalar<string> {
-    if (expr === undefined) return aggregate(ops.CountStar.make({}, {}))
-    return aggregate(ops.Count.make({ operand: expr.toOp() }, {}))
+    if (expr === undefined) return aggregate(ops.CountStar.make({}))
+    return aggregate(ops.Count.make({ operand: expr.toOp() }))
 }
 
 /**
@@ -603,7 +598,7 @@ export function count(expr?: IVExpr): Int64Scalar<string> {
 export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
 ): AggregateExpr<DT, 'sum' | ReqOf<E>> {
-    return aggregate(ops.Sum.make({ operand: expr.toOp() }, {}))
+    return aggregate(ops.Sum.make({ operand: expr.toOp() }))
 }
 
 /**
@@ -613,7 +608,7 @@ export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
 export function mean<E extends IVExpr<dt.NumericDataType>>(
     expr: E,
 ): AggregateExpr<dt.DTFloat<64>, 'mean' | ReqOf<E> | DtReq<dt.DTFloat>> {
-    return aggregate(ops.Mean.make({ operand: expr.toOp() }, {}))
+    return aggregate(ops.Mean.make({ operand: expr.toOp() }))
 }
 
 /**
@@ -623,7 +618,7 @@ export function mean<E extends IVExpr<dt.NumericDataType>>(
 export function min<DT extends DataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
 ): AggregateExpr<DT, 'min' | ReqOf<E>> {
-    return aggregate(ops.Min.make({ operand: expr.toOp() }, {}))
+    return aggregate(ops.Min.make({ operand: expr.toOp() }))
 }
 
 /**
@@ -633,7 +628,7 @@ export function min<DT extends DataType, E extends IVExpr<DT>>(
 export function max<DT extends DataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
 ): AggregateExpr<DT, 'max' | ReqOf<E>> {
-    return aggregate(ops.Max.make({ operand: expr.toOp() }, {}))
+    return aggregate(ops.Max.make({ operand: expr.toOp() }))
 }
 
 /**

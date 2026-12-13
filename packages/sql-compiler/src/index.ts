@@ -24,14 +24,7 @@ export {
     sqlDialect,
     sqlKit,
 } from './compiler.js'
-export {
-    SqlSelect,
-    planSql,
-    sqlPlanner,
-    type SqlSelectArgs,
-    type SqlSelectOp,
-    type SqlSelectParams,
-} from './plan.js'
+export { SqlSelect, planSql, sqlPlanner, type SqlSelectArgs, type SqlSelectOp } from './plan.js'
 export { RawSql, type RawSqlOp } from './ops.js'
 export { duckdbSql } from './dialects/duckdb.js'
 export { postgresSql } from './dialects/postgres.js'

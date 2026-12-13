@@ -21,6 +21,6 @@ export function sql<DT extends DataType, DS extends DataShape>(
     dshape: DS,
 ) {
     return vOpToVExpr<DT, DS, 'raw_sql' | DtReq<DT>>(
-        RawSql.make({}, { rawSql, dtype, dshape }) as unknown as IVOp<DT, DS>,
+        RawSql.make({ rawSql, dtype, dshape }) as unknown as IVOp<DT, DS>,
     )
 }

@@ -19,7 +19,7 @@ import {
 } from '../req.js'
 
 /** Any op definition. */
-export type AnyOpDef = VOpDef<string, any, any> | ROpDef<string, any, any>
+export type AnyOpDef = VOpDef<string, any> | ROpDef<string, any>
 
 /**
  * What a rule sees besides its op.
@@ -119,7 +119,7 @@ export function ruleKit<Out, T, Result = Out>(
 ) {
     return {
         /**
-         * A rule for op `def`. `emit` receives the node with typed `args` and `params`, and a
+         * A rule for op `def`. `emit` receives the node with typed `args` and a
          * context whose `compile` compiles children. With `when`, the rule applies only to the
          * nodes and targets it accepts.
          */
