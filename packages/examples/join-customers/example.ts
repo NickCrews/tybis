@@ -1,4 +1,4 @@
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 
 const orders = ty.table('orders', {
     order_id: 'int64',

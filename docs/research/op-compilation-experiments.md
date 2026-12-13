@@ -19,7 +19,7 @@ The designs:
 
 A benchmark generated stress files and type-checked each one on its own. The
 octo scenarios used F's original 15-dialect stress rules. The experiments package's
-m1 measurement (`pnpm --filter tybis-experiments measure`) has since replaced the
+m1 measurement (`pnpm --filter @tybis/experiments measure`) has since replaced the
 benchmark, running chain, wide and repeated-call scenarios against every implementation.
 
 | scenario                                               | F check time        | G check time |

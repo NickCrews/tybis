@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { exampleMetas } from 'tybis-examples'
+import { exampleMetas } from '@tybis/examples'
 import { runCode } from './runner'
 
 const examplePath = (id: string, file: string) =>
@@ -20,7 +20,7 @@ describe.each(exampleMetas)('runCode on example $id', ({ id }) => {
 describe('runCode', () => {
     it('supports named imports', async () => {
         const result = await runCode(`
-      import { table } from 'tybis'
+      import { table } from '@tybis/core'
       export default table('t', { x: 'int32' })
     `)
         expect(result).toMatchObject({ kind: 'ok', prql: 'from t' })

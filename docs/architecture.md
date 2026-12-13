@@ -23,7 +23,7 @@ is worth it.
 
 ## IR
 
-Source: [`packages/tybis/src/ir.ts`](../packages/tybis/src/ir.ts).
+Source: [`packages/core/src/ir.ts`](../packages/core/src/ir.ts).
 
 A node is a frozen plain object:
 
@@ -65,7 +65,7 @@ Add.make({ left, right }) // a frozen node; `type` runs here and throws on inval
 and flags that the relation methods read, such as `aggregate` (valid in `agg()` or under a window) and
 `ranking` (valid only under a window). `NodeOf<typeof Add>` is the node type, with typed `args`.
 
-The core ops are exported as `ops` from `tybis`. Kinds from other packages should be scoped (`'@acme/cov'`);
+The core ops are exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
 
 ### The shape of a query
@@ -87,8 +87,8 @@ once per path, so a query read back from JSON is a tree with the sharing lost.
 
 ## Dataframe API
 
-Sources: [`packages/tybis/src/value`](../packages/tybis/src/value) and
-[`packages/tybis/src/relation`](../packages/tybis/src/relation). The reference is in [dataframe-api.md](./dataframe-api.md).
+Sources: [`packages/core/src/value`](../packages/core/src/value) and
+[`packages/core/src/relation`](../packages/core/src/relation). The reference is in [dataframe-api.md](./dataframe-api.md).
 
 `VExpr` and `Relation` wrap a node (`expr.toOp()`, `relation._op`) and add methods. Their type parameters are:
 
@@ -103,7 +103,7 @@ windows only in `derive()` and `select()`) are checked at runtime when the relat
 
 ## Requirement tokens
 
-Source: [`packages/tybis/src/req.ts`](../packages/tybis/src/req.ts).
+Source: [`packages/core/src/req.ts`](../packages/core/src/req.ts).
 
 Each expression and relation carries, in its static type only, a union of string tokens:
 
@@ -134,7 +134,7 @@ can add two scalars but not two columns". Those are rules' runtime `when` guards
 
 ## Compilers
 
-Source: [`packages/tybis/src/compilers/rules.ts`](../packages/tybis/src/compilers/rules.ts).
+Source: [`packages/core/src/compilers/rules.ts`](../packages/core/src/compilers/rules.ts).
 
 ```ts
 const repr = ruleKit<string, {}>() // fixes the output and target types
@@ -165,7 +165,7 @@ compile(expr, reprCompiler)
 
 ### SQL
 
-Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
+Source: [`packages/sql/src`](../packages/sql/src).
 
 - `sqlKit` is the rule kit for SQL. Rules return `Sql`, an array of string fragments and `Param`s, so
   parameters travel with their fragment; `finish` (`finalize`) numbers them for the target's placeholder style.
@@ -191,7 +191,7 @@ Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
 
 ### PRQL
 
-Source: [`packages/prql-compiler/src`](../packages/prql-compiler/src).
+Source: [`packages/prql/src`](../packages/prql/src).
 
 `prqlCompiler` is built from `PRQL_RULES` with `prqlKit`, with no lowering: a PRQL pipeline is
 already a run of single-input steps. A join's inputs are written inline as parenthesized pipelines, so a

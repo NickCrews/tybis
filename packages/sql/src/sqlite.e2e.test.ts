@@ -1,0 +1,283 @@
+import { describe, it, expect } from 'vitest'
+import * as ty from '@tybis/core'
+import { sqliteDb } from './test-utils/sqlite.js'
+
+const t = ty.table('t', { x: 'int64' })
+const db = sqliteDb({ t: [{ x: 1 }, { x: 2 }, { x: 3 }, { x: 4 }] })
+
+describe('level boundaries, run on SQLite', () => {
+    it('take then filter filters the taken rows', () => {
+        const q = t
+            .sort({ x: 'asc' })
+            .take(2)
+            .filter(r => r.x.gt(1))
+        expect(db.run(q)).toEqual([{ x: 2 }])
+    })
+
+    it('a derive can read a column derived just before it', () => {
+        const q = t
+            .derive(r => ({ a: r.x.add(1) }))
+            .derive(r => ({ b: r.a.add(1) }))
+            .sort({ x: 'asc' })
+        expect(db.run(q)[0]).toEqual({ x: 1, a: 2, b: 3 })
+    })
+
+    it('a filter on a shadowed column reads the new value', () => {
+        const q = t
+            .derive(r => ({ x: r.x.mul(10) }))
+            .filter(r => r.x.gt(25))
+            .sort({ x: 'asc' })
+        expect(db.run(q)).toEqual([{ x: 30 }, { x: 40 }])
+    })
+})
+
+describe('whole-relation agg(), run on SQLite', () => {
+    it('returns one row', () => {
+        const q = t.agg(r => ({ n: ty.count(), total: r.x.sum() }))
+        expect(db.run(q)).toEqual([{ n: 4, total: 10 }])
+    })
+})
+
+describe('joins, run on SQLite', () => {
+    const orders = ty.table('orders', {
+        order_id: 'int64',
+        customer_id: 'int64',
+        amount: 'float64',
+    })
+    const customers = ty.table('customers', { id: 'int64', name: 'string' })
+    const employees = ty.table('employees', { id: 'int64', name: 'string', manager_id: 'int64' })
+    const db = sqliteDb({
+        orders: [
+            { order_id: 1, customer_id: 1, amount: 10 },
+            { order_id: 2, customer_id: 1, amount: 20 },
+            { order_id: 3, customer_id: 2, amount: 30 },
+            { order_id: 4, customer_id: 9, amount: 40 },
+        ],
+        customers: [
+            { id: 1, name: 'Ann' },
+            { id: 2, name: 'Bo' },
+            { id: 3, name: 'Cy' },
+        ],
+        employees: [
+            { id: 1, name: 'Boss', manager_id: null },
+            { id: 2, name: 'Mid', manager_id: 1 },
+            { id: 3, name: 'Low', manager_id: 2 },
+        ],
+    })
+    const byOrder = { order_id: 'asc' } as const
+
+    it('inner', () => {
+        const q = orders.join(customers, (o, c) => o.customer_id.eq(c.id)).sort(byOrder)
+        expect(db.run(q).map(r => [r.order_id, r.name])).toEqual([
+            [1, 'Ann'],
+            [2, 'Ann'],
+            [3, 'Bo'],
+        ])
+    })
+
+    it('left keeps unmatched left rows with nulls', () => {
+        const q = orders
+            .join(customers, (o, c) => o.customer_id.eq(c.id), { how: 'left' })
+            .sort(byOrder)
+        expect(db.run(q).map(r => r.name)).toEqual(['Ann', 'Ann', 'Bo', null])
+    })
+
+    it('full on a shared key coalesces the key', () => {
+        const a = ty.table('orders', { customer_id: 'int64', amount: 'float64' })
+        const b = customers.select(r => ({ customer_id: r.id, name: true }))
+        const q = a
+            .join(b, 'customer_id', { how: 'full' })
+            .sort({ customer_id: 'asc', amount: 'asc' })
+        expect(db.run(q).map(r => [r.customer_id, r.name])).toEqual([
+            [1, 'Ann'],
+            [1, 'Ann'],
+            [2, 'Bo'],
+            [3, 'Cy'],
+            [9, null],
+        ])
+    })
+
+    it('cross pairs every row', () => {
+        expect(db.run(customers.crossJoin(customers))).toHaveLength(9)
+    })
+
+    it('self-join', () => {
+        const q = employees
+            .join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
+            .sort({ id: 'asc' })
+        expect(db.run(q).map(r => [r.name, r.name_manager])).toEqual([
+            ['Boss', null],
+            ['Mid', 'Boss'],
+            ['Low', 'Mid'],
+        ])
+    })
+
+    it('semi keeps each matching left row once', () => {
+        const q = customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)).sort({ id: 'asc' })
+        expect(db.run(q)).toEqual([
+            { id: 1, name: 'Ann' },
+            { id: 2, name: 'Bo' },
+        ])
+    })
+
+    it('anti keeps the left rows with no match', () => {
+        const q = customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
+        expect(db.run(q)).toEqual([{ id: 3, name: 'Cy' }])
+    })
+
+    it('filter and group after a join', () => {
+        const q = orders
+            .join(customers, (o, c) => o.customer_id.eq(c.id))
+            .filter(r => r.amount.gt(15))
+            .groupBy({ name: true })
+            .agg(r => ({ total: r.amount.sum() }))
+            .sort({ name: 'asc' })
+        expect(db.run(q)).toEqual([
+            { name: 'Ann', total: 20 },
+            { name: 'Bo', total: 30 },
+        ])
+    })
+})
+
+describe('subqueries, run on SQLite', () => {
+    const orders = ty.table('orders', {
+        order_id: 'int64',
+        customer_id: 'int64',
+        amount: 'float64',
+    })
+    const customers = ty.table('customers', { id: 'int64', name: 'string' })
+    const db = sqliteDb({
+        orders: [
+            { order_id: 1, customer_id: 1, amount: 10 },
+            { order_id: 2, customer_id: 1, amount: 20 },
+            { order_id: 3, customer_id: 2, amount: 60 },
+        ],
+        customers: [
+            { id: 1, name: 'Ann' },
+            { id: 2, name: 'Bo' },
+            { id: 3, name: null },
+        ],
+    })
+
+    it('compares with a scalar subquery', () => {
+        const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+        const q = orders.filter(r => r.amount.gt(avg)).derive(r => ({ above: r.amount.sub(avg) }))
+        expect(db.run(q)).toEqual([{ order_id: 3, customer_id: 2, amount: 60, above: 30 }])
+    })
+
+    it('a scalar subquery over no rows is null', () => {
+        const none = orders
+            .filter(r => r.amount.gt(1000))
+            .sort({ amount: 'asc' })
+            .take(1)
+            .select({ amount: true })
+            .asScalar()
+        const q = orders.agg({ n: ty.count() }).derive({ v: none })
+        expect(db.run(q)).toEqual([{ n: 3, v: null }])
+    })
+
+    it('filters with IN (subquery)', () => {
+        const ann = customers.filter(c => c.name.eq('Ann')).select({ id: true })
+        const q = orders.filter(r => r.customer_id.isIn(ann)).sort({ order_id: 'asc' })
+        expect(db.run(q).map(r => r.order_id)).toEqual([1, 2])
+    })
+})
+
+describe('window functions, run on SQLite', () => {
+    const events = ty.table('events', { id: 'int64', customer_id: 'int64', amount: 'float64' })
+    const db = sqliteDb({
+        events: [
+            { id: 1, customer_id: 1, amount: 10 },
+            { id: 2, customer_id: 1, amount: 30 },
+            { id: 3, customer_id: 1, amount: 30 },
+            { id: 4, customer_id: 2, amount: 5 },
+        ],
+    })
+
+    it('ranks and aggregates per group', () => {
+        const q = events
+            .derive(r => ({
+                rk: ty.rank().over({ groupBy: r.customer_id, sortBy: r.amount.desc() }),
+                dr: ty.denseRank().over({ sortBy: r.amount.desc() }),
+                total: r.amount.sum().over({ groupBy: r.customer_id }),
+                running: r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.id }),
+            }))
+            .sort({ id: 'asc' })
+        expect(db.run(q).map(r => [r.id, r.rk, r.dr, r.total, r.running])).toEqual([
+            [1, 3, 2, 70, 10],
+            [2, 1, 1, 70, 40],
+            [3, 1, 1, 70, 70],
+            [4, 1, 3, 5, 5],
+        ])
+    })
+
+    it('top N per group', () => {
+        const q = events
+            .derive(r => ({
+                rn: ty
+                    .rowNumber()
+                    .over({ groupBy: r.customer_id, sortBy: [r.amount.desc(), r.id] }),
+            }))
+            .filter(r => r.rn.le(1))
+            .sort({ id: 'asc' })
+        expect(db.run(q).map(r => r.id)).toEqual([2, 4])
+    })
+
+    it('a filter after a window derive keeps the window over all rows', () => {
+        const q = events.derive({ n: ty.count().over() }).filter(r => r.amount.gt(20))
+        expect(db.run(q).map(r => r.n)).toEqual([4, 4])
+    })
+})
+
+describe('memTable() and replace(), run on SQLite', () => {
+    it('reads the rows of a memTable, nulls included', () => {
+        const m = ty.memTable(
+            [
+                { name: "O'Brien", n: 1, d: '2024-01-02' },
+                { name: null, n: null, d: null },
+            ],
+            { name: 'string', n: 'int32', d: 'date' },
+        )
+        expect(db.run(m.sort({ n: 'asc' }))).toEqual([
+            { name: null, n: null, d: null },
+            { name: "O'Brien", n: 1, d: '2024-01-02' },
+        ])
+    })
+
+    it('reads zero rows from an empty memTable', () => {
+        expect(db.run(ty.memTable([], { a: 'int32' }))).toEqual([])
+    })
+
+    it('joins two placeholders with the same schema, each replaced by its own rows', () => {
+        const a = ty.relation({ id: 'int32', name: 'string' })
+        const b = ty.relation({ id: 'int32', name: 'string' })
+        const joined = a.join(b, (l, r) => l.id.eq(r.id))
+        const q = ty.replace(joined, [
+            [
+                a,
+                ty.memTable(
+                    [
+                        { id: 1, name: 'x' },
+                        { id: 2, name: 'y' },
+                    ],
+                    a.schema,
+                ),
+            ],
+            [
+                b,
+                ty.memTable(
+                    [
+                        { id: 1, name: 'z' },
+                        { id: 2, name: 'z' },
+                        { id: 3, name: 'w' },
+                    ],
+                    b.schema,
+                ),
+            ],
+        ])
+        expect(db.run(q.sort({ id: 'asc' }))).toEqual([
+            { id: 1, name: 'x', id_right: 1, name_right: 'z' },
+            { id: 2, name: 'y', id_right: 2, name_right: 'z' },
+        ])
+    })
+})

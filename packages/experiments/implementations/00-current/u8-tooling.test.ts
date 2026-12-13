@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { duckdbSql, sqliteSql, f, sqlKit } from 'tybis-sql-compiler'
-import * as ty from 'tybis'
+import { duckdbSql, sqliteSql, f, sqlKit } from '@tybis/sql'
+import * as ty from '@tybis/core'
 import { type UseCaseMeta } from '../../harness/index.js'
 
 export const meta: UseCaseMeta = {

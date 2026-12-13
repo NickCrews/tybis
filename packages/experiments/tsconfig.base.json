@@ -14,10 +14,10 @@
     "noUncheckedIndexedAccess": true,
     "types": ["node"],
     "paths": {
-      "tybis": ["../tybis/src/index.ts"],
-      "tybis-sql-compiler": ["../sql-compiler/src/index.ts"],
-      "tybis-sql-compiler/ops": ["../sql-compiler/src/ops.ts"],
-      "tybis-prql-compiler": ["../prql-compiler/src/index.ts"]
+      "@tybis/core": ["../core/src/index.ts"],
+      "@tybis/sql": ["../sql/src/index.ts"],
+      "@tybis/sql/ops": ["../sql/src/ops.ts"],
+      "@tybis/prql": ["../prql/src/index.ts"]
     }
   }
 }

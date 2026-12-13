@@ -7,8 +7,8 @@ const source = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta
  * against the current code instead of whatever was last built into dist.
  */
 export const sourceAliases = [
-    { find: /^tybis$/, replacement: source('tybis/src/index.ts') },
-    { find: /^tybis-sql-compiler$/, replacement: source('sql-compiler/src/index.ts') },
-    { find: /^tybis-sql-compiler\/ops$/, replacement: source('sql-compiler/src/ops.ts') },
-    { find: /^tybis-prql-compiler$/, replacement: source('prql-compiler/src/index.ts') },
+    { find: /^@tybis\/core$/, replacement: source('core/src/index.ts') },
+    { find: /^@tybis\/sql$/, replacement: source('sql/src/index.ts') },
+    { find: /^@tybis\/sql\/ops$/, replacement: source('sql/src/ops.ts') },
+    { find: /^@tybis\/prql$/, replacement: source('prql/src/index.ts') },
 ]

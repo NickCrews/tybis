@@ -1,4 +1,4 @@
-import { defaultExampleId, exampleMetas, type ExampleMeta } from 'tybis-examples'
+import { defaultExampleId, exampleMetas, type ExampleMeta } from '@tybis/examples'
 
 export interface Example extends ExampleMeta {
     code: string

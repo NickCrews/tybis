@@ -9,7 +9,7 @@ relation in its static type. The design of joins, subqueries and window function
 The examples assume:
 
 ```typescript
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 ```
 
 ## Data types
@@ -321,10 +321,10 @@ orders
 
 ## Raw SQL
 
-`sql(text, dtype, dshape)` from `tybis-sql-compiler` is an expression whose SQL you write yourself:
+`sql(text, dtype, dshape)` from `@tybis/sql` is an expression whose SQL you write yourself:
 
 ```typescript
-import { sql } from 'tybis-sql-compiler'
+import { sql } from '@tybis/sql'
 
 events.derive({
     year: sql(
