@@ -10,6 +10,17 @@ There are three layers:
 - **the user API**: `VExpr` and `Relation` wrappers whose methods build nodes and track types;
 - **compilers**: immutable values made of rules and lowerings.
 
+The IR and the compilers are the core of the library. They are what let a query be stored,
+inspected and rewritten, a new op ship with its own rules, and a new target be a list of rules.
+The user API is a typed front end that builds the IR.
+
+That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
+same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
+exist only in the static types the builders compute, never in the nodes. A tree that was not built
+through the front end, such as one read from JSON, has no static schema, and its tokens are `string`.
+New ops should be added as functions first, with a method only where autocomplete on a core type
+is worth it.
+
 ## IR
 
 Source: [`packages/tybis/src/ir.ts`](../packages/tybis/src/ir.ts).
@@ -172,6 +183,10 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 - **Wire versioning.** A `version` and `migrate` per op definition, applied by `parse`.
 - **Lowerings shipped by ops**, with output tokens inferred from the builders inside them, so a 3rd-party
   op that lowers to core ops compiles on every compiler with no glue. The `g-summaries` experiment has a prototype.
+- **A typed way back from a tree to a `Relation`**, given its schema, so a parsed tree regains a static
+  schema and the relation methods.
+- **A public accessor for a relation's node.** `Relation` exposes it only as the internal `_op`.
+- **Free-function builders for relational ops**, so relational ops can be extended like value ops.
 - **`.pipe(fn)`** to use 3rd-party functions inside a method chain.
 - **Execution**: a backend as a compiler plus a client, `execute(relation, backend): Promise<rows>`.
 
