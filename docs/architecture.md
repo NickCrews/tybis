@@ -17,7 +17,8 @@ machinery are in `ir/`, and the user API is in `dataframe/`. The dataframe API i
 
 The IR and the compilers are the core of the library. They are what let a query be stored,
 inspected and rewritten, a new op ship with its own rules, and a new target be a list of rules.
-The dataframe API is a typed front end that builds the IR.
+The dataframe API is a typed front end that builds the IR: its functions check and convert
+their arguments' types, and leave validation and query rewriting to `ir/`.
 
 That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
 same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
@@ -86,13 +87,16 @@ The nodes of a query form a directed acyclic graph. Relational ops come in three
 Value ops can hold a relation too: `scalar_subquery` and `in_subquery` hold one in `args.relation`.
 
 A node can be reached along more than one path. In `t.join(t, ...)`, both sides are the same node.
-Code that rewrites or plans a query visits each node once, so sharing survives it: `replace()` rebuilds
-each node once, and the SQL planner writes a shared input as one CTE. `JSON.stringify` writes a shared node
+Code that rewrites or plans a query visits each node once, so sharing survives it: `rewrite()` in
+`ir/replace.ts`, which `replace()` and `canonicalIds()` use, rebuilds each node once, and the SQL planner writes a shared input as one CTE. `JSON.stringify` writes a shared node
 once per path, so a query read back from JSON is a tree with the sharing lost.
 
 Identity that must survive JSON is stored in args instead. A placeholder's `id` is a random UUID, and a
 table's `path` names it, so `replace()` finds both in a copy of a query. `canonicalIds()` renumbers
-placeholder ids `$0`, `$1`, ... so that two queries built the same way have the same JSON.
+placeholder ids `$0`, `$1`, ... so that two queries built the same way have the same JSON. Both are thin
+wrappers over IR functions, `replaceROps()` and `canonicalizeIds()`, which take and return ops.
+Likewise `memTable()` calls `memTableFromJs()` in `ir/memtable.ts`, which checks JS values and makes
+one literal op per cell.
 
 ## Dataframe API
 

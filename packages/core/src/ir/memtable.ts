@@ -1,0 +1,202 @@
+import { inferDtypeFromJs, type DataType } from './datatype.js'
+import type { IVOp } from './ir.js'
+import { litOp, NullLiteral } from './ops/lit.js'
+import { MemTable, type MemTableOp } from './ops/relation.js'
+import type { Schema } from './schema.js'
+
+/**
+ * A `mem_table` op from JS values: an array of row objects, or an object of column arrays.
+ *
+ * Each value must be `null` or the JS type for its column's dtype (see `JSTypeFromDtype`), and
+ * becomes one literal op. Without `sch`, each column's dtype is inferred like `lit()` infers
+ * one; inference throws for empty data, a column of only nulls, and a column that mixes JS types.
+ */
+export function memTableFromJs(
+    data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>,
+    sch?: Schema,
+): MemTableOp {
+    const columnArrays = Array.isArray(data)
+        ? rowsToColumns(
+              data as readonly Record<string, unknown>[],
+              sch === undefined ? undefined : Object.keys(sch),
+          )
+        : checkColumns(data as Record<string, readonly unknown[]>)
+    const finalSchema: Schema = sch === undefined ? inferSchema(columnArrays) : sch
+
+    const names = Object.keys(finalSchema)
+    if (names.length === 0) {
+        throw new Error('memTable() requires at least one column')
+    }
+    for (const name of Object.keys(columnArrays)) {
+        if (!(name in finalSchema)) {
+            throw new Error(`memTable() data has column '${name}', which is not in the schema`)
+        }
+    }
+    for (const name of names) {
+        if (!(name in columnArrays)) {
+            throw new Error(`memTable() data is missing column '${name}' from the schema`)
+        }
+        if (finalSchema[name]!.typecode === 'custom') {
+            throw new Error(
+                `memTable() column '${name}' has a custom dtype, which has no JS value representation`,
+            )
+        }
+    }
+    const nRows = columnArrays[names[0]!]!.length
+    const rows: IVOp[][] = []
+    for (let i = 0; i < nRows; i++) {
+        rows.push(
+            names.map(name => {
+                const value = columnArrays[name]![i]
+                const dtype = finalSchema[name]!
+                checkCellValue(value, dtype, `memTable() row ${i}, column '${name}'`)
+                return value === null
+                    ? NullLiteral.make({})
+                    : (litOp(value as never, dtype) as IVOp)
+            }),
+        )
+    }
+    return MemTable.make({ schema: finalSchema, rows })
+}
+
+function rowsToColumns(
+    rows: readonly Record<string, unknown>[],
+    schemaNames: string[] | undefined,
+): Record<string, unknown[]> {
+    const names = schemaNames ?? (rows.length > 0 ? Object.keys(rows[0]!) : [])
+    const out: Record<string, unknown[]> = Object.fromEntries(names.map(n => [n, []]))
+    rows.forEach((row, i) => {
+        for (const key of Object.keys(row)) {
+            if (!(key in out)) {
+                const expected = schemaNames ? 'the schema' : 'row 0'
+                throw new Error(
+                    `memTable() row ${i} has column '${key}', which is not in ${expected}`,
+                )
+            }
+        }
+        for (const name of names) {
+            if (!(name in row)) {
+                throw new Error(`memTable() row ${i} is missing column '${name}'`)
+            }
+            out[name]!.push(row[name])
+        }
+    })
+    return out
+}
+
+function checkColumns(
+    columns: Record<string, readonly unknown[]>,
+): Record<string, readonly unknown[]> {
+    let length: number | undefined
+    for (const [name, values] of Object.entries(columns)) {
+        if (!Array.isArray(values)) {
+            throw new Error(`memTable() column '${name}' must be an array, got ${typeof values}`)
+        }
+        if (length === undefined) {
+            length = values.length
+        } else if (values.length !== length) {
+            throw new Error(
+                `memTable() columns must all have the same length, but column '${name}' has ${values.length} values and an earlier column has ${length}`,
+            )
+        }
+    }
+    return columns
+}
+
+function inferSchema(columns: Record<string, readonly unknown[]>): Schema {
+    const names = Object.keys(columns)
+    if (names.length === 0 || columns[names[0]!]!.length === 0) {
+        throw new Error('memTable() cannot infer a schema from empty data; pass a schema')
+    }
+    const out: Record<string, DataType> = {}
+    for (const name of names) {
+        let inferred: DataType | undefined
+        for (const value of columns[name]!) {
+            if (value === null) continue
+            const dtype = inferDtypeFromJsChecked(value, name)
+            if (inferred && inferred.typecode !== dtype.typecode) {
+                throw new Error(
+                    `memTable() column '${name}' mixes ${inferred.typecode} and ${dtype.typecode} values; pass a schema`,
+                )
+            }
+            inferred = dtype
+        }
+        if (!inferred) {
+            throw new Error(
+                `memTable() column '${name}' has only null values, so its dtype cannot be inferred; pass a schema`,
+            )
+        }
+        out[name] = inferred
+    }
+    return out
+}
+
+function inferDtypeFromJsChecked(value: unknown, column: string): DataType {
+    if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        value instanceof Date
+    ) {
+        return inferDtypeFromJs(value)
+    }
+    throw new Error(
+        `memTable() column '${column}' has a ${typeof value} value, whose dtype cannot be inferred; pass a schema`,
+    )
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+const ISO_TIME = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/
+
+/** Throw unless `value` is null or the JS type {@link JSTypeFromDtype} gives for `dtype`. */
+function checkCellValue(value: unknown, dtype: DataType, where: string): void {
+    if (value === null) {
+        if (!dtype.nullable) {
+            throw new Error(`${where} is null, but the column is not nullable`)
+        }
+        return
+    }
+    const fail = (expected: string): never => {
+        throw new Error(
+            `${where} must be ${expected} for dtype '${dtype.typecode}', got ${describeValue(value)}`,
+        )
+    }
+    switch (dtype.typecode) {
+        case 'null':
+            return fail('null')
+        case 'string':
+        case 'interval':
+        case 'uuid':
+            if (typeof value !== 'string') fail('a string')
+            return
+        case 'boolean':
+            if (typeof value !== 'boolean') fail('a boolean')
+            return
+        case 'int':
+            if (typeof value !== 'number' || !Number.isInteger(value)) fail('an integer number')
+            return
+        case 'float':
+            if (typeof value !== 'number') fail('a number')
+            return
+        case 'date':
+            if (typeof value !== 'string' || !ISO_DATE.test(value))
+                fail("an ISO date string 'YYYY-MM-DD'")
+            return
+        case 'time':
+            if (typeof value !== 'string' || !ISO_TIME.test(value))
+                fail("an ISO time string 'HH:MM[:SS[.fff]]'")
+            return
+        case 'timestamp':
+            if (!(value instanceof Date) || Number.isNaN(value.getTime())) fail('a valid Date')
+            return
+        case 'custom':
+            return
+    }
+}
+
+function describeValue(value: unknown): string {
+    if (value instanceof Date)
+        return Number.isNaN(value.getTime()) ? 'Invalid Date' : `Date ${value.toISOString()}`
+    if (typeof value === 'string') return `string ${JSON.stringify(value)}`
+    return `${typeof value} ${String(value)}`
+}

@@ -32,7 +32,9 @@ export {
     type BackendOptions,
     type BackendOptionValue,
 } from './ir/ops/relation.js'
-export { schema, type Schema, type InferSchema } from './ir/schema.js'
+export { schema, schemaEquals, describeSchema, type Schema, type InferSchema } from './ir/schema.js'
+export { replaceROps, canonicalizeIds, rewrite } from './ir/replace.js'
+export { memTableFromJs } from './ir/memtable.js'
 export {
     supports,
     compile,
