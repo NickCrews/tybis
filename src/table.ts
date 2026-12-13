@@ -69,6 +69,21 @@ class GroupAccessor<S extends Schema> extends RowAccessor<S> {
 }
 
 // ---------------------------------------------------------------------------
+// Helper types for derive() result schema
+// ---------------------------------------------------------------------------
+
+/**
+ * Schema after derive(): columns in D are added, and replace any existing
+ * column of the same name. Omit is needed because intersecting two different
+ * dtypes for one key (e.g. 'int32' & 'float64') would collapse it to never.
+ */
+type DeriveSchema<S extends Schema, D extends Record<string, Expr<DataType>>> = {
+    [K in keyof Omit<S, keyof D> | keyof D]: K extends keyof D
+        ? D[K] extends Expr<infer T> ? T : never
+        : K extends keyof S ? S[K] : never
+}
+
+// ---------------------------------------------------------------------------
 // Helper types for group() result schema
 // ---------------------------------------------------------------------------
 
@@ -182,7 +197,7 @@ export class Table<S extends Schema = Schema> {
      */
     derive<D extends Record<string, Expr<DataType>>>(
         cb: (r: RowAccessor<S>) => D
-    ): Table<S & { [K in keyof D]: D[K] extends Expr<infer T> ? T : never }> {
+    ): Table<DeriveSchema<S, D>> {
         const accessor = new RowAccessor(this.schema)
         const derivations = cb(accessor)
         const pairs = Object.entries(derivations).map(([k, v]) => [k, v.prql()] as [string, string])

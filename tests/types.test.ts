@@ -88,4 +88,23 @@ describe('Type Safety', () => {
             ratio: 'float64'
         }>>()
     })
+
+    it('should replace the type of a column overwritten by derive', () => {
+        const penguins = ty.table('penguins', {
+            species: 'string' as const,
+            year: 'int32' as const,
+        })
+
+        const result = penguins.derive(r => ({
+            year: r.col('year').div(2),
+        }))
+
+        expectTypeOf(result.schema).toEqualTypeOf<{
+            species: 'string'
+            year: 'float64'
+        }>()
+        // The overwritten column stays usable in later operations.
+        const next = result.derive(r => ({ y2: r.col('year').div(2) }))
+        expectTypeOf(next.schema.y2).toEqualTypeOf<'float64'>()
+    })
 })
