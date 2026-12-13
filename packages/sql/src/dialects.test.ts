@@ -124,6 +124,73 @@ describe('contains() — per-dialect functions', () => {
     })
 })
 
+describe('sort keys put nulls last unless told otherwise', () => {
+    const dialects = {
+        duckdb: duckdbSql,
+        postgres: postgresSql,
+        mysql: mysqlSql,
+        sqlite: sqliteSql,
+    }
+    const orderBy = (q: ty.Relation<any, any>) =>
+        Object.fromEntries(
+            Object.entries(dialects).map(([name, d]) => [
+                name,
+                q.compile(d).sql.replace(/^.* ORDER BY /, ''),
+            ]),
+        )
+
+    it('asc, default', () => {
+        expect(orderBy(t.sort({ name: 'asc' }))).toMatchInlineSnapshot(`
+          {
+            "duckdb": ""name"",
+            "mysql": "\`name\` IS NULL, \`name\`",
+            "postgres": ""name"",
+            "sqlite": ""name" NULLS LAST",
+          }
+        `)
+    })
+    it('desc, default', () => {
+        expect(orderBy(t.sort({ name: 'desc' }))).toMatchInlineSnapshot(`
+          {
+            "duckdb": ""name" DESC",
+            "mysql": "\`name\` DESC",
+            "postgres": ""name" DESC NULLS LAST",
+            "sqlite": ""name" DESC",
+          }
+        `)
+    })
+    it('asc, nulls first', () => {
+        expect(orderBy(t.sort(r => r.name.asc({ nulls: 'first' })))).toMatchInlineSnapshot(`
+          {
+            "duckdb": ""name" NULLS FIRST",
+            "mysql": "\`name\`",
+            "postgres": ""name" NULLS FIRST",
+            "sqlite": ""name" NULLS FIRST",
+          }
+        `)
+    })
+    it('desc, nulls first', () => {
+        expect(orderBy(t.sort(r => r.name.desc({ nulls: 'first' })))).toMatchInlineSnapshot(`
+          {
+            "duckdb": ""name" DESC NULLS FIRST",
+            "mysql": "\`name\` IS NOT NULL, \`name\` DESC",
+            "postgres": ""name" DESC NULLS FIRST",
+            "sqlite": ""name" DESC NULLS FIRST",
+          }
+        `)
+    })
+    it('asc, nulls last', () => {
+        expect(orderBy(t.sort(r => r.name.asc({ nulls: 'last' })))).toMatchInlineSnapshot(`
+          {
+            "duckdb": ""name" NULLS LAST",
+            "mysql": "\`name\` IS NULL, \`name\`",
+            "postgres": ""name" NULLS LAST",
+            "sqlite": ""name" NULLS LAST",
+          }
+        `)
+    })
+})
+
 describe('starts_with() — per-dialect functions', () => {
     const q = t.filter(r => r.name.startsWith('al'))
     it('DuckDB → starts_with()', () => {

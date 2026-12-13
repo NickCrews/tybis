@@ -29,7 +29,13 @@ function sqliteCompileDtype(dtype: DataType): string {
 /** Compiles to SQLite: `?` placeholders and SQLite's storage classes. */
 export const sqliteSql = sqlDialect(
     'sqlite',
-    { ...ANSI_SYNTAX, placeholder: () => '?', compileDtype: sqliteCompileDtype },
+    {
+        ...ANSI_SYNTAX,
+        placeholder: () => '?',
+        compileDtype: sqliteCompileDtype,
+        // Nulls compare less than every value.
+        nullsOrder: direction => (direction === 'asc' ? 'first' : 'last'),
+    },
     [
         sqlKit.on(
             ops.Contains,

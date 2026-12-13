@@ -28,6 +28,8 @@ export interface SqlSyntax {
      * Throws for a dtype the dialect has no type for.
      */
     readonly compileDtype: (dtype: DataType) => string
+    /** Where the dialect puts nulls in an `ORDER BY` key that has no `NULLS FIRST/LAST`. */
+    readonly nullsOrder: (direction: 'asc' | 'desc') => ops.NullsOrder
 }
 
 /** Resolve the parameters of `sql` into the syntax's placeholders. */
@@ -92,6 +94,8 @@ export const ANSI_SYNTAX: SqlSyntax = {
     placeholder: n => `$${n}`,
     quoteIdent: name => `"${name.replace(/"/g, '""')}"`,
     compileDtype: ansiCompileDtype,
+    // Postgres's order: nulls compare greater than every value.
+    nullsOrder: direction => (direction === 'asc' ? 'last' : 'first'),
 }
 
 type SqlCtx = Ctx<Sql, SqlSyntax>
@@ -437,12 +441,16 @@ export const ANSI_RULES = [
         return f`SUBSTRING(${operand} FROM LENGTH(${operand}) - LENGTH(${suffix}) + 1) = ${suffix}`
     }),
 
+    // A key without `nulls` sorts nulls last, so `NULLS LAST` is written only where the dialect
+    // would put them first. A given `nulls` is always written.
     sqlKit.on(ops.SortKey, (op, c) => {
         const inner = c.compile(op.args.operand)
         const withDir: Sql = op.args.direction === 'desc' ? f`${inner} DESC` : inner
-        if (op.args.nulls === 'first') return f`${withDir} NULLS FIRST`
-        if (op.args.nulls === 'last') return f`${withDir} NULLS LAST`
-        return withDir
+        const nulls = op.args.nulls
+        if (nulls === undefined && c.options.nullsOrder(op.args.direction) === 'last') {
+            return withDir
+        }
+        return nulls === 'first' ? f`${withDir} NULLS FIRST` : f`${withDir} NULLS LAST`
     }),
 
     sqlKit.on(
