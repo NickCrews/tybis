@@ -103,19 +103,43 @@ export type CountOp = NodeOf<typeof Count>
 // Comparison ops
 // ---------------------------------------------------------------------------
 
+/**
+ * Throw if `dtype` has no order. Intervals have none: whether 1 month is longer than 30 days
+ * depends on the month.
+ */
+function assertOrderable(dtype: DataType, what: string): void {
+    if (dtype.typecode === 'interval') {
+        throw new Error(`${what}: intervals have no order`)
+    }
+}
+function ordering<const K extends string>(kind: K) {
+    return binary(kind, a => {
+        assertOrderable(a.left.dtype, kind)
+        assertOrderable(a.right.dtype, kind)
+        return dt.DTBoolean()
+    })
+}
+function extreme<const K extends string>(kind: K) {
+    return aggregate(kind, a => {
+        assertOrderable(a.operand.dtype, kind)
+        return a.operand.dtype
+    })
+}
+
+/** Equality. Two intervals are equal when their months, days and micros are each equal. */
 export const Eq = binary('eq', boolean)
 export type EqOp = NodeOf<typeof Eq>
-export const Gt = binary('gt', boolean)
+export const Gt = ordering('gt')
 export type GtOp = NodeOf<typeof Gt>
-export const Ge = binary('ge', boolean)
+export const Ge = ordering('ge')
 export type GeOp = NodeOf<typeof Ge>
-export const Lt = binary('lt', boolean)
+export const Lt = ordering('lt')
 export type LtOp = NodeOf<typeof Lt>
-export const Le = binary('le', boolean)
+export const Le = ordering('le')
 export type LeOp = NodeOf<typeof Le>
-export const Min = aggregate('min', a => a.operand.dtype)
+export const Min = extreme('min')
 export type MinOp = NodeOf<typeof Min>
-export const Max = aggregate('max', a => a.operand.dtype)
+export const Max = extreme('max')
 export type MaxOp = NodeOf<typeof Max>
 
 // ---------------------------------------------------------------------------
@@ -190,6 +214,90 @@ export const TemporalToString = defineVOp({
 export type TemporalToStringOp = NodeOf<typeof TemporalToString>
 
 // ---------------------------------------------------------------------------
+// Interval ops
+// ---------------------------------------------------------------------------
+
+function shiftedDtype(kind: string, operand: DataType, interval: DataType): DataType {
+    if (interval.typecode !== 'interval') {
+        throw new Error(`${kind}: expected an interval, got ${JSON.stringify(interval)}`)
+    }
+    if (operand.typecode === 'timestamp') return dt.DTTimestamp()
+    if (operand.typecode === 'date') {
+        if (interval.fields === 'month_day_time') {
+            throw new Error(
+                `${kind}: a date can only be shifted by an interval of months and days, not one with fields '${interval.fields}'`,
+            )
+        }
+        return dt.DTDate()
+    }
+    throw new Error(`${kind}: expected a date or timestamp, got ${JSON.stringify(operand)}`)
+}
+
+type Shift = { operand: IVOp<dt.DTDate | dt.DTTimestamp>; interval: IVOp<dt.DTInterval> }
+function shift<const K extends string>(kind: K) {
+    return defineVOp({
+        kind,
+        type: (a: Shift) => ({
+            dtype: shiftedDtype(kind, a.operand.dtype, a.interval.dtype),
+            dshape: highestDataShape(a.operand.dshape, a.interval.dshape),
+        }),
+    })
+}
+
+/**
+ * A date or timestamp plus an interval. The months are added first, then the days, then the
+ * micros. Adding months keeps the day of the month, clamped to the month's last day: Jan 31
+ * plus 1 month is Feb 28 or 29. Adding days to a timestamp keeps its wall-clock time in the
+ * backend's session time zone, while adding micros adds exact time.
+ */
+export const TemporalAdd = shift('temporal_add')
+export type TemporalAddOp = NodeOf<typeof TemporalAdd>
+/** A date or timestamp minus an interval: {@link TemporalAdd} of the negated interval. */
+export const TemporalSub = shift('temporal_sub')
+export type TemporalSubOp = NodeOf<typeof TemporalSub>
+
+function intervalDtype(kind: string, d: DataType): dt.DTInterval {
+    if (d.typecode !== 'interval') {
+        throw new Error(`${kind}: expected an interval, got ${JSON.stringify(d)}`)
+    }
+    return d
+}
+const intervalPair = (a: Binary<dt.DTInterval>, kind: string) =>
+    dt.DTInterval(
+        dt.widerIntervalFields(
+            intervalDtype(kind, a.left.dtype).fields,
+            intervalDtype(kind, a.right.dtype).fields,
+        ),
+    )
+
+/** The sum of two intervals, part by part. */
+export const IntervalAdd = binary<'interval_add', dt.DTInterval>('interval_add', a =>
+    intervalPair(a, 'interval_add'),
+)
+export type IntervalAddOp = NodeOf<typeof IntervalAdd>
+/** The difference of two intervals, part by part. */
+export const IntervalSub = binary<'interval_sub', dt.DTInterval>('interval_sub', a =>
+    intervalPair(a, 'interval_sub'),
+)
+export type IntervalSubOp = NodeOf<typeof IntervalSub>
+/** An interval times an integer, part by part. */
+export const IntervalMul = defineVOp({
+    kind: 'interval_mul',
+    type: (a: { interval: IVOp<dt.DTInterval>; factor: IVOp<dt.DTInt> }) => {
+        if (a.factor.dtype.typecode !== 'int') {
+            throw new Error(
+                `interval_mul: the factor must be an int, got ${JSON.stringify(a.factor.dtype)}`,
+            )
+        }
+        return {
+            dtype: dt.DTInterval(intervalDtype('interval_mul', a.interval.dtype).fields),
+            dshape: highestDataShape(a.interval.dshape, a.factor.dshape),
+        }
+    },
+})
+export type IntervalMulOp = NodeOf<typeof IntervalMul>
+
+// ---------------------------------------------------------------------------
 // Sort keys
 // ---------------------------------------------------------------------------
 
@@ -198,10 +306,10 @@ export type NullsOrder = 'first' | 'last'
 /** A sort key: `operand` in a direction. Only valid as a key of a sort. */
 export const SortKey = defineVOp({
     kind: 'sort_key',
-    type: (a: Unary & { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => ({
-        dtype: a.operand.dtype,
-        dshape: sameShape(a),
-    }),
+    type: (a: Unary & { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => {
+        assertOrderable(a.operand.dtype, 'sort_key')
+        return { dtype: a.operand.dtype, dshape: sameShape(a) }
+    },
 })
 export type SortKeyOp = NodeOf<typeof SortKey>
 
@@ -294,10 +402,13 @@ export type ScalarSubqueryOp = NodeOf<typeof ScalarSubquery>
 /** Whether `operand` equals a value of `relation`, a relation with one column; SQL's `IN (subquery)`. */
 export const InSubquery = defineVOp({
     kind: 'in_subquery',
-    type: (a: { operand: IVOp; relation: IROp }) => ({
-        dtype: dt.DTBoolean(),
-        dshape: a.operand.dshape,
-    }),
+    type: (a: { operand: IVOp; relation: IROp }) => {
+        // The backend's IN compares intervals with its own equality, not tybis's.
+        if (a.operand.dtype.typecode === 'interval') {
+            throw new Error('in_subquery: intervals are not supported')
+        }
+        return { dtype: dt.DTBoolean(), dshape: a.operand.dshape }
+    },
 })
 export type InSubqueryOp = NodeOf<typeof InSubquery>
 
@@ -350,6 +461,12 @@ export type BuiltinVOp =
     | EndsWithOp
     // temporal ops
     | TemporalToStringOp
+    // interval ops
+    | TemporalAddOp
+    | TemporalSubOp
+    | IntervalAddOp
+    | IntervalSubOp
+    | IntervalMulOp
     // sort keys
     | SortKeyOp
     | CoalesceOp

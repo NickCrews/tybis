@@ -42,8 +42,8 @@ describe('isComparable()', () => {
         ).toBe(true)
         expect(
             isComparable(
-                { typecode: 'interval', nullable: true },
-                { typecode: 'interval', nullable: true },
+                { typecode: 'interval', fields: 'month', nullable: true },
+                { typecode: 'interval', fields: 'month_day_time', nullable: true },
             ),
         ).toBe(true)
         expect(

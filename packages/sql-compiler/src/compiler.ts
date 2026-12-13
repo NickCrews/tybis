@@ -9,6 +9,7 @@ import {
     type KindsOf,
     type Rule,
 } from 'tybis'
+import { intervalEqSql, intervalLiteralSql, isIntervalEq } from './interval.js'
 import { RawSql } from './ops.js'
 import { SqlSelect, planSql, sqlPlanner, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'
@@ -59,6 +60,26 @@ export const ANSI_TARGET: SqlTarget = {
 type SqlCtx = Ctx<Sql, SqlTarget>
 
 const paren = (s: Sql): Sql => f`(${s})`
+
+/** A date or timestamp plus or minus an interval, cast back to a date when the result is one. */
+function shiftSql(
+    op: {
+        readonly dtype: { readonly typecode: string }
+        readonly args: { readonly operand: IVOp; readonly interval: IVOp }
+    },
+    c: SqlCtx,
+    sym: '+' | '-',
+): Sql {
+    // A literal is an untyped parameter, so `$1 + INTERVAL ...` would be ambiguous.
+    let operand = c.compile(op.args.operand)
+    if (op.args.operand.kind === ops.DateLiteral.kind) operand = f`CAST(${operand} AS DATE)`
+    if (op.args.operand.kind === ops.TimestampLiteral.kind) {
+        operand = f`CAST(${operand} AS TIMESTAMPTZ)`
+    }
+    // Postgres and DuckDB make a date plus an interval a timestamp.
+    const sum = paren(f`${operand} ${[sym]} ${c.compile(op.args.interval)}`)
+    return op.dtype.typecode === 'date' ? f`CAST(${sum} AS DATE)` : sum
+}
 
 function infix(
     c: SqlCtx,
@@ -266,7 +287,7 @@ export const ANSI_RULES = [
     sqlKit.on(ops.TimestampLiteral, op => [param(op.args.value)]),
     sqlKit.on(ops.DateLiteral, op => [param(op.args.value)]),
     sqlKit.on(ops.TimeLiteral, op => [param(op.args.value)]),
-    sqlKit.on(ops.IntervalLiteral, op => [param(op.args.value)]),
+    sqlKit.on(ops.IntervalLiteral, op => intervalLiteralSql(op.args)),
     sqlKit.on(ops.UuidLiteral, op => [param(op.args.value)]),
 
     sqlKit.on(ops.IsNull, (op, c) => f`${c.compile(op.args.operand)} IS NULL`),
@@ -276,6 +297,11 @@ export const ANSI_RULES = [
     sqlKit.on(RawSql, op => [op.args.rawSql]),
 
     sqlKit.on(ops.Eq, (op, c) => infix(c, op, '=')),
+    sqlKit.on(
+        ops.Eq,
+        (op, c) => intervalEqSql(c.compile(op.args.left), c.compile(op.args.right)),
+        isIntervalEq,
+    ),
     sqlKit.on(ops.Gt, (op, c) => infix(c, op, '>')),
     sqlKit.on(ops.Ge, (op, c) => infix(c, op, '>=')),
     sqlKit.on(ops.Lt, (op, c) => infix(c, op, '<')),
@@ -328,6 +354,15 @@ export const ANSI_RULES = [
     sqlKit.on(
         ops.TemporalToString,
         (op, c) => f`TO_CHAR(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
+    ),
+
+    sqlKit.on(ops.TemporalAdd, (op, c) => shiftSql(op, c, '+')),
+    sqlKit.on(ops.TemporalSub, (op, c) => shiftSql(op, c, '-')),
+    sqlKit.on(ops.IntervalAdd, (op, c) => paren(infix(c, op, '+'))),
+    sqlKit.on(ops.IntervalSub, (op, c) => paren(infix(c, op, '-'))),
+    sqlKit.on(
+        ops.IntervalMul,
+        (op, c) => f`(${c.compile(op.args.interval)} * ${c.compile(op.args.factor)})`,
     ),
 ] as const
 

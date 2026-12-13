@@ -8,7 +8,16 @@ import type { IROp } from '../ir.js'
 import type { Schema } from '../relation/schema.js'
 import * as cmp from './compare.js'
 import { isVOp } from './core.js'
-import { AcceptableJsVal, ExplicitOrInferredDtype, litOp } from './lit.js'
+import {
+    AcceptableJsVal,
+    ExplicitOrInferredDtype,
+    IntervalLiteral,
+    intervalFieldsOf,
+    intervalValueOf,
+    litOp,
+    type IntervalFieldsOf,
+    type IntervalParts,
+} from './lit.js'
 
 // ---------------------------------------------------------------------------
 // Requirement tokens of arguments
@@ -83,8 +92,8 @@ export type VExpr<
                 ? TimestampExpr<DS, R>
                 : DT extends { typecode: 'uuid' }
                   ? UUIDExpr<DS, R>
-                  : DT extends { typecode: 'interval' }
-                    ? IntervalExpr<DS, R>
+                  : DT extends dt.DTInterval
+                    ? IntervalExpr<DT, DS, R>
                     : DT extends { typecode: 'custom' }
                       ? GenericVExpr<DT, DS, R>
                       : never
@@ -293,25 +302,25 @@ export class GenericVExpr<
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Eq.make({ left: this.toOp(), right: op }))
     }
-    gt<O extends cmp.IntoValueComparableTo<DT>>(
+    gt<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'gt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Gt.make({ left: this.toOp(), right: op }))
     }
-    ge<O extends cmp.IntoValueComparableTo<DT>>(
+    ge<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'ge' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Ge.make({ left: this.toOp(), right: op }))
     }
-    lt<O extends cmp.IntoValueComparableTo<DT>>(
+    lt<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'lt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Lt.make({ left: this.toOp(), right: op }))
     }
-    le<O extends cmp.IntoValueComparableTo<DT>>(
+    le<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
     ): Bool<Shape2<DS, O>, R | 'le' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
@@ -320,10 +329,10 @@ export class GenericVExpr<
     count(): AggregateExpr<dt.DTInt<64>, R | 'count' | DtReq<dt.DTInt>> {
         return aggregate(ops.Count.make({ operand: this.toOp() }))
     }
-    min(): AggregateExpr<DT, R | 'min'> {
+    min(this: IVExpr<cmp.OrderableDataType>): AggregateExpr<DT, R | 'min'> {
         return aggregate(ops.Min.make({ operand: this.toOp() }))
     }
-    max(): AggregateExpr<DT, R | 'max'> {
+    max(this: IVExpr<cmp.OrderableDataType>): AggregateExpr<DT, R | 'max'> {
         return aggregate(ops.Max.make({ operand: this.toOp() }))
     }
     /**
@@ -350,10 +359,16 @@ export class GenericVExpr<
         }
         return wrap(ops.InSubquery.make({ operand: this.toOp(), relation: subquery._op }))
     }
-    desc(opts?: { nulls?: ops.NullsOrder }): SortExpr<R | 'sort_key'> {
+    desc(
+        this: BaseVExpr<cmp.OrderableDataType>,
+        opts?: { nulls?: ops.NullsOrder },
+    ): SortExpr<R | 'sort_key'> {
         return new SortExpr(this, 'desc', opts?.nulls)
     }
-    asc(opts?: { nulls?: ops.NullsOrder }): SortExpr<R | 'sort_key'> {
+    asc(
+        this: BaseVExpr<cmp.OrderableDataType>,
+        opts?: { nulls?: ops.NullsOrder },
+    ): SortExpr<R | 'sort_key'> {
         return new SortExpr(this, 'asc', opts?.nulls)
     }
 }
@@ -503,12 +518,81 @@ type ToString<DS extends DataShape, R extends string> = StringExpr<
     R | 'temporal_to_string' | DtReq<dt.DTString>
 >
 
+/** An interval: an expression, or its parts as a JS object, eg `{ months: 3, days: 4 }`. */
+type IntervalArg = IntervalParts | IVExpr<dt.DTInterval, any>
+/** The dtype of an {@link IntervalArg}. */
+type IntervalArgDtype<O> =
+    O extends IVExpr<infer D extends dt.DTInterval, any>
+        ? D
+        : O extends IntervalParts
+          ? dt.DTInterval<IntervalFieldsOf<O>>
+          : never
+type IntervalArgShape<O> = O extends IVExpr<any, infer S> ? S : 'scalar'
+type IntervalArgReq<O> = O extends IVExpr<any, any> ? ReqOf<O> : LitReq<dt.DTInterval>
+
+function intervalArgOp(o: IntervalArg): IVOp<dt.DTInterval> {
+    if (isVExpr(o)) {
+        const d = o.dtype()
+        if (d.typecode !== 'interval') {
+            throw new Error(`Expected an interval, got ${JSON.stringify(d)}`)
+        }
+        return o.toOp() as IVOp<dt.DTInterval>
+    }
+    return intervalLitOp(o as IntervalParts)
+}
+
+function intervalLitOp<P extends IntervalParts>(
+    parts: P,
+): IVOp<dt.DTInterval<IntervalFieldsOf<P>>, 'scalar'> {
+    return IntervalLiteral.make({
+        ...intervalValueOf(parts),
+        dtype: dt.DTInterval(intervalFieldsOf(parts)),
+    }) as unknown as IVOp<dt.DTInterval<IntervalFieldsOf<P>>, 'scalar'>
+}
+
+/** `unknown` when a date can be shifted by an interval `O`; otherwise a type that names the problem. */
+type DateShiftCheck<O> = 'month_day_time' extends IntervalArgDtype<O>['fields']
+    ? { 'a date can only be shifted by an interval of months and days': never }
+    : unknown
+
+type Shifted<
+    DT extends dt.DTDate | dt.DTTimestamp,
+    DS extends DataShape,
+    R extends string,
+    K extends string,
+    O extends IntervalArg,
+> = VExpr<
+    DT extends dt.DTTimestamp ? dt.DTTimestamp : dt.DTDate,
+    HighestDataShape<[DS, IntervalArgShape<O>]>,
+    R | K | IntervalArgReq<O> | DtReq<DT>
+>
+
 export class DateExpr<
     DS extends DataShape = DataShape,
     R extends string = string,
 > extends GenericVExpr<dt.DTDate, DS, R> {
     toString(format: string): ToString<DS, R> {
         return wrap(ops.TemporalToString.make({ operand: this.toOp(), format }))
+    }
+    /**
+     * This date plus an interval of months and days: months first, then days. Adding months
+     * keeps the day of the month, clamped to the month's last day.
+     * @example r.signup_date.add({ months: 3, days: 4 })
+     */
+    add<O extends IntervalArg>(
+        interval: O & DateShiftCheck<O>,
+    ): Shifted<dt.DTDate, DS, R, 'temporal_add', O> {
+        return wrap(
+            ops.TemporalAdd.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+        )
+    }
+    /** This date minus an interval of months and days. */
+    sub<O extends IntervalArg>(
+        interval: O & DateShiftCheck<O>,
+    ): Shifted<dt.DTDate, DS, R, 'temporal_sub', O> {
+        return wrap(
+            ops.TemporalSub.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+        )
     }
 }
 
@@ -528,12 +612,78 @@ export class TimestampExpr<
     toString(format: string): ToString<DS, R> {
         return wrap(ops.TemporalToString.make({ operand: this.toOp(), format }))
     }
+    /**
+     * This timestamp plus an interval: months first, then days, then micros. Months and days
+     * keep the wall-clock time in the backend's session time zone; micros add exact time.
+     * @example r.created_at.add({ days: 1, hours: 2 })
+     */
+    add<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'temporal_add', O> {
+        return wrap(
+            ops.TemporalAdd.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+        )
+    }
+    /** This timestamp minus an interval. */
+    sub<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'temporal_sub', O> {
+        return wrap(
+            ops.TemporalSub.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+        )
+    }
 }
 
+type IntervalArith<
+    DT extends dt.DTInterval,
+    DS extends DataShape,
+    R extends string,
+    K extends string,
+    O extends IntervalArg,
+> = IntervalExpr<
+    dt.DTInterval<dt.WiderIntervalFields<DT['fields'], IntervalArgDtype<O>['fields']>>,
+    HighestDataShape<[DS, IntervalArgShape<O>]>,
+    R | K | IntervalArgReq<O>
+>
+
+/**
+ * An interval: months, days and micros, each kept apart. Two intervals are equal when each
+ * part is equal, so 1 month is not 30 days. Intervals have no order.
+ */
 export class IntervalExpr<
+    DT extends dt.DTInterval = dt.DTInterval,
     DS extends DataShape = DataShape,
     R extends string = string,
-> extends GenericVExpr<dt.DTInterval, DS, R> {}
+> extends GenericVExpr<DT, DS, R> {
+    /** The sum of two intervals, part by part. */
+    add<O extends IntervalArg>(other: O): IntervalArith<DT, DS, R, 'interval_add', O> {
+        return wrap(ops.IntervalAdd.make({ left: this.toOp(), right: intervalArgOp(other) }))
+    }
+    /** The difference of two intervals, part by part. */
+    sub<O extends IntervalArg>(other: O): IntervalArith<DT, DS, R, 'interval_sub', O> {
+        return wrap(ops.IntervalSub.make({ left: this.toOp(), right: intervalArgOp(other) }))
+    }
+    /** This interval times an integer, part by part. */
+    mul<O extends number | IVExpr<dt.DTInt, any>>(
+        factor: O,
+    ): IntervalExpr<
+        dt.DTInterval<DT['fields']>,
+        HighestDataShape<[DS, InferDataShape<O>]>,
+        R | 'interval_mul' | ArgReq<O, dt.DTInt<64>>
+    > {
+        const f = isVExpr(factor) ? factor.toOp() : litOp(factor as number, 'int64')
+        return wrap(ops.IntervalMul.make({ interval: this.toOp(), factor: f as IVOp<dt.DTInt> }))
+    }
+}
+
+/**
+ * An interval literal from its parts. Its fields are the narrowest that hold every part
+ * named, whatever its value: `{ months: 3, days: 4 }` has fields `month_day`, so a date plus it
+ * is a date.
+ * @example ty.interval({ months: 3, days: 4 })
+ * @example ty.interval({ hours: 36 })
+ */
+export function interval<const P extends IntervalParts>(
+    parts: P,
+): IntervalExpr<dt.DTInterval<IntervalFieldsOf<P>>, 'scalar', LitReq<dt.DTInterval>> {
+    return wrap(intervalLitOp(parts))
+}
 
 // ---------------------------------------------------------------------------
 // UUID expressions

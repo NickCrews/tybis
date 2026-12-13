@@ -40,6 +40,14 @@ export function isComparable<DT1 extends dt.DataType, DT2 extends dt.DataType>(
     return false as IsComparable<DT1, DT2>
 }
 
+/** The datatypes that have an order, eg for `.gt()`, `.min()` and sorting. Intervals have none. */
+export type OrderableDataType = Exclude<dt.DataType, dt.DTInterval>
+
+/** What `.gt()` and the like accept: what `.eq()` does, or `never` for a type with no order. */
+export type IntoValueOrderableTo<TargetDT extends dt.DataType> = TargetDT extends dt.DTInterval
+    ? never
+    : IntoValueComparableTo<TargetDT>
+
 export type IntoValueComparableTo<TargetDT extends dt.DataType> =
     | LiteralValueCoercibleTo<TargetDT>
     | core.IVExpr<DtypesComparableTo<TargetDT>, any>

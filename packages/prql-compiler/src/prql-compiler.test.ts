@@ -941,16 +941,30 @@ describe('Relation.compile() with prqlCompiler', () => {
     })
 })
 
-describe('PrqlCompiler — static check', () => {
-    it('rejects an interval literal, which PRQL cannot express', () => {
-        const t = ty.table('data', { x: 'float64', d: 'interval' })
-        const q = t.filter(r => r.d.eq(ty.lit(5, 'interval')))
-        // @ts-expect-error cannot compile: interval_literal
-        expect(() => toPrql(q)).toThrow('prql cannot compile: interval_literal')
+describe('PrqlCompiler — intervals', () => {
+    const t = ty.table('data', { d: 'date', ts: 'timestamp', i: 'interval', n: 'int64' })
+
+    it('compiles an interval literal to a sum of literals with units', () => {
+        expect(compile(ty.interval({ months: 3, days: 4 }))).toBe('(3months + 4days)')
+        expect(compile(ty.interval({ hours: -25, microseconds: -2 }))).toBe(
+            '(-25hours + -2microseconds)',
+        )
+        expect(compile(ty.interval({ days: 0 }))).toBe('0days')
+    })
+
+    it('casts a date plus an interval back to a date', () => {
+        expect(compile(t.cols.d.add({ months: 1 }))).toBe('(d + (1months) | as date)')
+        expect(compile(t.cols.ts.sub(t.cols.i.mul(t.cols.n)))).toBe('(ts - (i * n))')
+        expect(compile(t.cols.i.add({ days: 1 }))).toBe('(i + (1days))')
+    })
+
+    it('rejects interval equality, which PRQL would leave to the backend', () => {
+        expect(() => compile(t.cols.i.eq({ months: 1 }))).toThrow(
+            'prql cannot compile: eq of intervals',
+        )
     })
 
     it('accepts an interval column', () => {
-        const t = ty.table('data', { x: 'float64', d: 'interval' })
         expect(toPrql(t.take(1))).toContain('take 1')
     })
 })

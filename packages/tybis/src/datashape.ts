@@ -1,5 +1,6 @@
 import { IVExpr, IVOp } from './value/core'
 import { InferrableJsType } from './datatype'
+import type { IntervalParts } from './value/lit'
 
 export type DataShape = 'scalar' | 'columnar'
 
@@ -33,7 +34,12 @@ export function isValidDataShape(obj: any): obj is DataShape {
     return obj === 'scalar' || obj === 'columnar'
 }
 
-export type IntoDataShape = DataShape | IVExpr<any, any> | IVOp<any, any> | InferrableJsType
+export type IntoDataShape =
+    | DataShape
+    | IVExpr<any, any>
+    | IVOp<any, any>
+    | InferrableJsType
+    | IntervalParts
 
 export type InferDataShape<T extends IntoDataShape> = T extends DataShape
     ? T
@@ -41,6 +47,6 @@ export type InferDataShape<T extends IntoDataShape> = T extends DataShape
       ? DS
       : T extends IVOp<any, infer DS>
         ? DS
-        : T extends InferrableJsType
+        : T extends InferrableJsType | IntervalParts
           ? 'scalar'
           : never

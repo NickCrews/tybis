@@ -228,3 +228,41 @@ describe('window functions, run on SQLite', () => {
         expect(db.run(q).map(r => r.n)).toEqual([4, 4])
     })
 })
+
+describe('date and timestamp plus an interval, run on SQLite', () => {
+    const t = ty.table('t', { k: 'int64', d: 'date', ts: 'timestamp' })
+    const db = sqliteDb({
+        t: [
+            { k: 1, d: '2024-01-31', ts: '2024-01-31T10:00:00.000Z' },
+            { k: 2, d: '2024-03-31', ts: '2024-03-10T06:30:00.000Z' },
+        ],
+    })
+
+    it('adds months then days, clamping to the last day of the month', () => {
+        const q = t.select(r => ({ k: r.k, v: r.d.add({ months: 1, days: 1 }) })).sort({ k: 'asc' })
+        expect(db.run(q)).toEqual([
+            { k: 1, v: '2024-03-01' },
+            { k: 2, v: '2024-05-01' },
+        ])
+    })
+
+    it('subtracts a multiple of an interval', () => {
+        const q = t
+            .select(r => ({ k: r.k, v: r.d.sub(ty.interval({ months: 1 }).mul(2)) }))
+            .sort({ k: 'asc' })
+        expect(db.run(q)).toEqual([
+            { k: 1, v: '2023-11-30' },
+            { k: 2, v: '2024-01-31' },
+        ])
+    })
+
+    it('shifts a timestamp, keeping its format', () => {
+        const q = t
+            .select(r => ({ k: r.k, v: r.ts.add({ months: 1, hours: 1, milliseconds: 500 }) }))
+            .sort({ k: 'asc' })
+        expect(db.run(q)).toEqual([
+            { k: 1, v: '2024-02-29T11:00:00.500Z' },
+            { k: 2, v: '2024-04-10T07:30:00.500Z' },
+        ])
+    })
+})

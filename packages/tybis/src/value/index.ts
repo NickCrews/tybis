@@ -21,6 +21,7 @@ export {
     max,
     vOpToVExpr,
     lit,
+    interval,
     rowNumber,
     rank,
     denseRank,
@@ -31,4 +32,5 @@ export {
     type SubqueryLike,
     type IsOneColumn,
 } from './expr.js'
+export { type IntervalParts } from './lit.js'
 export { childVOps, walkVOp, someVOp } from './walk.js'
