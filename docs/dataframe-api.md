@@ -17,21 +17,47 @@ import * as ty from '@tybis/core'
 Modeled on the Apache Arrow types. Each is an object such as `{ typecode: 'int', size: 32, nullable: true }`;
 in a schema you can write the shorthand instead.
 
-| Shorthand                                                | Notes                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------------- |
-| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                 |
-| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                 |
-| `string`, `boolean`, `uuid`                              |                                                                 |
-| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                         |
-| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone |
-| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`    |
-| `interval`, `null`                                       |                                                                 |
-| `custom`                                                 | an opaque backend type; object form only                        |
+| Shorthand                                                | Notes                                                             |
+| -------------------------------------------------------- | ----------------------------------------------------------------- |
+| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                   |
+| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                   |
+| `string`, `boolean`, `uuid`                              |                                                                   |
+| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                           |
+| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone   |
+| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`      |
+| `interval`                                               | months, days and microseconds; see [intervals.md](./intervals.md) |
+| `null`                                                   |                                                                   |
+| `custom`                                                 | an opaque backend type; object form only                          |
 
 Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
 
 Arrays, structs and maps are planned.
+
+## Intervals
+
+An interval is a span of calendar time: a number of months, a number of days and a number of microseconds, kept
+apart because a month is 28 to 31 days and a day 23 to 25 hours. The dtype's `fields` (`'month'`, `'month_day'` or
+`'month_day_time'`) says which parts may be nonzero.
+
+```typescript
+ty.interval({ months: 3, days: 4 }) // fields: 'month_day'
+orders.derive(r => ({
+    due: r.placed_on.add({ months: 1 }),
+    reminder: r.placed_at.add({ hours: 36 }),
+}))
+```
+
+| Expression                    | Result                                                  |
+| ----------------------------- | ------------------------------------------------------- |
+| `date.add(i)`, `date.sub(i)`  | `date`; `i` must have fields `'month'` or `'month_day'` |
+| `timestamp.add(i)`, `.sub(i)` | `timestamp`                                             |
+| `i.add(j)`, `i.sub(j)`        | `interval`, part by part                                |
+| `i.mul(n)`                    | `interval`, part by part; `n` is an int                 |
+| `i.eq(j)`                     | `boolean`: whether each part is equal                   |
+
+Intervals have no order, and 1 month is not 30 days. The full spec, including how each backend runs intervals, is
+in [intervals.md](./intervals.md).
 
 ## Sources
 

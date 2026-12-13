@@ -192,16 +192,104 @@ export const TimeLiteral = defineVOp({
 })
 export type TimeLiteralOp = NodeOf<typeof TimeLiteral>
 
-type IntoIntervalLiteralValue = number
-function ensureIntervalLiteralValue(value: IntoIntervalLiteralValue): number {
-    if (typeof value === 'number') {
-        return value
-    }
-    throw new Error(`Cannot convert ${typeof value} '${value}' to interval literal`)
+/**
+ * An interval as a sum of parts, eg `{ months: 3, days: 4 }`. Each part is an integer and may
+ * be negative. Years become months and weeks become days; months are never converted to
+ * days, nor days to hours.
+ */
+export interface IntervalParts {
+    years?: number
+    months?: number
+    weeks?: number
+    days?: number
+    hours?: number
+    minutes?: number
+    seconds?: number
+    milliseconds?: number
+    microseconds?: number
 }
+const MONTH_PARTS = ['years', 'months'] as const
+const DAY_PARTS = ['weeks', 'days'] as const
+const TIME_PARTS = ['hours', 'minutes', 'seconds', 'milliseconds', 'microseconds'] as const
+const MICROS_PER = {
+    hours: 3_600_000_000,
+    minutes: 60_000_000,
+    seconds: 1_000_000,
+    milliseconds: 1_000,
+    microseconds: 1,
+} as const
+const INT32_MAX = 2 ** 31 - 1
+
+/** The narrowest {@link dt.IntervalFields} that holds every part named in `P`, whatever its value. */
+export type IntervalFieldsOf<P extends IntervalParts> = [
+    Extract<keyof P, (typeof TIME_PARTS)[number]>,
+] extends [never]
+    ? [Extract<keyof P, (typeof DAY_PARTS)[number]>] extends [never]
+        ? 'month'
+        : 'month_day'
+    : 'month_day_time'
+
+/** The narrowest fields that hold every part named in `parts`, whatever its value. */
+export function intervalFieldsOf<P extends IntervalParts>(parts: P): IntervalFieldsOf<P> {
+    const has = (names: readonly string[]) =>
+        names.some(n => (parts as Record<string, unknown>)[n] !== undefined)
+    if (has(TIME_PARTS)) return 'month_day_time' as IntervalFieldsOf<P>
+    if (has(DAY_PARTS)) return 'month_day' as IntervalFieldsOf<P>
+    return 'month' as IntervalFieldsOf<P>
+}
+
+/** Normalize `parts` to `{ months, days, micros }`. */
+export function intervalValueOf(parts: IntervalParts): dt.IntervalValue {
+    if (typeof parts !== 'object' || parts === null) {
+        throw new Error(`Cannot convert ${typeof parts} '${parts}' to interval literal`)
+    }
+    const known = new Set<string>([...MONTH_PARTS, ...DAY_PARTS, ...TIME_PARTS])
+    for (const [k, v] of Object.entries(parts)) {
+        if (!known.has(k)) throw new Error(`Unknown interval part: ${k}`)
+        if (v !== undefined && !Number.isSafeInteger(v)) {
+            throw new Error(`Interval part ${k} must be an integer, got ${v}`)
+        }
+    }
+    const months = (parts.years ?? 0) * 12 + (parts.months ?? 0)
+    const days = (parts.weeks ?? 0) * 7 + (parts.days ?? 0)
+    let micros = 0
+    for (const unit of TIME_PARTS) micros += (parts[unit] ?? 0) * MICROS_PER[unit]
+    checkIntervalValue({ months, days, micros })
+    // `+ 0` turns -0 into 0, so equal intervals are equal objects.
+    return { months: months + 0, days: days + 0, micros: micros + 0 }
+}
+
+function checkIntervalValue(v: dt.IntervalValue): void {
+    if (!Number.isInteger(v.months) || Math.abs(v.months) > INT32_MAX) {
+        throw new Error(`Interval months must be an integer within ±${INT32_MAX}, got ${v.months}`)
+    }
+    if (!Number.isInteger(v.days) || Math.abs(v.days) > INT32_MAX) {
+        throw new Error(`Interval days must be an integer within ±${INT32_MAX}, got ${v.days}`)
+    }
+    if (!Number.isSafeInteger(v.micros)) {
+        throw new Error(`Interval micros must be a safe integer, got ${v.micros}`)
+    }
+}
+
+/** Whether `fields` can hold `value`: every part outside `fields` is zero. */
+export function intervalFits(value: dt.IntervalValue, fields: dt.IntervalFields): boolean {
+    if (fields === 'month') return value.days === 0 && value.micros === 0
+    if (fields === 'month_day') return value.micros === 0
+    return true
+}
+
+/** An interval of `months`, `days` and `micros`; `dtype.fields` must hold every nonzero part. */
 export const IntervalLiteral = defineVOp({
     kind: 'interval_literal',
-    type: (_a: { value: number }) => ({ dtype: dt.DTInterval(), dshape: 'scalar' }),
+    type: (a: dt.IntervalValue & { dtype: dt.DTInterval }) => {
+        checkIntervalValue(a)
+        if (!intervalFits(a, a.dtype.fields)) {
+            throw new Error(
+                `Interval {months: ${a.months}, days: ${a.days}, micros: ${a.micros}} does not fit fields '${a.dtype.fields}'`,
+            )
+        }
+        return { dtype: a.dtype, dshape: 'scalar' }
+    },
 })
 export type IntervalLiteralOp = NodeOf<typeof IntervalLiteral>
 
@@ -239,7 +327,7 @@ export type LiteralValueCoercibleTo<DT extends DataType> = DT extends dt.DTInt
               : DT extends dt.DTTime
                 ? IntoTimeLiteralValue
                 : DT extends dt.DTInterval
-                  ? IntoIntervalLiteralValue
+                  ? IntervalParts
                   : DT extends dt.DTUUID
                     ? IntoUuidLiteralValue
                     : never
@@ -247,16 +335,20 @@ export type LiteralValueCoercibleTo<DT extends DataType> = DT extends dt.DTInt
 export type AcceptableJsVal<DT extends dt.IntoDtype | undefined = undefined> =
     DT extends dt.IntoDtype ? LiteralValueCoercibleTo<dt.InferDtype<DT>> : InferrableJsType
 export type ExplicitOrInferredDtype<
-    JS extends InferrableJsType,
+    JS,
     DT extends dt.IntoDtype | undefined,
-> = DT extends dt.IntoDtype ? dt.InferDtype<DT> : dt.InferDtypeFromJs<JS>
+> = DT extends dt.IntoDtype
+    ? dt.InferDtype<DT>
+    : JS extends InferrableJsType
+      ? dt.InferDtypeFromJs<JS>
+      : never
 
 /** Create a literal Op from a JS value. */
 export function litOp<
     JS extends AcceptableJsVal<DT>,
     DT extends dt.IntoDtype | undefined = undefined,
 >(value: JS, dtype?: DT): IVOp<ExplicitOrInferredDtype<JS, DT>, 'scalar'> {
-    const finalDtype = dtype ? dt.dtype(dtype) : inferDtypeFromJs(value)
+    const finalDtype = dtype ? dt.dtype(dtype) : inferDtypeFromJs(value as InferrableJsType)
     type R = IVOp<ExplicitOrInferredDtype<JS, DT>, 'scalar'>
     const tc = finalDtype.typecode
     switch (tc) {
@@ -296,7 +388,8 @@ export function litOp<
             }) as unknown as R
         case 'interval':
             return IntervalLiteral.make({
-                value: ensureIntervalLiteralValue(value as IntoIntervalLiteralValue),
+                ...intervalValueOf(value as IntervalParts),
+                dtype: finalDtype,
             }) as unknown as R
         case 'uuid':
             return UuidLiteral.make({

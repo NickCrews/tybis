@@ -8,7 +8,7 @@ import {
 } from '../../ir/datatype.js'
 import { isValidDataShape, type DataShape } from '../../ir/datashape.js'
 import { isVOp, type IVOp } from '../../ir/ir.js'
-import { litOp } from '../../ir/ops/lit.js'
+import { litOp, type IntervalParts } from '../../ir/ops/lit.js'
 import type { HasReq } from '../../ir/req.js'
 
 /**
@@ -45,7 +45,12 @@ export function isVExpr(obj: any): obj is IVExpr {
 }
 
 /** Something with a data shape: a shape itself, an expression, an op, or a JS value (a scalar). */
-export type IntoDataShape = DataShape | IVExpr<any, any> | IVOp<any, any> | InferrableJsType
+export type IntoDataShape =
+    | DataShape
+    | IVExpr<any, any>
+    | IVOp<any, any>
+    | InferrableJsType
+    | IntervalParts
 
 export type InferDataShape<T extends IntoDataShape> = T extends DataShape
     ? T
@@ -53,7 +58,7 @@ export type InferDataShape<T extends IntoDataShape> = T extends DataShape
       ? DS
       : T extends IVOp<any, infer DS>
         ? DS
-        : T extends InferrableJsType
+        : T extends InferrableJsType | IntervalParts
           ? 'scalar'
           : never
 

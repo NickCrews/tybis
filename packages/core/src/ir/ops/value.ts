@@ -83,19 +83,59 @@ export type CountOp = NodeOf<typeof Count>
 // Comparison ops
 // ---------------------------------------------------------------------------
 
+/**
+ * Throw if `dtype` has no order, as for `gt`, `min` and sort keys.
+ *
+ * Intervals have none. An interval's length depends on the date it is added to: from Jan 1,
+ * 1 month is 31 days, longer than 30 days; from Feb 1, 2023 it is 28 days, shorter. Likewise
+ * 1 day is 23 or 25 hours across a daylight saving change. So no order agrees with what
+ * intervals do:
+ * - Postgres and DuckDB order by a length with 30-day months and 24-hour days. That order
+ *   finds 1 month equal to 30 days, while `eq` compares each part and finds them different.
+ * - Comparing (months, days, micros) as a tuple agrees with `eq` but has no meaning: it
+ *   would put 1 month after 1000 days.
+ */
+function assertOrderable(dtype: DataType, what: string): void {
+    if (dtype.typecode === 'interval') {
+        throw new Error(`${what}: intervals have no order`)
+    }
+}
+function ordering<const K extends string>(kind: K) {
+    return binary(kind, a => {
+        assertOrderable(a.left.dtype, kind)
+        assertOrderable(a.right.dtype, kind)
+        return dt.DTBoolean()
+    })
+}
+function extreme<const K extends string>(kind: K) {
+    return aggregate(kind, a => {
+        assertOrderable(a.operand.dtype, kind)
+        return a.operand.dtype
+    })
+}
+
+/**
+ * Equality. Two intervals are equal when their months, days and micros are each equal.
+ *
+ * So 1 month is not 30 days, though Postgres and DuckDB find them equal: they compare
+ * lengths with 30-day months and 24-hour days. That rule is not what the intervals do. Added
+ * to Jan 1, 1 month gives Feb 1 and 30 days gives Jan 31; added to Feb 1, 2023, they give
+ * Mar 1 and Mar 3. Two intervals that land on different dates are not the same value, and
+ * likewise 1 day is not 24 hours across a daylight saving change.
+ */
 export const Eq = binary('eq', boolean)
 export type EqOp = NodeOf<typeof Eq>
-export const Gt = binary('gt', boolean)
+export const Gt = ordering('gt')
 export type GtOp = NodeOf<typeof Gt>
-export const Ge = binary('ge', boolean)
+export const Ge = ordering('ge')
 export type GeOp = NodeOf<typeof Ge>
-export const Lt = binary('lt', boolean)
+export const Lt = ordering('lt')
 export type LtOp = NodeOf<typeof Lt>
-export const Le = binary('le', boolean)
+export const Le = ordering('le')
 export type LeOp = NodeOf<typeof Le>
-export const Min = aggregate('min', a => a.operand.dtype)
+export const Min = extreme('min')
 export type MinOp = NodeOf<typeof Min>
-export const Max = aggregate('max', a => a.operand.dtype)
+export const Max = extreme('max')
 export type MaxOp = NodeOf<typeof Max>
 
 // ---------------------------------------------------------------------------
@@ -171,6 +211,117 @@ export const TemporalToString = defineVOp({
 export type TemporalToStringOp = NodeOf<typeof TemporalToString>
 
 // ---------------------------------------------------------------------------
+// Interval ops
+// ---------------------------------------------------------------------------
+
+function intervalOf(kind: string, d: DataType): dt.DTInterval {
+    if (d.typecode !== 'interval') {
+        throw new Error(`${kind}: expected an interval, got ${JSON.stringify(d)}`)
+    }
+    return d
+}
+
+type DateShift = { operand: IVOp<dt.DTDate>; interval: IVOp<dt.DTInterval<'month' | 'month_day'>> }
+function dateShift<const K extends string>(kind: K) {
+    return defineVOp({
+        kind,
+        type: (a: DateShift) => {
+            if (a.operand.dtype.typecode !== 'date') {
+                throw new Error(`${kind}: expected a date, got ${JSON.stringify(a.operand.dtype)}`)
+            }
+            const fields = intervalOf(kind, a.interval.dtype).fields
+            // The result would be a wall-clock date and time, which tybis has no dtype for.
+            if (fields === 'month_day_time') {
+                throw new Error(
+                    `${kind}: a date can only be shifted by an interval of months and days, not one with fields '${fields}'`,
+                )
+            }
+            return {
+                dtype: dt.DTDate(),
+                dshape: highestDataShape(a.operand.dshape, a.interval.dshape),
+            }
+        },
+    })
+}
+
+type TimestampShift = { operand: IVOp<dt.DTTimestamp>; interval: IVOp<dt.DTInterval> }
+function timestampShift<const K extends string>(kind: K) {
+    return defineVOp({
+        kind,
+        type: (a: TimestampShift) => {
+            if (a.operand.dtype.typecode !== 'timestamp') {
+                throw new Error(
+                    `${kind}: expected a timestamp, got ${JSON.stringify(a.operand.dtype)}`,
+                )
+            }
+            intervalOf(kind, a.interval.dtype)
+            return {
+                dtype: dt.DTTimestamp(),
+                dshape: highestDataShape(a.operand.dshape, a.interval.dshape),
+            }
+        },
+    })
+}
+
+/**
+ * A date plus an interval of months and days: the months first, then the days. Adding months
+ * keeps the day of the month, clamped to the month's last day: Jan 31 plus 1 month is Feb 28
+ * or 29. No time zone is involved.
+ */
+export const DateAdd = dateShift('date_add')
+export type DateAddOp = NodeOf<typeof DateAdd>
+/** A date minus an interval of months and days: {@link DateAdd} of the negated interval. */
+export const DateSub = dateShift('date_sub')
+export type DateSubOp = NodeOf<typeof DateSub>
+
+/**
+ * A timestamp plus an interval: the months first, then the days, then the micros. Months are
+ * added as for {@link DateAdd}. Months and days keep the wall-clock time in the backend's
+ * session time zone, so 1 day may be 23 or 25 hours across a daylight saving change; micros
+ * add exact time.
+ */
+export const TimestampAdd = timestampShift('timestamp_add')
+export type TimestampAddOp = NodeOf<typeof TimestampAdd>
+/** A timestamp minus an interval: {@link TimestampAdd} of the negated interval. */
+export const TimestampSub = timestampShift('timestamp_sub')
+export type TimestampSubOp = NodeOf<typeof TimestampSub>
+
+const intervalPair = (a: Binary<dt.DTInterval>, kind: string) =>
+    dt.DTInterval(
+        dt.widerIntervalFields(
+            intervalOf(kind, a.left.dtype).fields,
+            intervalOf(kind, a.right.dtype).fields,
+        ),
+    )
+
+/** The sum of two intervals, part by part. */
+export const IntervalAdd = binary<'interval_add', dt.DTInterval>('interval_add', a =>
+    intervalPair(a, 'interval_add'),
+)
+export type IntervalAddOp = NodeOf<typeof IntervalAdd>
+/** The difference of two intervals, part by part. */
+export const IntervalSub = binary<'interval_sub', dt.DTInterval>('interval_sub', a =>
+    intervalPair(a, 'interval_sub'),
+)
+export type IntervalSubOp = NodeOf<typeof IntervalSub>
+/** An interval times an integer, part by part. */
+export const IntervalMul = defineVOp({
+    kind: 'interval_mul',
+    type: (a: { interval: IVOp<dt.DTInterval>; factor: IVOp<dt.DTInt> }) => {
+        if (a.factor.dtype.typecode !== 'int') {
+            throw new Error(
+                `interval_mul: the factor must be an int, got ${JSON.stringify(a.factor.dtype)}`,
+            )
+        }
+        return {
+            dtype: dt.DTInterval(intervalOf('interval_mul', a.interval.dtype).fields),
+            dshape: highestDataShape(a.interval.dshape, a.factor.dshape),
+        }
+    },
+})
+export type IntervalMulOp = NodeOf<typeof IntervalMul>
+
+// ---------------------------------------------------------------------------
 // Sort keys
 // ---------------------------------------------------------------------------
 
@@ -182,10 +333,10 @@ export type NullsOrder = 'first' | 'last'
  */
 export const SortKey = defineVOp({
     kind: 'sort_key',
-    type: (a: Unary & { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => ({
-        dtype: a.operand.dtype,
-        dshape: sameShape(a),
-    }),
+    type: (a: Unary & { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => {
+        assertOrderable(a.operand.dtype, 'sort_key')
+        return { dtype: a.operand.dtype, dshape: sameShape(a) }
+    },
 })
 export type SortKeyOp = NodeOf<typeof SortKey>
 
@@ -278,10 +429,13 @@ export type ScalarSubqueryOp = NodeOf<typeof ScalarSubquery>
 /** Whether `operand` equals a value of `relation`, a relation with one column; SQL's `IN (subquery)`. */
 export const InSubquery = defineVOp({
     kind: 'in_subquery',
-    type: (a: { operand: IVOp; relation: IROp }) => ({
-        dtype: dt.DTBoolean(),
-        dshape: a.operand.dshape,
-    }),
+    type: (a: { operand: IVOp; relation: IROp }) => {
+        // The backend's IN compares intervals with its own equality, not tybis's.
+        if (a.operand.dtype.typecode === 'interval') {
+            throw new Error('in_subquery: intervals are not supported')
+        }
+        return { dtype: dt.DTBoolean(), dshape: a.operand.dshape }
+    },
 })
 export type InSubqueryOp = NodeOf<typeof InSubquery>
 
@@ -328,6 +482,13 @@ export const CORE_VOPS = opSet(
     StartsWith,
     EndsWith,
     TemporalToString,
+    DateAdd,
+    DateSub,
+    TimestampAdd,
+    TimestampSub,
+    IntervalAdd,
+    IntervalSub,
+    IntervalMul,
     SortKey,
     Coalesce,
     Window,

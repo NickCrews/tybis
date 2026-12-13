@@ -61,7 +61,13 @@ describe('isValidDataType()', () => {
         expect(isValidDataType({ typecode: 'date', nullable: true })).toBe(true)
         expect(isValidDataType({ typecode: 'time', nullable: true })).toBe(true)
         expect(isValidDataType({ typecode: 'timestamp', nullable: true })).toBe(true)
-        expect(isValidDataType({ typecode: 'interval', nullable: true })).toBe(true)
+        expect(isValidDataType({ typecode: 'interval', fields: 'month', nullable: true })).toBe(
+            true,
+        )
+        expect(isValidDataType({ typecode: 'interval', nullable: true })).toBe(false)
+        expect(isValidDataType({ typecode: 'interval', fields: 'year', nullable: true })).toBe(
+            false,
+        )
         expect(isValidDataType({ typecode: 'uuid', nullable: true })).toBe(true)
     })
 
@@ -275,8 +281,16 @@ describe('dtype()', () => {
             typecode: 'timestamp'
             nullable: boolean
         }>()
-        expect(dtype('interval')).toEqual({ typecode: 'interval', nullable: true })
-        expectTypeOf(dtype('interval')).toEqualTypeOf<{ typecode: 'interval'; nullable: boolean }>()
+        expect(dtype('interval')).toEqual({
+            typecode: 'interval',
+            fields: 'month_day_time',
+            nullable: true,
+        })
+        expectTypeOf(dtype('interval')).toEqualTypeOf<{
+            typecode: 'interval'
+            fields: 'month_day_time'
+            nullable: boolean
+        }>()
         expect(dtype('uuid')).toEqual({ typecode: 'uuid', nullable: true })
         expectTypeOf(dtype('uuid')).toEqualTypeOf<{ typecode: 'uuid'; nullable: boolean }>()
     })

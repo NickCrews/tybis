@@ -90,6 +90,7 @@ export {
     type OpMeta,
 } from './ir/ir.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
+export { type IntervalParts } from './ir/ops/lit.js'
 export { CORE_OPS, CORE_VOPS, CORE_ROPS, CORE_SOURCE_ROPS, type BuiltinOp } from './ir/ops/core.js'
 export {
     opSet,
@@ -112,6 +113,7 @@ export {
     max,
     col,
     lit,
+    interval,
     vOpToVExpr,
     type IVExpr,
     type VExpr,
@@ -140,6 +142,8 @@ export {
     type DTTime,
     type DTTimestamp,
     type DTInterval,
+    type IntervalFields,
+    type IntervalValue,
     type DTUUID,
     type JSTypeFromDtype,
     type Typecode,

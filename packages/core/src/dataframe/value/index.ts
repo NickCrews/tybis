@@ -20,6 +20,7 @@ export {
     max,
     vOpToVExpr,
     lit,
+    interval,
     rowNumber,
     rank,
     denseRank,

@@ -188,11 +188,16 @@ describe('opToExpr()', () => {
     })
 
     it('wraps an interval literal op in an IntervalExpr', () => {
-        const op = litOp(5, 'interval')
+        const op = litOp({ days: 5 }, 'interval')
         const expr = vals.vOpToVExpr(op)
-        expect(expr.dtype()).toEqual({ typecode: 'interval', nullable: true })
+        expect(expr).toBeInstanceOf(vals.IntervalExpr)
+        expect(expr.dtype()).toEqual({
+            typecode: 'interval',
+            fields: 'month_day_time',
+            nullable: true,
+        })
         expect(expr.dshape()).toBe('scalar')
-        expectTypeOf(expr.dtype()).toEqualTypeOf<dt.DTInterval>()
+        expectTypeOf(expr.dtype()).toEqualTypeOf<dt.DTInterval<'month_day_time'>>()
         expectTypeOf(expr.dshape()).toEqualTypeOf<'scalar'>()
     })
 

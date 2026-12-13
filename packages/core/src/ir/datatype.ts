@@ -65,12 +65,66 @@ export interface DTTimestamp {
 export function DTTimestamp(opts?: { nullable?: boolean }): DTTimestamp {
     return { typecode: 'timestamp', nullable: opts?.nullable ?? true }
 }
-export interface DTInterval {
+/**
+ * Which parts of an interval may be nonzero, from narrowest to widest. An interval value is
+ * `{ months, days, micros }` (see {@link IntervalValue}); `fields` is part of the dtype so
+ * that the result type of eg `date + interval` is known before the query runs.
+ */
+export type IntervalFields = 'month' | 'month_day' | 'month_day_time'
+
+/** Every {@link IntervalFields}, from narrowest to widest. */
+export const INTERVAL_FIELDS = [
+    'month',
+    'month_day',
+    'month_day_time',
+] as const satisfies readonly IntervalFields[]
+
+/** The wider of two {@link IntervalFields}; the widest when either is not known statically. */
+export type WiderIntervalFields<
+    A extends IntervalFields,
+    B extends IntervalFields,
+> = 'month_day_time' extends A | B
+    ? 'month_day_time'
+    : 'month_day' extends A | B
+      ? 'month_day'
+      : 'month'
+
+/** The wider of two {@link IntervalFields}. */
+export function widerIntervalFields<A extends IntervalFields, B extends IntervalFields>(
+    a: A,
+    b: B,
+): WiderIntervalFields<A, B> {
+    const i = Math.max(INTERVAL_FIELDS.indexOf(a), INTERVAL_FIELDS.indexOf(b))
+    return INTERVAL_FIELDS[i] as WiderIntervalFields<A, B>
+}
+
+/**
+ * A span of calendar time, like Postgres's and DuckDB's `INTERVAL`: a number of months, a
+ * number of days, and a number of microseconds, kept apart because a month is 28 to 31 days
+ * and a day is 23 to 25 hours across a daylight saving change. `fields` says which of the
+ * three may be nonzero.
+ */
+export interface DTInterval<F extends IntervalFields = IntervalFields> {
     typecode: 'interval'
+    fields: F
     nullable: boolean
 }
-export function DTInterval(opts?: { nullable?: boolean }): DTInterval {
-    return { typecode: 'interval', nullable: opts?.nullable ?? true }
+export function DTInterval<F extends IntervalFields>(
+    fields: F,
+    opts?: { nullable?: boolean },
+): DTInterval<F> {
+    return { typecode: 'interval', fields, nullable: opts?.nullable ?? true }
+}
+
+/**
+ * The JS value of an interval. Each part is an integer and may be negative. `micros` is a
+ * safe integer, so the time part, which is never carried into days, is exact up to about 285
+ * years.
+ */
+export type IntervalValue = {
+    months: number
+    days: number
+    micros: number
 }
 export interface DTUUID {
     typecode: 'uuid'
@@ -147,9 +201,10 @@ export function isValidDataType(datatype: any): datatype is DataType {
         case 'date':
         case 'time':
         case 'timestamp':
-        case 'interval':
         case 'uuid':
             return true
+        case 'interval':
+            return (INTERVAL_FIELDS as readonly unknown[]).includes(datatype.fields)
         case 'int':
             return (
                 datatype.size === 8 ||
@@ -206,7 +261,7 @@ type InferDtypeFromShorthand<S extends DTypeShorthands> = S extends 'null'
                                 : S extends 'timestamp'
                                   ? DTTimestamp
                                   : S extends 'interval'
-                                    ? DTInterval
+                                    ? DTInterval<'month_day_time'>
                                     : S extends 'uuid'
                                       ? DTUUID
                                       : never
@@ -248,7 +303,11 @@ function dtypeFromShorthand<T extends DTypeShorthands>(typecode: T): InferDtypeF
         case 'timestamp':
             return { typecode: 'timestamp', nullable: true } as InferDtypeFromShorthand<T>
         case 'interval':
-            return { typecode: 'interval', nullable: true } as InferDtypeFromShorthand<T>
+            return {
+                typecode: 'interval',
+                fields: 'month_day_time',
+                nullable: true,
+            } as InferDtypeFromShorthand<T>
         case 'uuid':
             return { typecode: 'uuid', nullable: true } as InferDtypeFromShorthand<T>
         default:
@@ -277,7 +336,7 @@ type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString
               : DT extends DTTimestamp
                 ? Date
                 : DT extends DTInterval
-                  ? string
+                  ? IntervalValue
                   : DT extends DTUUID
                     ? string
                     : DT extends DTNull
@@ -430,6 +489,9 @@ export function eq(a: DataType, b: DataType): boolean {
     }
     if (a.typecode === 'float' && b.typecode === 'float') {
         return a.size === b.size
+    }
+    if (a.typecode === 'interval' && b.typecode === 'interval') {
+        return a.fields === b.fields
     }
     return true
 }

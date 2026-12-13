@@ -80,9 +80,42 @@ function windowDerive(op: NodeOf<typeof ops.Derive>, c: PrqlCtx): string {
     return steps.join('\n')
 }
 
+const TIME_UNITS = [
+    ['hours', 3_600_000_000],
+    ['minutes', 60_000_000],
+    ['seconds', 1_000_000],
+    ['microseconds', 1],
+] as const
+
+/** A PRQL interval, eg `(3months + 4days)`: a sum of literals with units. */
+function prqlInterval(v: { months: number; days: number; micros: number }): string {
+    const parts: string[] = []
+    if (v.months !== 0) parts.push(`${v.months}months`)
+    if (v.days !== 0) parts.push(`${v.days}days`)
+    let rest = Math.abs(v.micros)
+    const sign = v.micros < 0 ? '-' : ''
+    for (const [unit, size] of TIME_UNITS) {
+        const n = Math.floor(rest / size)
+        rest -= n * size
+        if (n !== 0) parts.push(`${sign}${n}${unit}`)
+    }
+    if (parts.length === 0) return '0days'
+    return `(${parts.join(' + ')})`
+}
+
+type Shift = { readonly args: { readonly operand: IVOp; readonly interval: IVOp } }
+
+/** A date plus or minus an interval. Most SQL backends make it a timestamp, so cast it back. */
+const dateShift = (sym: '+' | '-') => (op: Shift, c: PrqlCtx) =>
+    `(${c.compile(op.args.operand)} ${sym} ${c.compile(op.args.interval)} | as date)`
+
+/** A timestamp plus or minus an interval. */
+const timestampShift = (sym: '+' | '-') => (op: Shift, c: PrqlCtx) =>
+    `(${c.compile(op.args.operand)} ${sym} ${c.compile(op.args.interval)})`
+
 /**
- * The PRQL rules. PRQL has no interval literals, scalar or `IN` subqueries, or semi and anti
- * joins, so there are no rules for them.
+ * The PRQL rules. PRQL has no scalar or `IN` subqueries, semi and anti joins, or interval
+ * equality that compares months, days and time apart, so there are no rules for them.
  */
 export const PRQL_RULES = [
     prqlKit.on(ops.ColRef, op =>
@@ -105,8 +138,18 @@ export const PRQL_RULES = [
     prqlKit.on(ops.DateLiteral, op => `@${op.args.value}`),
     prqlKit.on(ops.TimeLiteral, op => `@${op.args.value}`),
     prqlKit.on(ops.UuidLiteral, op => `s"${op.args.value}"`),
+    prqlKit.on(ops.IntervalLiteral, op => prqlInterval(op.args)),
 
     prqlKit.on(ops.Eq, infix('==')),
+    prqlKit.on(
+        ops.Eq,
+        () => {
+            throw new Error(
+                "prql cannot compile: eq of intervals. PRQL's == is the backend's, which treats 1 month as 30 days",
+            )
+        },
+        op => op.args.left.dtype.typecode === 'interval',
+    ),
     prqlKit.on(ops.Gt, infix('>')),
     prqlKit.on(ops.Ge, infix('>=')),
     prqlKit.on(ops.Lt, infix('<')),
@@ -147,6 +190,17 @@ export const PRQL_RULES = [
     prqlKit.on(
         ops.TemporalToString,
         (op, c) => `date.to_text ${prqlString(op.args.format)} ${c.compile(op.args.operand)}`,
+    ),
+
+    prqlKit.on(ops.DateAdd, dateShift('+')),
+    prqlKit.on(ops.DateSub, dateShift('-')),
+    prqlKit.on(ops.TimestampAdd, timestampShift('+')),
+    prqlKit.on(ops.TimestampSub, timestampShift('-')),
+    prqlKit.on(ops.IntervalAdd, (op, c) => `(${infix('+')(op, c)})`),
+    prqlKit.on(ops.IntervalSub, (op, c) => `(${infix('-')(op, c)})`),
+    prqlKit.on(
+        ops.IntervalMul,
+        (op, c) => `(${c.compile(op.args.interval)} * ${c.compile(op.args.factor)})`,
     ),
 
     prqlKit.on(ops.Mean, prefix('average')),
@@ -248,7 +302,7 @@ export const PRQL_RULES = [
 ] as const
 
 /** The core value ops PRQL cannot express, which therefore have no rule. */
-type Inexpressible = 'interval_literal' | 'scalar_subquery' | 'in_subquery'
+type Inexpressible = 'scalar_subquery' | 'in_subquery'
 /** Compile error here if any other core value op has no rule. */
 const _exhaustive: [
     Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | Inexpressible>,
