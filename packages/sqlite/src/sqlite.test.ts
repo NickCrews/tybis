@@ -6,7 +6,7 @@ import { expectTypeOf } from 'expect-type'
 import { describe, expect, it } from 'vitest'
 import { coreCases, fileCases } from '@tybis/conformance'
 import { describeEngine } from '@tybis/conformance/vitest'
-import { libsqlDriver, sqliteEngine, syncPrepareDriver } from './index.js'
+import { libsqlAdapter, sqliteEngine, syncPrepareAdapter } from './index.js'
 
 // vite cannot resolve `node:sqlite`, so load it through require. @types/node 20 has no types for it.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
@@ -26,7 +26,7 @@ const xfail = {
 const cases = [...coreCases, ...fileCases('files')]
 
 describeEngine(
-    sqliteEngine(syncPrepareDriver(new DatabaseSync(':memory:'), { name: 'node:sqlite' })),
+    sqliteEngine(syncPrepareAdapter(new DatabaseSync(':memory:'), { name: 'node:sqlite' })),
     {
         cases,
         xfail,
@@ -36,7 +36,7 @@ describeEngine(
 // @libsql/client bundles SQLite 3.45, and shifting a date by months needs the 'floor'
 // modifier from 3.46, without which SQLite returns null.
 const noFloor = "libsql's SQLite 3.45 has no 'floor' date modifier"
-describeEngine(sqliteEngine(libsqlDriver(createClient({ url: ':memory:' }))), {
+describeEngine(sqliteEngine(libsqlAdapter(createClient({ url: ':memory:' }))), {
     cases,
     xfail: {
         ...xfail,
@@ -50,7 +50,7 @@ describeEngine(sqliteEngine(libsqlDriver(createClient({ url: ':memory:' }))), {
 })
 
 describe('sqliteEngine', () => {
-    const engine = sqliteEngine(syncPrepareDriver(new DatabaseSync(':memory:')))
+    const engine = sqliteEngine(syncPrepareAdapter(new DatabaseSync(':memory:')))
 
     it('runs a query through execute, typed by its schema', async () => {
         const q = ty.memTable([{ a: 1, d: '2024-01-02' }], { a: 'int32', d: 'date' })
@@ -83,7 +83,7 @@ describe('sqliteEngine', () => {
                 dshape: a.operand.dshape,
             }),
         })
-        const extended = sqliteEngine(syncPrepareDriver(new DatabaseSync(':memory:')), {
+        const extended = sqliteEngine(syncPrepareAdapter(new DatabaseSync(':memory:')), {
             compiler: ty.extend(sqliteSql, {
                 name: 'sqlite+twice',
                 rules: [sqlKit.on(Twice, (op, c) => f`(${c.compile(op.args.operand)} * 2)`)],

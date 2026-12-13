@@ -4,12 +4,12 @@ import * as wasm from '@duckdb/duckdb-wasm/blocking'
 import { DuckDBInstance } from '@duckdb/node-api'
 import { coreCases, fileCases } from '@tybis/conformance'
 import { describeEngine } from '@tybis/conformance/vitest'
-import { duckdbEngine, nodeApiDriver, wasmDriver } from './index.js'
+import { duckdbEngine, nodeApiAdapter, wasmAdapter } from './index.js'
 
 const files = fileURLToPath(new URL('../../conformance/files', import.meta.url))
 const conn = await (await DuckDBInstance.create(':memory:')).connect()
 
-describeEngine(duckdbEngine(nodeApiDriver(conn)), {
+describeEngine(duckdbEngine(nodeApiAdapter(conn)), {
     cases: [...coreCases, ...fileCases(files)],
     tableMode: true,
 })
@@ -29,4 +29,4 @@ const db = await wasm.createDuckDB(
 await db.instantiate()
 
 // The wasm build cannot read files from the Node file system, so it gets no file cases.
-describeEngine(duckdbEngine(wasmDriver(db.connect())), { cases: coreCases, tableMode: true })
+describeEngine(duckdbEngine(wasmAdapter(db.connect())), { cases: coreCases, tableMode: true })

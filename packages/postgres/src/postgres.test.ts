@@ -5,9 +5,9 @@ import { describeEngine } from '@tybis/conformance/vitest'
 import pg from 'pg'
 import postgres from 'postgres'
 import { afterAll } from 'vitest'
-import { pgDriver, pgliteDriver, postgresEngine, postgresJsDriver } from './index.js'
+import { pgAdapter, pgliteAdapter, postgresEngine, postgresJsAdapter } from './index.js'
 
-describeEngine(postgresEngine(pgliteDriver(new PGlite())), { cases: coreCases, tableMode: true })
+describeEngine(postgresEngine(pgliteAdapter(new PGlite())), { cases: coreCases, tableMode: true })
 
 /**
  * Connection options for a new PGlite database served over a socket, for the clients that
@@ -28,8 +28,8 @@ async function serve() {
 const client = new pg.Client(await serve())
 await client.connect()
 afterAll(() => client.end())
-describeEngine(postgresEngine(pgDriver(client)), { cases: coreCases, tableMode: true })
+describeEngine(postgresEngine(pgAdapter(client)), { cases: coreCases, tableMode: true })
 
 const sql = postgres({ ...(await serve()), max: 1 })
 afterAll(() => sql.end())
-describeEngine(postgresEngine(postgresJsDriver(sql)), { cases: coreCases, tableMode: true })
+describeEngine(postgresEngine(postgresJsAdapter(sql)), { cases: coreCases, tableMode: true })

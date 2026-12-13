@@ -274,13 +274,14 @@ dtype, whatever the database, so a query's result is the same type on every engi
 
 `Engine` does not require a compiler or a database client. An in-memory engine could evaluate the tree
 directly, and a remote one could send the IR to a server. One way to build an engine is `sqlEngine`
-in `@tybis/sql`: a dialect compiler plus a **driver**, tybis's interface over one client library, which
-sends SQL and params and decodes each column by its dtype. `loadTable(path, memTable)` creates a table
+in `@tybis/sql`: a dialect compiler plus an **adapter**, which wraps one client library (the driver, such as
+`pg`), sends SQL and params, and decodes each column by its dtype. Anyone can implement `Adapter` for
+another client. `loadTable(path, memTable)` creates a table
 with the dialect's `compileDtype` types and fills it from a memTable.
 
 tybis never constructs or depends on a client. `@tybis/sqlite`, `@tybis/duckdb` and `@tybis/postgres` each
-export drivers that take a structural type naming only the client methods they call, a decoder that
-accepts every raw form those clients return, and an engine function (`postgresEngine(pgliteDriver(db))`).
+export adapters that take a structural type naming only the client methods they call, a decoder that
+accepts every raw form those clients return, and an engine function (`postgresEngine(pgliteAdapter(db))`).
 The clients are devDependencies, for the packages' own tests. Clients disagree on raw values: `pg` returns
 a `date` as a `Date` at local midnight and PGlite at midnight UTC, 64-bit ints come as `bigint` or strings,
 and SQLite has no boolean, date or time types, so decoding goes by the column's dtype. A decoder throws on

@@ -169,7 +169,7 @@ describe('compareRows', () => {
     const f = { x: { typecode: 'float', size: 64, nullable: true } } as const
     const t = { t: { typecode: 'timestamp', nullable: true } } as const
 
-    it('rejects an int64 a driver left as a string', () => {
+    it('rejects an int64 an adapter left as a string', () => {
         expect(compareRows([{ a: '1' }], [{ a: 1 }], schema, true)).toMatch(/safe integer/)
     })
 

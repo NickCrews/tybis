@@ -24,10 +24,12 @@ export type SqlCompiler<S extends string = string> = Compiler<
 >
 
 /**
- * tybis's uniform interface over one database client library. Each engine package exports
- * functions that make one from a client the user constructs, eg `pgliteDriver(new PGlite())`.
+ * Adapts one database client library (the adapter, such as `pg` or `@duckdb/node-api`) to the
+ * interface a {@link SqlEngine} runs SQL through. Each engine package exports functions that
+ * make one from a client the user constructs, eg `pgliteAdapter(new PGlite())`. To use another
+ * client, implement this interface.
  */
-export interface Driver {
+export interface Adapter {
     /** The client library, eg `'pglite'`. Engines append it to their name: `'postgres/pglite'`. */
     readonly name: string
     /**
@@ -38,10 +40,10 @@ export interface Driver {
     query(sql: string, params: unknown[], schema: Schema): Promise<Record<string, unknown>[]>
 }
 
-/** An engine that compiles queries to SQL and runs them with a {@link Driver}. */
+/** An engine that compiles queries to SQL and runs them with an {@link Adapter}. */
 export interface SqlEngine<S extends string = string> extends Engine<S> {
     readonly compiler: SqlCompiler
-    readonly driver: Driver
+    readonly adapter: Adapter
     /**
      * Create the table `path` and fill it with the rows of `rows`, a `memTable()`. The column
      * types are the dialect's `compileDtype`, the same types the `mem_table` rule casts to.
@@ -54,21 +56,21 @@ export interface SqlEngine<S extends string = string> extends Engine<S> {
 }
 
 /**
- * An engine that compiles each query with `compiler` and runs it with `driver`. It supports
+ * An engine that compiles each query with `compiler` and runs it with `adapter`. It supports
  * what `compiler` supports, so a query the compiler cannot compile is a type error in
  * `execute`.
  *
  * @example
  * ```ts
- * const engine = sqlEngine({ name: 'mydialect/duckdb', compiler: myDialectSql, driver: nodeApiDriver(conn) })
+ * const engine = sqlEngine({ name: 'mydialect/duckdb', compiler: myDialectSql, adapter: nodeApiAdapter(conn) })
  * ```
  */
 export function sqlEngine<C extends SqlCompiler>(opts: {
     name: string
     compiler: C
-    driver: Driver
+    adapter: Adapter
 }): SqlEngine<SupportedOf<C>> {
-    const { name, compiler, driver } = opts
+    const { name, compiler, adapter } = opts
     const relationOf = (query: Compilable): IROp => {
         const root = rootNode(query)
         if (!isROp(root)) throw new Error(`${name} runs relations, not a ${root.kind} expression`)
@@ -77,12 +79,12 @@ export function sqlEngine<C extends SqlCompiler>(opts: {
     return {
         name,
         compiler,
-        driver,
+        adapter,
         supports: query => isROp(rootNode(query)) && supports(query, compiler),
         async run(query) {
             const root = relationOf(query)
             const { sql, params } = compile(root, compiler)
-            const rows = await driver.query(sql, params, root.schema)
+            const rows = await adapter.query(sql, params, root.schema)
             checkColumns(rows, root.schema, name)
             return rows
         },
@@ -96,9 +98,9 @@ export function sqlEngine<C extends SqlCompiler>(opts: {
             const columns = Object.entries(root.schema).map(
                 ([col, dtype]) => `${quoteIdent(col)} ${compileDtype(dtype)}`,
             )
-            await driver.query(`CREATE TABLE ${table} (${columns.join(', ')})`, [], {})
+            await adapter.query(`CREATE TABLE ${table} (${columns.join(', ')})`, [], {})
             const { sql, params } = compile(root, compiler)
-            await driver.query(`INSERT INTO ${table} ${sql}`, params, {})
+            await adapter.query(`INSERT INTO ${table} ${sql}`, params, {})
         },
     }
 }

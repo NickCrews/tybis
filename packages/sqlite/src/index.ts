@@ -4,7 +4,7 @@ import {
     decodeRows,
     sqlEngine,
     sqliteSql,
-    type Driver,
+    type Adapter,
     type SqlCompiler,
     type SqlEngine,
 } from '@tybis/sql'
@@ -20,19 +20,19 @@ export function decodeSqlite(value: unknown, dtype: DataType): unknown {
 }
 
 /**
- * A driver for any client whose statements have a synchronous `all(...params)`:
+ * An adapter for any client whose statements have a synchronous `all(...params)`:
  * `DatabaseSync` from `node:sqlite`, `better-sqlite3` and `bun:sqlite`.
  *
  * @example
  * ```ts
  * import { DatabaseSync } from 'node:sqlite'
- * const engine = sqliteEngine(syncPrepareDriver(new DatabaseSync(':memory:')))
+ * const engine = sqliteEngine(syncPrepareAdapter(new DatabaseSync(':memory:')))
  * ```
  */
-export function syncPrepareDriver(
+export function syncPrepareAdapter(
     db: { prepare(sql: string): { all(...params: any[]): unknown[] } },
     opts: { name?: string } = {},
-): Driver {
+): Adapter {
     return {
         name: opts.name ?? 'sync',
         async query(sql, params, schema) {
@@ -42,17 +42,17 @@ export function syncPrepareDriver(
 }
 
 /**
- * A driver for `@libsql/client`, for a local file, an in-memory database or a remote one.
+ * An adapter for `@libsql/client`, for a local file, an in-memory database or a remote one.
  *
  * @example
  * ```ts
  * import { createClient } from '@libsql/client'
- * const engine = sqliteEngine(libsqlDriver(createClient({ url: ':memory:' })))
+ * const engine = sqliteEngine(libsqlAdapter(createClient({ url: ':memory:' })))
  * ```
  */
-export function libsqlDriver(client: {
+export function libsqlAdapter(client: {
     execute(stmt: { sql: string; args: any[] }): Promise<{ rows: ArrayLike<unknown> }>
-}): Driver {
+}): Adapter {
     return {
         name: 'libsql',
         async query(sql, params, schema) {
@@ -63,16 +63,16 @@ export function libsqlDriver(client: {
 }
 
 /**
- * An engine that compiles with `sqliteSql`, or `opts.compiler`, and runs on SQLite with `driver`.
+ * An engine that compiles with `sqliteSql`, or `opts.compiler`, and runs on SQLite with `adapter`.
  * Pass a compiler made with `extend(sqliteSql, ...)` to run queries that use other packages' ops.
  */
 export function sqliteEngine<C extends SqlCompiler = typeof sqliteSql>(
-    driver: Driver,
+    adapter: Adapter,
     opts: { compiler?: C } = {},
 ): SqlEngine<SupportedOf<C>> {
     return sqlEngine({
-        name: `sqlite/${driver.name}`,
+        name: `sqlite/${adapter.name}`,
         compiler: (opts.compiler ?? sqliteSql) as C,
-        driver,
+        adapter,
     })
 }

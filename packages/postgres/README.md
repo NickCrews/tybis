@@ -5,15 +5,15 @@ Runs tybis queries on Postgres, with a client you construct. tybis depends on no
 ```typescript
 import { PGlite } from '@electric-sql/pglite'
 import { execute } from '@tybis/core'
-import { pgliteDriver, postgresEngine } from '@tybis/postgres'
+import { pgliteAdapter, postgresEngine } from '@tybis/postgres'
 
-const rows = await execute(query, postgresEngine(pgliteDriver(new PGlite())))
+const rows = await execute(query, postgresEngine(pgliteAdapter(new PGlite())))
 ```
 
-- `pgliteDriver(db)`: a `PGlite` database.
-- `pgDriver(client)`: a `Client` or `Pool` from `pg`. It has the same shape as a PGlite database, but `pg`
-  returns dates at local midnight, so use the driver that matches the client.
-- `postgresJsDriver(sql)`: the `sql` function of postgres.js.
-- `postgresEngine(driver, { compiler? })`: compiles with `postgresSql`, or a compiler extended from it.
+- `pgliteAdapter(db)`: a `PGlite` database.
+- `pgAdapter(client)`: a `Client` or `Pool` from `pg`. It has the same shape as a PGlite database, but `pg`
+  returns dates at local midnight, so use the adapter that matches the client.
+- `postgresJsAdapter(sql)`: the `sql` function of postgres.js.
+- `postgresEngine(adapter, { compiler? })`: compiles with `postgresSql`, or a compiler extended from it.
 
 Depends on [`@tybis/core`](../core) and [`@tybis/sql`](../sql).

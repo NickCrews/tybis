@@ -4,7 +4,7 @@ import {
     decodeRows,
     duckdbSql,
     sqlEngine,
-    type Driver,
+    type Adapter,
     type SqlCompiler,
     type SqlEngine,
 } from '@tybis/sql'
@@ -19,21 +19,21 @@ export function decodeDuckdb(value: unknown, dtype: DataType): unknown {
 }
 
 /**
- * A driver for a `DuckDBConnection` from `@duckdb/node-api`.
+ * An adapter for a `DuckDBConnection` from `@duckdb/node-api`.
  *
  * @example
  * ```ts
  * import { DuckDBInstance } from '@duckdb/node-api'
  * const conn = await (await DuckDBInstance.create(':memory:')).connect()
- * const engine = duckdbEngine(nodeApiDriver(conn))
+ * const engine = duckdbEngine(nodeApiAdapter(conn))
  * ```
  */
-export function nodeApiDriver(conn: {
+export function nodeApiAdapter(conn: {
     runAndReadAll(
         sql: string,
         values?: any[],
     ): Promise<{ getRowObjectsJS(): Record<string, unknown>[] }>
-}): Driver {
+}): Adapter {
     return {
         name: 'node-api',
         async query(sql, params, schema) {
@@ -46,7 +46,7 @@ export function nodeApiDriver(conn: {
 /**
  * Decode a value from duckdb-wasm, which returns Apache Arrow values: dates and timestamps as
  * milliseconds since the epoch, times as a `bigint` of microseconds since midnight, and 64-bit
- * integers as `bigint`. Intervals arrive as text: see {@link wasmDriver}.
+ * integers as `bigint`. Intervals arrive as text: see {@link wasmAdapter}.
  */
 export function decodeDuckdbWasm(value: unknown, dtype: DataType): unknown {
     if (
@@ -58,7 +58,7 @@ export function decodeDuckdbWasm(value: unknown, dtype: DataType): unknown {
     return decodeCommon(value, dtype, { dates: 'utc' })
 }
 
-/** The part of an Apache Arrow `Table` that {@link wasmDriver} reads. */
+/** The part of an Apache Arrow `Table` that {@link wasmAdapter} reads. */
 interface ArrowRows {
     readonly schema: { readonly fields: readonly { name: string; type: { scale?: unknown } }[] }
     toArray(): { toJSON(): Record<string, unknown> }[]
@@ -87,11 +87,11 @@ function arrowRows(table: ArrowRows): Record<string, unknown>[] {
 }
 
 /**
- * A driver for a duckdb-wasm connection: an `AsyncDuckDBConnection` in the browser, or the
+ * An adapter for a duckdb-wasm connection: an `AsyncDuckDBConnection` in the browser, or the
  * `DuckDBConnection` of its blocking Node build.
  *
  * duckdb-wasm returns results as Apache Arrow tables, and apache-arrow cannot read DuckDB's
- * intervals: it gives `1 year 2 months 3 days` as `[1, 2]`. So the driver casts each interval
+ * intervals: it gives `1 year 2 months 3 days` as `[1, 2]`. So the adapter casts each interval
  * column of a query's result to text, in SQL, and decodes the text. It also scales decimals,
  * which Arrow gives as unscaled digits.
  *
@@ -99,12 +99,12 @@ function arrowRows(table: ArrowRows): Record<string, unknown>[] {
  * ```ts
  * import * as duckdb from '@duckdb/duckdb-wasm'
  * const conn = await db.connect() // an AsyncDuckDB, instantiated
- * const engine = duckdbEngine(wasmDriver(conn))
+ * const engine = duckdbEngine(wasmAdapter(conn))
  * ```
  */
-export function wasmDriver(conn: {
+export function wasmAdapter(conn: {
     prepare(sql: string): PromiseLike<WasmStatement> | WasmStatement
-}): Driver {
+}): Adapter {
     return {
         name: 'wasm',
         async query(sql, params, schema) {
@@ -132,16 +132,16 @@ interface WasmStatement {
 }
 
 /**
- * An engine that compiles with `duckdbSql`, or `opts.compiler`, and runs on DuckDB with `driver`.
+ * An engine that compiles with `duckdbSql`, or `opts.compiler`, and runs on DuckDB with `adapter`.
  * Pass a compiler made with `extend(duckdbSql, ...)` to run queries that use other packages' ops.
  */
 export function duckdbEngine<C extends SqlCompiler = typeof duckdbSql>(
-    driver: Driver,
+    adapter: Adapter,
     opts: { compiler?: C } = {},
 ): SqlEngine<SupportedOf<C>> {
     return sqlEngine({
-        name: `duckdb/${driver.name}`,
+        name: `duckdb/${adapter.name}`,
         compiler: (opts.compiler ?? duckdbSql) as C,
-        driver,
+        adapter,
     })
 }

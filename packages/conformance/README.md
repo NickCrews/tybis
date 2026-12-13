@@ -30,8 +30,8 @@ A case is `passed`, `failed`, `unsupported` (the implementation does not claim i
 - `fileCases(dir)`: read the CSV and Parquet files in [`files`](files).
 - `fixtures`: the memTables the cases read.
 
-To check a SQL compiler against a real database, pair it with a driver:
-`sqlEngine({ name, compiler: myDialectSql, driver: nodeApiDriver(conn) })`.
+To check a SQL compiler against a real database, pair it with an adapter:
+`sqlEngine({ name, compiler: myDialectSql, adapter: nodeApiAdapter(conn) })`.
 
 The cases are TypeScript, in [`src/cases`](src/cases); read them for what each one expects. For
 implementations not written in TypeScript, the build writes them to `dist/cases.json`, exported as
