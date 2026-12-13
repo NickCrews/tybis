@@ -175,7 +175,7 @@ export const ANSI_RULES = [
         const parts: Sql[] = []
         const groups = Object.values(op.args.groupBy).map(v => c.compile(v))
         if (groups.length) parts.push(sqlf`PARTITION BY ${join(groups, ', ')}`)
-        const order = Object.values(op.args.orderBy).map((v, i) =>
+        const order = Object.values(op.args.sortBy).map((v, i) =>
             op.params.descending[i] ? sqlf`${c.compile(v)} DESC` : c.compile(v),
         )
         if (order.length) parts.push(sqlf`ORDER BY ${join(order, ', ')}`)

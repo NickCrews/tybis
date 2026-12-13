@@ -419,11 +419,11 @@ export class BaseExpr<
     isNull() {
         return isNull(this)
     }
-    /** Sort descending, eg in a window's `orderBy`. */
+    /** Sort descending, eg in a window's `sortBy`. */
     desc(): SortKey<R> {
         return new SortKey(this.node, true)
     }
-    /** Sort ascending, eg in a window's `orderBy`. */
+    /** Sort ascending, eg in a window's `sortBy`. */
     asc(): SortKey<R> {
         return new SortKey(this.node, false)
     }
@@ -448,19 +448,19 @@ export class BaseExpr<
         return wrap(InSubquery.make({ value: this.node, source: rel.node }, {})) as any
     }
     /**
-     * Evaluate this aggregate over each row's window instead of reducing the rows. Without `orderBy` it is the
-     * aggregate of the whole group; with `orderBy` it is a running aggregate up to the row's peers.
+     * Evaluate this aggregate over each row's window instead of reducing the rows. Without `sortBy` it is the
+     * aggregate of the whole group; with `sortBy` it is a running aggregate up to the row's peers.
      * The result is only allowed in `derive()`.
      *
      * @example
      * ```ts
-     * r.amount.sum().over({ groupBy: [r.customer_id], orderBy: [r.day] })
+     * r.amount.sum().over({ groupBy: [r.customer_id], sortBy: [r.day] })
      * ```
      */
     over<
         E extends AnyExpr,
         const P extends readonly AnyExpr[] = [],
-        const O extends readonly OrderKey[] = [],
+        const O extends readonly SortKeyInput[] = [],
     >(
         this: E & AggregateOnly<ReqOf<E>>,
         spec: WindowSpec<P, O> = {},
@@ -474,19 +474,19 @@ export class BaseExpr<
     }
 }
 
-/** An expression with a sort direction, for a window's `orderBy`. Create with `expr.desc()` or `expr.asc()`. */
+/** An expression with a sort direction, for a window's `sortBy`. Create with `expr.desc()` or `expr.asc()`. */
 export class SortKey<R extends string = string> {
     constructor(
         readonly node: ValueNode<DataType, DataShape, R>,
         readonly descending: boolean,
     ) {}
 }
-/** A window ordering key: an expression (ascending) or a {@link SortKey}. */
-export type OrderKey = AnyExpr | SortKey
-/** The rows a window function sees for each row: those with the same `groupBy` values, in `orderBy` order. */
-export interface WindowSpec<P extends readonly AnyExpr[], O extends readonly OrderKey[]> {
+/** A window sort key: an expression (ascending) or a {@link SortKey}. */
+export type SortKeyInput = AnyExpr | SortKey
+/** The rows a window function sees for each row: those with the same `groupBy` values, sorted by `sortBy`. */
+export interface WindowSpec<P extends readonly AnyExpr[], O extends readonly SortKeyInput[]> {
     readonly groupBy?: P
-    readonly orderBy?: O
+    readonly sortBy?: O
 }
 /** The requirements of a window over a function with requirements `F`. */
 export type WindowReq<
@@ -858,7 +858,7 @@ export function random(): Built<
 /** Op definition of a window: a function evaluated over each row's group. Build with `aggregate.over()`. */
 export const Window = defineOp({
     kind: 'window',
-    slots: { func: 'value', groupBy: 'values', orderBy: 'values' },
+    slots: { func: 'value', groupBy: 'values', sortBy: 'values' },
     type: ({ func }, _p: { descending: readonly boolean[] }) => ({
         dtype: func.dtype,
         dshape: 'columnar' as DataShape,
@@ -873,16 +873,19 @@ export const Window = defineOp({
 })
 const toRecord = (nodes: readonly ValueNode[]) =>
     Object.fromEntries(nodes.map((n, i) => [String(i), n]))
-function windowOf(func: ValueNode, spec: WindowSpec<readonly AnyExpr[], readonly OrderKey[]>): any {
-    const order = spec.orderBy ?? []
+function windowOf(
+    func: ValueNode,
+    spec: WindowSpec<readonly AnyExpr[], readonly SortKeyInput[]>,
+): any {
+    const sort = spec.sortBy ?? []
     return wrap(
         Window.make(
             {
                 func,
                 groupBy: toRecord((spec.groupBy ?? []).map(e => e.node)),
-                orderBy: toRecord(order.map(k => k.node)),
+                sortBy: toRecord(sort.map(k => k.node)),
             },
-            { descending: order.map(k => k instanceof SortKey && k.descending) },
+            { descending: sort.map(k => k instanceof SortKey && k.descending) },
         ),
     )
 }
@@ -905,14 +908,14 @@ export const Rank = ranking('rank', "The row's rank in its window, with gaps aft
 /** Op definition of `DENSE_RANK()`. Build with {@link denseRank}. */
 export const DenseRank = ranking('dense_rank', "The row's rank in its window, without gaps")
 
-/** A ranking function. It has no value until `.over()` gives it a window, whose `orderBy` it requires. */
+/** A ranking function. It has no value until `.over()` gives it a window, whose `sortBy` it requires. */
 export interface RankingFunction<K extends string> {
     over<
-        const O extends readonly [OrderKey, ...OrderKey[]],
+        const O extends readonly [SortKeyInput, ...SortKeyInput[]],
         const P extends readonly AnyExpr[] = [],
     >(spec: {
         readonly groupBy?: P
-        readonly orderBy: O
+        readonly sortBy: O
     }): Expr<'int', 'columnar', WindowReq<K | DtReq<'int'>, P, O>, false>
 }
 const rankingFn = <K extends string>(def: DefinedOp<K, {}, NoParams, any>): RankingFunction<K> => ({
@@ -923,7 +926,7 @@ const rankingFn = <K extends string>(def: DefinedOp<K, {}, NoParams, any>): Rank
  *
  * @example
  * ```ts
- * rowNumber().over({ groupBy: [r.customer_id], orderBy: [r.amount.desc()] })
+ * rowNumber().over({ groupBy: [r.customer_id], sortBy: [r.amount.desc()] })
  * ```
  */
 export const rowNumber = () => rankingFn(RowNumber)

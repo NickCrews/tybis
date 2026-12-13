@@ -150,15 +150,15 @@ describe('u11: joins, subqueries and window functions', () => {
     it('windows: aggregates and ranking functions over a window', async () => {
         const q = o.derive(r => ({
             customer_total: r.amount.sum().over({ groupBy: [r.customer_id] }),
-            running_total: r.amount.sum().over({ groupBy: [r.customer_id], orderBy: [r.day] }),
-            rnk: rank().over({ groupBy: [r.customer_id], orderBy: [r.amount.desc()] }),
+            running_total: r.amount.sum().over({ groupBy: [r.customer_id], sortBy: [r.day] }),
+            rnk: rank().over({ groupBy: [r.customer_id], sortBy: [r.amount.desc()] }),
             pos: rowNumber().over({
                 groupBy: [r.customer_id],
-                orderBy: [r.amount.desc(), r.order_id],
+                sortBy: [r.amount.desc(), r.order_id],
             }),
         }))
         await both(q, expected.windows, [orders])
-        // @ts-expect-error — a ranking function requires orderBy
+        // @ts-expect-error — a ranking function requires sortBy
         void (() => rowNumber().over({ groupBy: [] }))
     })
 

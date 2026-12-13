@@ -49,7 +49,7 @@ const std = (x: ty.IVExpr<ty.DTFloat<64>>) =>
     )
 const overGroup = (agg: ty.IVExpr, key: ty.IVExpr) =>
     ty.vOpToVExpr<ty.DTFloat<64>, 'columnar', '@stats/std' | 'window'>(
-        ty.ops.Window.make({ func: agg.toOp(), groupBy: [key.toOp()], orderBy: [] }) as ty.IVOp<
+        ty.ops.Window.make({ func: agg.toOp(), groupBy: [key.toOp()], sortBy: [] }) as ty.IVOp<
             ty.DTFloat<64>,
             'columnar'
         >,
@@ -130,15 +130,15 @@ describe('u11: joins, subqueries and window functions', () => {
     it('windows: aggregates and ranking functions over a window', async () => {
         const q = o.derive(r => ({
             customer_total: r.amount.sum().over({ groupBy: r.customer_id }),
-            running_total: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.day }),
-            rnk: ty.rank().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
+            running_total: r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.day }),
+            rnk: ty.rank().over({ groupBy: r.customer_id, sortBy: r.amount.desc() }),
             pos: ty.rowNumber().over({
                 groupBy: r.customer_id,
-                orderBy: [r.amount.desc(), r.order_id],
+                sortBy: [r.amount.desc(), r.order_id],
             }),
         }))
         await both(q, expected.windows, [orders])
-        // @ts-expect-error a ranking function requires orderBy
+        // @ts-expect-error a ranking function requires sortBy
         void (() => ty.rowNumber().over({ groupBy: [] }))
     })
 

@@ -129,7 +129,7 @@ function wrap<T>(op: IVOp): T {
 // ---------------------------------------------------------------------------
 
 type GroupKey = IVExpr<DataType, 'columnar'>
-type OrderKey = SortExpr<string> | IVExpr<DataType, 'columnar'>
+type SortKeyInput = SortExpr<string> | IVExpr<DataType, 'columnar'>
 type OneOrMany<T> = T | readonly T[]
 
 /** The tokens of a window spec's keys. */
@@ -137,26 +137,27 @@ type KeysReq<K> = K extends readonly (infer E)[] ? ReqOf<E> : ReqOf<K>
 
 /**
  * The rows a window function sees for each row: those with the same `groupBy` values
- * (every row when omitted), ordered by `orderBy`. `groupBy` is SQL's `PARTITION BY`.
+ * (every row when omitted), sorted by `sortBy`. `groupBy` is SQL's `PARTITION BY`;
+ * `sortBy` is its `ORDER BY`.
  */
 export interface WindowSpec<
     P extends OneOrMany<GroupKey> = OneOrMany<GroupKey>,
-    O extends OneOrMany<OrderKey> = OneOrMany<OrderKey>,
+    O extends OneOrMany<SortKeyInput> = OneOrMany<SortKeyInput>,
 > {
     groupBy?: P
-    orderBy?: O
+    sortBy?: O
 }
 
 /** What `.over()` adds to an aggregate. */
 export interface Windowable<DT extends DataType, R extends string> {
     /**
      * Evaluate this aggregate over each row's window instead of reducing the rows: one value
-     * per row. Without `orderBy` it is the aggregate of the whole group; with `orderBy` it
+     * per row. Without `sortBy` it is the aggregate of the whole group; with `sortBy` it
      * is a running aggregate up to and including the row's peers.
      * @example r.amount.sum().over({ groupBy: r.customer_id })
-     * @example r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at })
+     * @example r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.placed_at })
      */
-    over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<OrderKey> = never>(
+    over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<SortKeyInput> = never>(
         spec?: WindowSpec<P, O>,
     ): VExpr<DT, 'columnar', R | 'window' | KeysReq<P> | KeysReq<O>>
 }
@@ -174,7 +175,7 @@ function windowOp(func: IVOp, spec: WindowSpec = {}): ops.WindowOp {
     return ops.Window.make({
         func,
         groupBy: list(spec.groupBy).map(e => e.toOp()),
-        orderBy: list(spec.orderBy).map(k =>
+        sortBy: list(spec.sortBy).map(k =>
             k instanceof SortExpr
                 ? k.toOp()
                 : ops.SortKey.make({ operand: k.toOp(), direction: 'asc' }),
@@ -191,10 +192,10 @@ function aggregate<T>(op: IVOp): T {
 
 type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
 
-/** A ranking function. It has a value only over a window, which must have an `orderBy`. */
+/** A ranking function. It has a value only over a window, which must have an `sortBy`. */
 export interface RankingFunction<K extends string> {
-    over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<OrderKey> = never>(
-        spec: WindowSpec<P, O> & { orderBy: O },
+    over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<SortKeyInput> = never>(
+        spec: WindowSpec<P, O> & { sortBy: O },
     ): NumericExpr<NonNullInt64, 'columnar', K | 'window' | 'dtype:int' | KeysReq<P> | KeysReq<O>>
 }
 
@@ -204,7 +205,7 @@ function rankingFunction<K extends string>(def: { make(args: {}): IVOp }): Ranki
 
 /**
  * The row's position in its window, from 1. Ties are numbered in an unspecified order.
- * @example ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.placed_at.desc() })
+ * @example ty.rowNumber().over({ groupBy: r.customer_id, sortBy: r.placed_at.desc() })
  */
 export function rowNumber(): RankingFunction<'row_number'> {
     return rankingFunction(ops.RowNumber)
@@ -212,7 +213,7 @@ export function rowNumber(): RankingFunction<'row_number'> {
 
 /**
  * The row's rank in its window: ties share a rank, and the next rank skips (1, 1, 3).
- * @example ty.rank().over({ orderBy: r.amount.desc() })
+ * @example ty.rank().over({ sortBy: r.amount.desc() })
  */
 export function rank(): RankingFunction<'rank'> {
     return rankingFunction(ops.Rank)

@@ -154,10 +154,10 @@ describe('window functions', () => {
 
     it('one step per windowed derivation', () => {
         const q = events.derive(r => ({
-            rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
-            rk: ty.rank().over({ orderBy: r.amount.desc() }),
+            rn: ty.rowNumber().over({ groupBy: r.customer_id, sortBy: r.placed_at }),
+            rk: ty.rank().over({ sortBy: r.amount.desc() }),
             total: r.amount.sum().over({ groupBy: r.customer_id }),
-            running: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
+            running: r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.placed_at }),
             n: ty.count().over(),
             doubled: r.amount.mul(2),
         }))
@@ -175,7 +175,7 @@ describe('window functions', () => {
     it('top N per group', () => {
         const q = events
             .derive(r => ({
-                rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
+                rn: ty.rowNumber().over({ groupBy: r.customer_id, sortBy: r.amount.desc() }),
             }))
             .filter(r => r.rn.le(2))
         expect(toPrql(q)).toMatchInlineSnapshot(`
@@ -187,7 +187,7 @@ describe('window functions', () => {
 
     it('rejects a window inside an expression', () => {
         const q = events.derive(r => ({
-            rn: ty.rowNumber().over({ orderBy: r.amount }),
+            rn: ty.rowNumber().over({ sortBy: r.amount }),
             share: r.amount.div(r.amount.sum().over()),
         }))
         expect(() => toPrql(q)).toThrow(

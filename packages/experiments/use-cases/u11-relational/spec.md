@@ -21,7 +21,7 @@ orders.filter(r => r.customer_id.isIn(customers.select('id')))
 
 orders.derive(r => ({
     customer_total: r.amount.sum().over({ groupBy: [r.customer_id] }),
-    rn: rowNumber().over({ groupBy: [r.customer_id], orderBy: [r.amount.desc()] }),
+    rn: rowNumber().over({ groupBy: [r.customer_id], sortBy: [r.amount.desc()] }),
 }))
 ```
 
@@ -41,8 +41,8 @@ orders.derive(r => ({
    column is a type error; more than one possible row is an error when it is built. The
    value is nullable.
 6. **`IN` subquery.** `x.isIn(rel)` with a one-column relation.
-7. **Windows.** Aggregates take `.over({ groupBy, orderBy })`; ranking functions
-   require `orderBy` in their type.
+7. **Windows.** Aggregates take `.over({ groupBy, sortBy })`; ranking functions
+   require `sortBy` in their type.
 8. **Context validity.** An aggregate without `.over()` in `derive()` or `filter()`, a
    window in `filter()`, and a window in `agg()` are type errors, and are rejected at
    runtime too. A 3rd-party aggregate gets the same checks by declaring that it reduces

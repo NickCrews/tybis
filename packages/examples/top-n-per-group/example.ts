@@ -10,8 +10,8 @@ const orders = ty.table('orders', {
 // Each customer's two largest orders, with the customer's running total.
 const topOrders = orders
     .derive(r => ({
-        rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
-        running_total: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
+        rn: ty.rowNumber().over({ groupBy: r.customer_id, sortBy: r.amount.desc() }),
+        running_total: r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.placed_at }),
     }))
     .filter(r => r.rn.le(2))
 

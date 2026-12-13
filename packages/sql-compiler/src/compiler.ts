@@ -228,7 +228,7 @@ export const ANSI_RULES = [
     sqlKit.on(ops.DenseRank, () => ['DENSE_RANK()']),
     sqlKit.on(ops.Window, (op, c) => {
         const spec: Sql[] = []
-        const { groupBy, orderBy } = op.args
+        const { groupBy, sortBy } = op.args
         if (groupBy.length > 0) {
             spec.push(
                 f`PARTITION BY ${joinSql(
@@ -237,10 +237,10 @@ export const ANSI_RULES = [
                 )}`,
             )
         }
-        if (orderBy.length > 0) {
+        if (sortBy.length > 0) {
             spec.push(
                 f`ORDER BY ${joinSql(
-                    orderBy.map(o => c.compile(o)),
+                    sortBy.map(o => c.compile(o)),
                     ', ',
                 )}`,
             )

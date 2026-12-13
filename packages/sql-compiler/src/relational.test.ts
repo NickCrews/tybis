@@ -186,13 +186,13 @@ describe('window functions', () => {
 
     it('ranking and windowed aggregates in derive', () => {
         const q = events.derive(r => ({
-            rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
-            rk: ty.rank().over({ orderBy: r.amount.desc() }),
+            rn: ty.rowNumber().over({ groupBy: r.customer_id, sortBy: r.placed_at }),
+            rk: ty.rank().over({ sortBy: r.amount.desc() }),
             dr: ty
                 .denseRank()
-                .over({ orderBy: [r.amount.desc(), r.placed_at.asc({ nulls: 'last' })] }),
+                .over({ sortBy: [r.amount.desc(), r.placed_at.asc({ nulls: 'last' })] }),
             total: r.amount.sum().over({ groupBy: r.customer_id }),
-            running: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
+            running: r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.placed_at }),
             n: ty.count().over(),
         }))
         expect(both(q)).toMatchInlineSnapshot(`
@@ -215,7 +215,7 @@ describe('window functions', () => {
     it('filtering on a window value reads it from a CTE (top N per group)', () => {
         const q = events
             .derive(r => ({
-                rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
+                rn: ty.rowNumber().over({ groupBy: r.customer_id, sortBy: r.amount.desc() }),
             }))
             .filter(r => r.rn.le(2))
         expect(both(q).duckdb).toMatchInlineSnapshot(
@@ -252,7 +252,7 @@ describe('window functions', () => {
         const q = events
             .groupBy({ customer_id: true })
             .agg(r => ({ spent: r.amount.sum() }))
-            .derive(r => ({ rk: ty.rank().over({ orderBy: r.spent.desc() }) }))
+            .derive(r => ({ rk: ty.rank().over({ sortBy: r.spent.desc() }) }))
         expect(both(q).duckdb).toMatchInlineSnapshot(
             `"WITH _cte_0 AS (SELECT "customer_id", SUM("amount") AS "spent" FROM "events" GROUP BY "customer_id") SELECT *, RANK() OVER (ORDER BY "spent" DESC) AS "rk" FROM _cte_0"`,
         )
