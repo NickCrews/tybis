@@ -171,7 +171,7 @@ function inferDtypeFromJsChecked(value: unknown, column: string): DataType {
         return inferDtypeFromJs(value)
     }
     throw new Error(
-        `memTable() column '${column}' has a ${typeof value} value, whose dtype cannot be inferred; pass a schema`,
+        `memTable() column '${column}' has a value of JS type ${typeof value}, whose dtype cannot be inferred; pass a schema`,
     )
 }
 
