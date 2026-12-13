@@ -408,6 +408,13 @@ describe('PrqlCompiler — numeric ops', () => {
         y: 'float64',
     })
 
+    it('compiles a 100000-deep chain of additions', () => {
+        // Starting from an addition gives `e` the type every later addition has.
+        let e = table.cols.x.add(table.cols.y)
+        for (let i = 1; i < 100_000; i++) e = e.add(table.cols.y)
+        expect(compile(e).split(' + ')).toHaveLength(100_001)
+    })
+
     it('addition columnar + scalar', () => {
         const q = table.derive(r => ({ result: r.x.add(5) }))
         expect(toPrql(q)).toMatchInlineSnapshot(`
