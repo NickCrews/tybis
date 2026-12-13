@@ -38,114 +38,117 @@ See [docs/architecture.md](docs/architecture.md) for how the layers fit together
 
 Tybis provides:
 
-- **A plain-data IR for relational queries.**
-  Every query is a tree of frozen objects (`{ kind, args }` plus a dtype or schema)
-  that you can inspect, rewrite, or store with `JSON.stringify`.
-  Ops are declared with `defineVOp` and `defineROp`, so third-party packages can add their own.
-  Each op definition's `make` builds a node:
+- [A JSON-serializable IR for relational queries](#the-ir)
+- [A typed, chainable dataframe API that builds the IR](#the-dataframe-api)
+- [Extensible compilers to SQL, PRQL, and other targets](#compilers)
 
-    ```typescript
-    import * as ty from '@tybis/core'
-    const { From, Filter, Gt, ColRef, FloatLiteral } = ty.ops
+## The IR
 
-    const float64 = ty.dtype('float64')
-    const penguinsTable = From.make({
-        path: ['penguins'],
-        schema: { species: ty.dtype('string'), bill_length_mm: float64 },
-    })
-    const longBills = Filter.make({
-        source: penguinsTable,
-        // Nodes don't track dtypes statically, so the boolean condition needs a cast.
-        condition: Gt.make({
-            left: ColRef.make({ name: 'bill_length_mm', dtype: float64 }),
-            right: FloatLiteral.make({ value: 40, dtype: float64 }),
-        }) as ty.IVOp<ty.DTBoolean>,
-    })
-    // {
-    //   kind: 'filter',
-    //   schema: { species: { typecode: 'string', ... }, bill_length_mm: { typecode: 'float', size: 64, ... } },
-    //   args: {
-    //     source: { kind: 'from', args: { path: ['penguins'], ... }, ... },
-    //     condition: {
-    //       kind: 'gt',
-    //       dtype: { typecode: 'boolean', nullable: true },
-    //       args: {
-    //         left: { kind: 'col_ref', args: { name: 'bill_length_mm', ... }, ... },
-    //         right: { kind: 'float_literal', args: { value: 40, ... }, ... },
-    //       },
-    //       ...
-    //     },
-    //   },
-    // }
-    ```
+Every query is a tree of frozen objects (`{ kind, args }` plus a dtype or schema)
+that you can inspect, rewrite, or store with `JSON.stringify`.
+Ops are declared with `defineVOp` and `defineROp`, so third-party packages can add their own.
+Each op definition's `make` builds a node:
 
-- **A typed, chainable dataframe API, inspired by [PRQL](https://prql-lang.org/).**
-  It builds the same IR, and tracks the schema, dtypes, and ops of every relation at compile time:
-  rename a column and the type checker lists every place that needs updating.
-  This builds exactly the `longBills` tree above:
+```typescript
+import * as ty from '@tybis/core'
+const { From, Filter, Gt, ColRef, FloatLiteral } = ty.ops
 
-    ```typescript
-    const penguins = ty.table('penguins', { species: 'string', bill_length_mm: 'float64' })
-    const query = penguins.filter(r => r.bill_length_mm.gt(40))
-    ```
+const float64 = ty.dtype('float64')
+const penguinsTable = From.make({
+    path: ['penguins'],
+    schema: { species: ty.dtype('string'), bill_length_mm: float64 },
+})
+const longBills = Filter.make({
+    source: penguinsTable,
+    // Nodes don't track dtypes statically, so the boolean condition needs a cast.
+    condition: Gt.make({
+        left: ColRef.make({ name: 'bill_length_mm', dtype: float64 }),
+        right: FloatLiteral.make({ value: 40, dtype: float64 }),
+    }) as ty.IVOp<ty.DTBoolean>,
+})
+// {
+//   kind: 'filter',
+//   schema: { species: { typecode: 'string', ... }, bill_length_mm: { typecode: 'float', size: 64, ... } },
+//   args: {
+//     source: { kind: 'from', args: { path: ['penguins'], ... }, ... },
+//     condition: {
+//       kind: 'gt',
+//       dtype: { typecode: 'boolean', nullable: true },
+//       args: {
+//         left: { kind: 'col_ref', args: { name: 'bill_length_mm', ... }, ... },
+//         right: { kind: 'float_literal', args: { value: 40, ... }, ... },
+//       },
+//       ...
+//     },
+//   },
+// }
+```
 
-- **Compilers as values.**
-  A compiler is a list of rules, one per op, plus lowering passes.
-  Tybis ships compilers to SQL (DuckDB, Postgres, MySQL, SQLite) and PRQL, in dependency-free TypeScript that runs anywhere.
-  Derive one with `extend()` to add ops or change a dialect, or write one for a new target:
+## The dataframe API
 
-    ```typescript
-    const repr = ty.ruleKit<string, {}>()
-    const reprCompiler = repr.compiler({
-        name: 'repr',
-        options: {},
-        dtypes: ty.ALL_TYPECODES,
-        rules: [
-            repr.on(ty.ops.From, op => op.args.path.join('.')),
-            repr.on(
-                ty.ops.Filter,
-                (op, c) => `${c.compile(op.args.source)} | filter ${c.compile(op.args.condition)}`,
-            ),
-            repr.on(
-                ty.ops.Gt,
-                (op, c) => `${c.compile(op.args.left)} > ${c.compile(op.args.right)}`,
-            ),
-            repr.on(ty.ops.ColRef, op => op.args.name),
-            repr.on(ty.ops.FloatLiteral, op => String(op.args.value)),
-        ],
-    })
-    ty.compile(query, reprCompiler)
-    // 'penguins | filter bill_length_mm > 40'
-    ```
+The dataframe API, inspired by [PRQL](https://prql-lang.org/), builds the same IR, and tracks the schema, dtypes, and ops of every relation at compile time:
+rename a column and the type checker lists every place that needs updating.
+This builds exactly the `longBills` tree above:
 
-    The same query with the built-in SQLite compiler:
-
-    ```typescript
-    import { toSql } from '@tybis/sql'
-
-    toSql(query, 'sqlite')
-    // { sql: 'SELECT * FROM "penguins" WHERE "bill_length_mm" > 40', params: [] }
-    ```
-
-    Because the dataframe API tracks which ops and dtypes a query uses, passing a query to a compiler
-    that cannot handle it is a type error. `reprCompiler` has no rule for `eq`:
-
-    ```typescript
-    ty.compile(
-        penguins.filter(r => r.species.eq('Adelie')),
-        reprCompiler,
-    )
-    // error: ... '{ error: "cannot compile: string_literal" | "cannot compile: eq"; }'
-    ```
-
-- **Escape hatches** for what tybis doesn't cover.
-
-Tybis has no DDL or DML (`INSERT`, `CREATE TABLE`): it covers the equivalent of `SELECT`.
-You can embed its output in your own statements, eg `` `CREATE TABLE big AS ${toSql(penguins.filter(r => r.bill_length_mm.gt(40))).sql}` ``.
+```typescript
+const penguins = ty.table('penguins', { species: 'string', bill_length_mm: 'float64' })
+const query = penguins.filter(r => r.bill_length_mm.gt(40))
+```
 
 Try it in the [playground](https://nickcrews.github.io/tybis/).
+The full reference, from `table()` through joins, subqueries and window functions, is in
+[docs/dataframe-api.md](docs/dataframe-api.md).
 
-## Example
+## Compilers
+
+A compiler is a list of rules, one per op, plus lowering passes.
+Tybis ships compilers to SQL (DuckDB, Postgres, MySQL, SQLite) and PRQL, in dependency-free TypeScript that runs anywhere.
+Derive one with `extend()` to add ops or change a dialect, or write one for a new target:
+
+```typescript
+const repr = ty.ruleKit<string, {}>()
+const reprCompiler = repr.compiler({
+    name: 'repr',
+    options: {},
+    dtypes: ty.ALL_TYPECODES,
+    rules: [
+        repr.on(ty.ops.From, op => op.args.path.join('.')),
+        repr.on(
+            ty.ops.Filter,
+            (op, c) => `${c.compile(op.args.source)} | filter ${c.compile(op.args.condition)}`,
+        ),
+        repr.on(ty.ops.Gt, (op, c) => `${c.compile(op.args.left)} > ${c.compile(op.args.right)}`),
+        repr.on(ty.ops.ColRef, op => op.args.name),
+        repr.on(ty.ops.FloatLiteral, op => String(op.args.value)),
+    ],
+})
+ty.compile(query, reprCompiler)
+// 'penguins | filter bill_length_mm > 40'
+```
+
+The same query with the built-in SQLite compiler:
+
+```typescript
+import { toSql } from '@tybis/sql'
+
+toSql(query, 'sqlite')
+// { sql: 'SELECT * FROM "penguins" WHERE "bill_length_mm" > 40', params: [] }
+```
+
+Because the dataframe API tracks which ops and dtypes a query uses, passing a query to a compiler
+that cannot handle it is a type error. `reprCompiler` has no rule for `eq`:
+
+```typescript
+ty.compile(
+    penguins.filter(r => r.species.eq('Adelie')),
+    reprCompiler,
+)
+// error: ... '{ error: "cannot compile: string_literal" | "cannot compile: eq"; }'
+```
+
+For how compilers, rules and lowering passes work, see [docs/architecture.md](docs/architecture.md).
+
+## Longer example
 
 ```typescript
 import * as ty from '@tybis/core'
@@ -180,33 +183,10 @@ console.log(toSql(result).sql)
 
 (Output reformatted; `toSql` emits one line.)
 
-## Compiling
+## Limitations and non-goals
 
-```typescript
-import { toSql } from '@tybis/sql'
-import { toPrql } from '@tybis/prql'
-
-toSql(result) // DuckDB: { sql, params }
-toSql(result, 'sqlite') // or 'postgres', 'mysql'
-toPrql(result) // a PRQL string
-```
-
-Each compiler declares the ops and data types it supports, and each relation carries, in its static type,
-the ops and data types it uses. A relation that uses something a compiler lacks is a type error naming it:
-
-```typescript
-toPrql(customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)))
-// error: ... '{ error: "cannot compile: semi_join"; }'
-```
-
-Lower level, `compile(tree, compiler)` and `supports(tree, compiler)` from `@tybis/core` work with any compiler,
-and `extend(compiler, { name, rules })` derives a compiler with more or different rules.
-See [docs/architecture.md](docs/architecture.md).
-
-## Dataframe API
-
-The full reference, from `table()` through joins, subqueries and window functions, is in
-[docs/dataframe-api.md](docs/dataframe-api.md).
+Tybis has no DDL or DML (`INSERT`, `CREATE TABLE`): it covers the equivalent of `SELECT`.
+You can embed its output in your own statements, eg `` `CREATE TABLE big AS ${toSql(penguins.filter(r => r.bill_length_mm.gt(40))).sql}` ``.
 
 ## Repository layout
 
