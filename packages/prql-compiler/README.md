@@ -10,6 +10,6 @@ toPrql(query) // a PRQL string
 
 The PRQL compiler supports fewer ops than the SQL compilers (it has no semi- or anti-joins, for example).
 A query that uses an unsupported op is a type error naming it.
-`prqlCompiler` is the compiler value, for use with `compile`, `canCompile` and `extend` from `tybis`.
+`prqlCompiler` is the compiler value, for use with `compile`, `supports` and `extend` from `tybis`.
 
 Depends on [`tybis`](../tybis) and [`tybis-sql-compiler`](../sql-compiler).

@@ -1,4 +1,4 @@
-import type { CompileCheck, Relation, Schema } from '@tybis/core'
+import type { SupportCheck, Relation, Schema } from '@tybis/core'
 import { compile } from '@tybis/core'
 import { duckdbSql } from './dialects/duckdb.js'
 import { mysqlSql } from './dialects/mysql.js'
@@ -17,9 +17,9 @@ export {
     param,
 } from './types.js'
 export {
-    type SqlTarget,
+    type SqlSyntax,
     ANSI_RULES,
-    ANSI_TARGET,
+    ANSI_SYNTAX,
     SOURCE_ALIAS,
     duckdbReadParquet,
     duckdbTypeName,
@@ -50,7 +50,7 @@ export const DIALECTS = Object.keys(DIALECT_COMPILERS) as Dialect[]
  * compile it, eg a `parquetFile()` for SQLite, which cannot read files.
  */
 export function toSql<R extends string, D extends Dialect = 'duckdb'>(
-    relation: Relation<Schema, R> & CompileCheck<R, (typeof DIALECT_COMPILERS)[D]>,
+    relation: Relation<Schema, R> & SupportCheck<R, (typeof DIALECT_COMPILERS)[D]>,
     dialect: D = 'duckdb' as D,
 ): CompiledQuery {
     return compile(relation as Relation<Schema, string>, DIALECT_COMPILERS[dialect])

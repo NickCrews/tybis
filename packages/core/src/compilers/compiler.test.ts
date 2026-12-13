@@ -6,7 +6,7 @@ import { ColRef, Gt, Add } from '../value/ops.js'
 import { FloatLiteral, IntLiteral } from '../value/lit.js'
 import { col, lit } from '../value/expr.js'
 import { ALL_TYPECODES } from '../datatype.js'
-import { compile, canCompile, extend, ruleKit, type Lowering } from './rules.js'
+import { compile, supports, extend, ruleKit, type Lowering } from './rules.js'
 import type { ReqOf } from '../req.js'
 import type { DTFloat } from '../datatype.js'
 import type { Node } from '../ir.js'
@@ -19,12 +19,12 @@ const RULES = [
         (op, c) => `${c.compile(op.args.source)} | filter ${c.compile(op.args.condition)}`,
     ),
     repr.on(Gt, (op, c) => `${c.compile(op.args.left)} > ${c.compile(op.args.right)}`),
-    repr.on(ColRef, (op, c) => `${c.target.quote}${op.args.name}${c.target.quote}`),
+    repr.on(ColRef, (op, c) => `${c.options.quote}${op.args.name}${c.options.quote}`),
     repr.on(FloatLiteral, op => String(op.args.value)),
 ] as const
 const noTimestamps = repr.compiler({
     name: 'repr',
-    target: { quote: '' },
+    options: { quote: '' },
     dtypes: ['int', 'float', 'string', 'boolean'],
     rules: RULES,
 })
@@ -48,17 +48,17 @@ describe('compilers from rules', () => {
         const counted = ruleKit<string, {}, number>(out => out.length)
         const c = counted.compiler({
             name: 'len',
-            target: {},
+            options: {},
             dtypes: ALL_TYPECODES,
             rules: [counted.on(From, op => op.args.path.join('.'))],
         })
         expect(compile(nums, c)).toBe(4)
     })
 
-    it('extends a compiler with rules and a target without changing the base', () => {
+    it('extends a compiler with rules and options without changing the base', () => {
         const quoted = extend(noTimestamps, {
             name: 'repr+add',
-            target: { quote: '"' },
+            options: { quote: '"' },
             rules: [
                 repr.on(Add, (op, c) => `${c.compile(op.args.left)} + ${c.compile(op.args.right)}`),
             ],
@@ -93,7 +93,7 @@ describe('compilers from rules', () => {
         }
         const c = repr.compiler({
             name: 'no-take',
-            target: { quote: '' },
+            options: { quote: '' },
             dtypes: ['float'],
             rules: RULES,
             lowerings: [dropTake],
@@ -111,14 +111,14 @@ describe('compilers from rules', () => {
         )
     })
 
-    it('canCompile checks kinds and dtypes and narrows', () => {
+    it('supports checks kinds and dtypes and narrows', () => {
         const unknownReq = nums.filter(r => r.x.gt(1.5)) as Relation<{ x: DTFloat<64> }, string>
-        expect(canCompile(unknownReq, noTimestamps)).toBe(true)
-        expect(canCompile(nums.take(1), noTimestamps)).toBe(false)
-        expect(canCompile(events, noTimestamps)).toBe(false)
-        expect(canCompile(Take.make({ source: nums._op, n: 1 }), noTimestamps)).toBe(false)
+        expect(supports(unknownReq, noTimestamps)).toBe(true)
+        expect(supports(nums.take(1), noTimestamps)).toBe(false)
+        expect(supports(events, noTimestamps)).toBe(false)
+        expect(supports(Take.make({ source: nums._op, n: 1 }), noTimestamps)).toBe(false)
         expect(
-            canCompile(
+            supports(
                 IntLiteral.make({ value: 1, dtype: { typecode: 'int', size: 64, nullable: true } }),
                 noTimestamps,
             ),

@@ -1,5 +1,5 @@
 import { ops } from '@tybis/core'
-import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
+import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
 /**
@@ -7,7 +7,7 @@ import { f, param } from '../types.js'
  * and times as TEXT, its literals already have the right storage class, and
  * `CAST('2024-01-02' AS DATE)` would give 2024.
  */
-export const sqliteSql = sqlDialect('sqlite', { ...ANSI_TARGET, placeholder: () => '?' }, [
+export const sqliteSql = sqlDialect('sqlite', { ...ANSI_SYNTAX, placeholder: () => '?' }, [
     sqlKit.on(
         ops.Contains,
         (op, c) => f`instr(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,

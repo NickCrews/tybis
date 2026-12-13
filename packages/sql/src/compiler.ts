@@ -18,7 +18,7 @@ import { SqlSelect, planSql, sqlPlanner, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'
 
 /** What SQL rules may depend on besides the op: identifier quoting and parameter placeholders. */
-export interface SqlTarget {
+export interface SqlSyntax {
     /** The placeholder for the `n`th parameter, counting from 1: `$1` or `?`. */
     readonly placeholder: (n: number) => string
     /** Quote an identifier: `"name"` or `` `name` ``. */
@@ -30,8 +30,8 @@ export interface SqlTarget {
     readonly castType?: (dtype: DataType) => string | undefined
 }
 
-/** Resolve the parameters of `sql` into the target's placeholders. */
-export function finalize(sql: Sql, target: SqlTarget): CompiledQuery {
+/** Resolve the parameters of `sql` into the syntax's placeholders. */
+export function finalize(sql: Sql, syntax: SqlSyntax): CompiledQuery {
     const params: unknown[] = []
     let out = ''
     for (const frag of flattenSql(sql)) {
@@ -39,14 +39,14 @@ export function finalize(sql: Sql, target: SqlTarget): CompiledQuery {
             out += frag
         } else {
             params.push(frag.value)
-            out += target.placeholder(params.length)
+            out += syntax.placeholder(params.length)
         }
     }
     return { sql: out, params }
 }
 
 /**
- * Rule kit for SQL compilers: rules produce {@link Sql} and see a {@link SqlTarget}; compiling
+ * Rule kit for SQL compilers: rules produce {@link Sql} and see a {@link SqlSyntax}; compiling
  * returns a {@link CompiledQuery}. Use `sqlKit.on` to write rules for your own ops.
  *
  * @example
@@ -57,15 +57,15 @@ export function finalize(sql: Sql, target: SqlTarget): CompiledQuery {
  * })
  * ```
  */
-export const sqlKit = ruleKit<Sql, SqlTarget, CompiledQuery>(finalize)
+export const sqlKit = ruleKit<Sql, SqlSyntax, CompiledQuery>(finalize)
 
 /** ANSI quoting with `$n` placeholders. */
-export const ANSI_TARGET: SqlTarget = {
+export const ANSI_SYNTAX: SqlSyntax = {
     placeholder: n => `$${n}`,
     quoteIdent: name => `"${name.replace(/"/g, '""')}"`,
 }
 
-type SqlCtx = Ctx<Sql, SqlTarget>
+type SqlCtx = Ctx<Sql, SqlSyntax>
 
 const paren = (s: Sql): Sql => f`(${s})`
 
@@ -79,7 +79,7 @@ function infix(
 
 /** `expr AS alias`, or `expr` alone when it is already a reference to `alias`. */
 function aliasIfNeeded(expr: Sql, alias: string, c: SqlCtx): Sql {
-    const quoted = c.target.quoteIdent(alias)
+    const quoted = c.options.quoteIdent(alias)
     if (expr.length === 1 && expr[0] === quoted) return expr
     return f`${expr} AS ${[quoted]}`
 }
@@ -97,7 +97,7 @@ const JOIN_ALIAS = { left: 'l', right: 'r' } as const
 
 /** A table path as a quoted, dot-separated name. */
 function tableName(path: TablePath, c: SqlCtx): string {
-    return path.map(part => c.target.quoteIdent(part)).join('.')
+    return path.map(part => c.options.quoteIdent(part)).join('.')
 }
 
 /** The table that `level` reads and does nothing else to, which can be referenced by its name. */
@@ -125,7 +125,7 @@ function inputsOf(level: SqlSelectOp): SqlSelectOp[] {
 /** One SELECT statement; `ref` names an input: a table, or the CTE it was emitted as. */
 function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: SqlCtx): Sql {
     const { args } = level
-    const alias = (a: string) => c.target.quoteIdent(a)
+    const alias = (a: string) => c.options.quoteIdent(a)
     let from: string | Sql
     if (args.join) {
         const l = `${ref(args.joinLeft as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
@@ -154,7 +154,7 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
         const derived = new Set(Object.keys(args.derives))
         const shadows = args.sourceColumns.some(n => derived.has(n))
         const kept: Sql[] = shadows
-            ? args.sourceColumns.filter(n => !derived.has(n)).map(n => [c.target.quoteIdent(n)])
+            ? args.sourceColumns.filter(n => !derived.has(n)).map(n => [c.options.quoteIdent(n)])
             : [['*']]
         projection = joinSql([...kept, ...aliased(args.derives)], ', ')
     } else {
@@ -234,7 +234,7 @@ export const SOURCE_ALIAS = '_src'
 function emitMemTable(op: NodeOf<typeof ops.MemTable>, c: SqlCtx): Sql {
     const { schema, rows } = op.args
     const columns = Object.keys(schema)
-    const quote = c.target.quoteIdent
+    const quote = c.options.quoteIdent
     let selects: Sql[]
     if (rows.length === 0) {
         // Zero rows that still have the right column names.
@@ -262,7 +262,7 @@ function emitMemTable(op: NodeOf<typeof ops.MemTable>, c: SqlCtx): Sql {
 
 function castTypeOf(dtype: DataType, c: SqlCtx): string | undefined {
     if (dtype.typecode === 'null') return undefined
-    return c.target.castType?.(dtype)
+    return c.options.castType?.(dtype)
 }
 
 /** Quote a string as a SQL string literal, doubling single quotes. */
@@ -324,9 +324,9 @@ export const ANSI_RULES = [
     sqlKit.on(ops.From, (op, c) => [tableName(op.args.path, c)]),
     sqlKit.on(ops.MemTable, emitMemTable),
     sqlKit.on(ops.ColRef, (op, c) => {
-        const col = c.target.quoteIdent(op.args.name)
+        const col = c.options.quoteIdent(op.args.name)
         const side = op.args.side
-        return side ? [`${c.target.quoteIdent(JOIN_ALIAS[side])}.${col}`] : [col]
+        return side ? [`${c.options.quoteIdent(JOIN_ALIAS[side])}.${col}`] : [col]
     }),
     sqlKit.on(
         ops.Coalesce,
@@ -455,11 +455,11 @@ void _exhaustive
 /** Build a SQL dialect compiler: the ANSI rules, the planner, every dtype, and the dialect's overrides. */
 export function sqlDialect<
     const Name extends string,
-    const Rs extends readonly Rule<AnyOpDef, Sql, SqlTarget>[],
->(name: Name, target: SqlTarget, rules: Rs) {
+    const Rs extends readonly Rule<AnyOpDef, Sql, SqlSyntax>[],
+>(name: Name, syntax: SqlSyntax, rules: Rs) {
     return sqlKit.compiler({
         name,
-        target,
+        options: syntax,
         dtypes: ALL_TYPECODES,
         rules: [...ANSI_RULES, ...rules],
         lowerings: [sqlPlanner],

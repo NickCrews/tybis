@@ -287,8 +287,8 @@ describe('static check of requirement tokens', () => {
             ],
         })
         expect(q.compile(withCov).sql).toContain('covar_pop("x", "y")')
-        expect(ty.canCompile(q, withCov)).toBe(true)
-        expect(ty.canCompile(q, duckdbSql)).toBe(false)
+        expect(ty.supports(q, withCov)).toBe(true)
+        expect(ty.supports(q, duckdbSql)).toBe(false)
     })
 
     it('leaves a tree whose tokens are unknown to the runtime check', () => {

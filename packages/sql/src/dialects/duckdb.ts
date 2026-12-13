@@ -1,6 +1,6 @@
 import { ops } from '@tybis/core'
 import {
-    ANSI_TARGET,
+    ANSI_SYNTAX,
     duckdbReadParquet,
     duckdbTypeName,
     sqlDialect,
@@ -10,7 +10,7 @@ import {
 import { f, param } from '../types.js'
 
 /** Compiles to DuckDB SQL. */
-export const duckdbSql = sqlDialect('duckdb', { ...ANSI_TARGET, castType: duckdbTypeName }, [
+export const duckdbSql = sqlDialect('duckdb', { ...ANSI_SYNTAX, castType: duckdbTypeName }, [
     sqlKit.on(ops.CsvFile, op => {
         const { path, schema, options } = op.args
         const columns = Object.entries(schema)

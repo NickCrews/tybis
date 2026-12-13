@@ -1,5 +1,5 @@
 import { ops, type DataType } from '@tybis/core'
-import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
+import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
 /** The PostgreSQL type to cast a memTable column to. */
@@ -31,7 +31,7 @@ function postgresCastType(dtype: DataType): string | undefined {
 }
 
 /** Compiles to PostgreSQL. */
-export const postgresSql = sqlDialect('postgres', { ...ANSI_TARGET, castType: postgresCastType }, [
+export const postgresSql = sqlDialect('postgres', { ...ANSI_SYNTAX, castType: postgresCastType }, [
     sqlKit.on(
         ops.Contains,
         (op, c) => f`strpos(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,

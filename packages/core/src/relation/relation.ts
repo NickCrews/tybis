@@ -30,7 +30,7 @@ import {
     type SuffixClash,
 } from './join.js'
 import { compile, type Compiler, type ResultOf } from '../compilers/rules.js'
-import { REQ, type CompileCheck, type DtReq, type ReqOf, type ReqOfRecord } from '../req.js'
+import { REQ, type SupportCheck, type DtReq, type ReqOf, type ReqOfRecord } from '../req.js'
 import { type IVOp, type IVExpr } from '../value/core.js'
 import {
     ScalarSubquery,
@@ -587,7 +587,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * not support, eg an op or data type it lacks.
      */
     compile<C extends Compiler<string, string, any, any, any>>(
-        this: Relation<S, R> & CompileCheck<R, C>,
+        this: Relation<S, R> & SupportCheck<R, C>,
         compiler: C,
     ): ResultOf<C> {
         return compile(this._op, compiler)

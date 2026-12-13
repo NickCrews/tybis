@@ -30,7 +30,7 @@ export type {
     SuffixClash,
 } from './relation/join.js'
 export {
-    canCompile,
+    supports,
     compile,
     extend,
     ruleKit,
@@ -57,7 +57,7 @@ export {
     type AnyDtReq,
     type SupportedOf,
     type Unsupported,
-    type CompileCheck,
+    type SupportCheck,
 } from './req.js'
 export {
     defineVOp,
