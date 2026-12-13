@@ -43,8 +43,8 @@ export type FromOp = NodeOf<typeof From>
  * `id` identifies the placeholder, so it can be found again in a copy of the query, such as one
  * read back from JSON. `relation()` sets it to a random UUID; `canonicalIds()` renumbers it.
  */
-export const Unbound = defineROp({
-    kind: 'unbound',
+export const UnboundRelation = defineROp({
+    kind: 'unbound_relation',
     schema: (a: { id: string; schema: Schema }) => {
         if (typeof a.id !== 'string' || a.id === '') {
             throw new Error(
@@ -54,7 +54,7 @@ export const Unbound = defineROp({
         return a.schema
     },
 })
-export type UnboundOp = NodeOf<typeof Unbound>
+export type UnboundRelationOp = NodeOf<typeof UnboundRelation>
 
 /**
  * Rows held in the IR: each row is one literal op per column of `schema`, in its order.
@@ -223,11 +223,11 @@ export const AntiJoin = defineROp({
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 
 /** The leaves of a query: ops that produce rows without reading another relation. */
-export type SourceROp = FromOp | UnboundOp | MemTableOp | CsvFileOp | ParquetFileOp
+export type SourceROp = FromOp | UnboundRelationOp | MemTableOp | CsvFileOp | ParquetFileOp
 
 export type BuiltinROp =
     | FromOp
-    | UnboundOp
+    | UnboundRelationOp
     | MemTableOp
     | CsvFileOp
     | ParquetFileOp

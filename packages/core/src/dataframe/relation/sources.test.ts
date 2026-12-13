@@ -19,7 +19,7 @@ describe('ty.relation()', () => {
             name: { typecode: 'string', nullable: true },
             age: { typecode: 'int', size: 32, nullable: true },
         })
-        expect(people._op.kind).toBe('unbound')
+        expect(people._op.kind).toBe('unbound_relation')
         expectTypeOf(people).toMatchTypeOf<ty.Relation<{ name: dt.DTString; age: dt.DTInt<32> }>>()
     })
 
@@ -33,7 +33,7 @@ describe('ty.relation()', () => {
     })
 
     it('rejects an empty id', () => {
-        expect(() => ty.ops.Unbound.make({ id: '', schema: {} })).toThrow(
+        expect(() => ty.ops.UnboundRelation.make({ id: '', schema: {} })).toThrow(
             'A placeholder id must be a non-empty string, got ""',
         )
     })
@@ -123,7 +123,7 @@ describe('ty.replace()', () => {
             [people, ty.table('people', people.schema)],
             [limits, limitRows],
         ])
-        expect(JSON.stringify(replaced._op)).not.toContain('"unbound"')
+        expect(JSON.stringify(replaced._op)).not.toContain('"unbound_relation"')
     })
 
     it('finds a placeholder by its id in a copy read back from JSON', () => {
@@ -238,7 +238,8 @@ describe('ty.canonicalIds()', () => {
     it('numbers placeholders in the order a walk first reaches them, one id per placeholder', () => {
         const ids: string[] = []
         const walk = (node: unknown): void => {
-            if (ty.isROp(node) && node.kind === 'unbound') ids.push(node.args['id'] as string)
+            if (ty.isROp(node) && node.kind === 'unbound_relation')
+                ids.push(node.args['id'] as string)
             if (node && typeof node === 'object') Object.values(node).forEach(walk)
         }
         walk(ty.canonicalIds(build())._op)

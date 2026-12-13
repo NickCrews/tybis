@@ -78,7 +78,7 @@ nothing enforces this.
 The nodes of a query form a directed acyclic graph. Relational ops come in three shapes:
 
 - **Leaves** read no relation. They are the sources of [dataframe-api.md](./dataframe-api.md#sources):
-  `from` (a table), `unbound` (a `relation()` placeholder), `mem_table`, `csv_file` and `parquet_file`.
+  `from` (a table), `unbound_relation` (a `relation()` placeholder), `mem_table`, `csv_file` and `parquet_file`.
 - **Single-input ops** read one relation, in `args.source`: `filter`, `derive`, `select`, `group`,
   `sort` and `take`. A method chain builds a run of these.
 - **Joins** read two, in `args.left` and `args.right`: `join`, `semi_join` and `anti_join`.
@@ -188,7 +188,7 @@ Source: [`packages/sql/src`](../packages/sql/src).
   input level that is not a bare table as a CTE, all in one `WITH`, and reads a shared one from both places.
 - A leaf stays a node in the level's `leaf` arg, and the dialect's rule for its kind emits it as the FROM
   item. `ANSI_RULES` cover `from` (a quoted table name) and `mem_table`; only `duckdbSql` adds `csv_file`
-  and `parquet_file`; no dialect has `unbound`. So a dialect rejects a leaf it cannot read by its token,
+  and `parquet_file`; no dialect has `unbound_relation`. So a dialect rejects a leaf it cannot read by its token,
   like any other op.
 - `SqlSyntax.castType` names the type each `mem_table` column is cast to, since a literal only says
   whether a value is a string, a number or NULL. SQLite's syntax has no `castType`: its literals already
@@ -205,7 +205,7 @@ Source: [`packages/prql/src`](../packages/prql/src).
 already a run of single-input steps. A join's inputs are written inline as parenthesized pipelines, so a
 shared input is written once per side.
 
-It has no rules for semi and anti joins, subqueries or `unbound`, so `toPrql` of a relation that uses one
+It has no rules for semi and anti joins, subqueries or `unbound_relation`, so `toPrql` of a relation that uses one
 is a type error. A `mem_table` becomes a relation literal, `from [{...}, ...]`. `csv_file` and
 `parquet_file` call DuckDB's `read_csv` and `read_parquet` in an s-string, since PRQL's own functions take
 no schema, so the PRQL emitted for them runs only on DuckDB.

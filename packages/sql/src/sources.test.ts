@@ -32,7 +32,7 @@ describe('relation() source', () => {
     it('is a type error and throws while a placeholder remains', () => {
         // @ts-expect-error no compiler compiles a relation() placeholder
         expect(() => toSql(q)).toThrowErrorMatchingInlineSnapshot(
-            `[Error: duckdb cannot compile: unbound]`,
+            `[Error: duckdb cannot compile: unbound_relation]`,
         )
     })
 })

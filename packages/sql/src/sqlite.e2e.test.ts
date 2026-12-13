@@ -286,7 +286,7 @@ describe('memTable() and replace(), run on SQLite', () => {
         const stored = JSON.stringify(people.filter(r => r.age.ge(18)).select({ name: true })._op)
         const template = new ty.Relation(JSON.parse(stored) as ty.IROp) as ty.Relation<
             ty.InferSchema<{ name: 'string' }>,
-            'unbound'
+            'unbound_relation'
         >
         const rows = ty.memTable(
             [

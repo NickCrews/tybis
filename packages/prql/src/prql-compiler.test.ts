@@ -970,7 +970,9 @@ describe('PrqlCompiler sources', () => {
 
     it('relation() placeholder is a type error and throws', () => {
         // @ts-expect-error no compiler compiles a relation() placeholder
-        expect(() => toPrql(ty.relation(penguinSchema))).toThrow('prql cannot compile: unbound')
+        expect(() => toPrql(ty.relation(penguinSchema))).toThrow(
+            'prql cannot compile: unbound_relation',
+        )
     })
 
     it('memTable() as an inline array of tuples', () => {

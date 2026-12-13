@@ -52,7 +52,7 @@ export {
 } from './lit.js'
 export {
     From,
-    Unbound,
+    UnboundRelation,
     MemTable,
     CsvFile,
     ParquetFile,

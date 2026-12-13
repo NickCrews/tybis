@@ -10,7 +10,13 @@ import { isNode, isROp, type IROp, type IVOp, type Node } from '../../ir/ir.js'
 import type { ReqOf } from '../../ir/req.js'
 import { litOp, NullLiteral } from '../../ir/ops/lit.js'
 import { Relation, type SchemaReq } from './relation.js'
-import { CsvFile, MemTable, ParquetFile, Unbound, type CsvOptions } from '../../ir/ops/relation.js'
+import {
+    CsvFile,
+    MemTable,
+    ParquetFile,
+    UnboundRelation,
+    type CsvOptions,
+} from '../../ir/ops/relation.js'
 import {
     schema,
     type InferSchema,
@@ -45,8 +51,10 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
  */
 export function relation<S extends IntoSchema>(
     sch: S,
-): Relation<InferSchema<S>, 'unbound' | SchemaReq<InferSchema<S>>> {
-    return new Relation(Unbound.make({ id: globalThis.crypto.randomUUID(), schema: schema(sch) }))
+): Relation<InferSchema<S>, 'unbound_relation' | SchemaReq<InferSchema<S>>> {
+    return new Relation(
+        UnboundRelation.make({ id: globalThis.crypto.randomUUID(), schema: schema(sch) }),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +76,7 @@ type CheckedReplacements<P extends readonly Replacement[]> = {
  * any other relation by the node itself.
  */
 function matchKey(op: IROp): unknown {
-    if (op.kind === 'unbound') return `unbound:${op.args['id'] as string}`
+    if (op.kind === 'unbound_relation') return `unbound_relation:${op.args['id'] as string}`
     if (op.kind === 'from') return `from:${JSON.stringify(op.args['path'])}`
     return op
 }
@@ -76,7 +84,7 @@ function matchKey(op: IROp): unknown {
 /** A relation as error messages name it. */
 function describeRelation(op: IROp): string {
     const columns = `{${Object.keys(op.schema).join(', ')}}`
-    if (op.kind === 'unbound')
+    if (op.kind === 'unbound_relation')
         return `relation() placeholder ${columns} with id ${op.args['id'] as string}`
     if (op.kind === 'from') return `table ${(op.args['path'] as string[]).join('.')}`
     return `relation with columns ${columns}`
@@ -98,7 +106,7 @@ function describeRelation(op: IROp): string {
  * table in `rel` must have the same schema as `old`. Throws if an `old` is not in `rel` or is given
  * twice. `rel` is unchanged.
  *
- * The result's type drops the `unbound` requirement, so it type-checks for compiling even if
+ * The result's type drops the `unbound_relation` requirement, so it type-checks for compiling even if
  * another placeholder is left; compiling then throws.
  * @example
  * const people = relation({ name: 'string', age: 'int32' })
@@ -109,7 +117,7 @@ function describeRelation(op: IROp): string {
 export function replace<S extends Schema, R extends string, const P extends readonly Replacement[]>(
     rel: Relation<S, R>,
     replacements: P & CheckedReplacements<P>,
-): Relation<S, Exclude<R, 'unbound'> | ReqOf<P[number][1]>> {
+): Relation<S, Exclude<R, 'unbound_relation'> | ReqOf<P[number][1]>> {
     const byKey = new Map<unknown, { old: IROp; new: IROp }>()
     for (const [oldRel, newRel] of replacements as readonly Replacement[]) {
         const key = matchKey(oldRel._op)
@@ -167,14 +175,14 @@ export function canonicalIds<S extends Schema, R extends string>(
 ): Relation<S, R> {
     const renamed = new Map<string, string>()
     const newOp = rewrite(rel._op, node => {
-        if (!isROp(node) || node.kind !== 'unbound') return undefined
+        if (!isROp(node) || node.kind !== 'unbound_relation') return undefined
         const id = node.args['id'] as string
         let newId = renamed.get(id)
         if (newId === undefined) {
             newId = `$${renamed.size}`
             renamed.set(id, newId)
         }
-        return Unbound.make({ id: newId, schema: node.schema })
+        return UnboundRelation.make({ id: newId, schema: node.schema })
     })
     return new Relation(newOp as IROp)
 }
