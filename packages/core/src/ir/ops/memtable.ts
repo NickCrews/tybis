@@ -4,11 +4,10 @@ import {
     type InferDtypeFromJs,
     type InferrableJsType,
     type JSTypeFromDtype,
-} from './datatype.js'
-import type { IVOp } from './ir.js'
-import { litOp, NullLiteral } from './ops/lit.js'
-import { MemTable, type MemTableOp } from './ops/relation.js'
-import { schema, type IntoSchema, type Schema, type SchemaToJS } from './schema.js'
+} from '../datatype.js'
+import { defineROp, type IVOp, type ROpDef, type ROpNode } from '../ir.js'
+import { schema, type IntoSchema, type Schema, type SchemaToJS } from '../schema.js'
+import { litOp, NullLiteral } from './lit.js'
 
 // Forces TS to display a computed type as a flat object literal in IDE hovers.
 type Prettify<T> = { [K in keyof T]: T[K] } & {}
@@ -34,17 +33,78 @@ export type ColumnsRow<C extends Record<string, readonly InferrableJsType[]>> = 
     [K in keyof C]: C[K][number]
 }
 
+/** The args a `mem_table` node stores: one literal op per cell, in the schema's column order. */
+export type MemTableArgs = { schema: Schema; rows: readonly (readonly IVOp[])[] }
+
 /**
- * A `mem_table` op from JS values: an array of row objects, or an object of column arrays.
- *
- * Each value must be `null` or the JS type for its column's dtype (see `JSTypeFromDtype`), and
- * becomes one literal op. Without `sch`, each column's dtype is inferred like `lit()` infers
- * one; inference throws for empty data, a column of only nulls, and a column that mixes JS types.
+ * JS values for {@link MemTable}: an array of row objects or an object of column arrays, and
+ * optionally the schema, which is inferred from the values when absent.
  */
-export function memTableFromJs(
-    data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>,
-    sch?: IntoSchema,
-): MemTableOp {
+export type MemTableData = {
+    data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>
+    schema?: IntoSchema
+}
+
+export type MemTableOp = ROpNode<'mem_table', MemTableArgs>
+
+/**
+ * Rows held in the IR: each row is one literal op per column of `schema`, in its order.
+ * A cell is a literal of the column's dtype, or a null literal.
+ */
+const MemTableDef = defineROp({
+    kind: 'mem_table',
+    schema: (a: MemTableArgs) => {
+        const columns = Object.keys(a.schema)
+        if (columns.length === 0) {
+            throw new Error('A mem_table needs at least one column')
+        }
+        a.rows.forEach((row, i) => {
+            if (row.length !== columns.length) {
+                throw new Error(
+                    `mem_table row ${i} has ${row.length} values but the schema has ${columns.length} columns`,
+                )
+            }
+            row.forEach((cell, j) => {
+                const want = a.schema[columns[j]!]!.typecode
+                const got = cell.dtype.typecode
+                if (got !== want && got !== 'null') {
+                    throw new Error(
+                        `mem_table row ${i}, column '${columns[j]}' is a ${got} literal, but the column is ${want}`,
+                    )
+                }
+            })
+        })
+        return a.schema
+    },
+})
+
+/**
+ * Make a `mem_table` node from its stored args, or from JS values.
+ *
+ * ```ts
+ * MemTable.make({ data: [{ a: 1, b: 'x' }], schema: { a: 'int32', b: 'string' } })
+ * MemTable.make({ data: { a: [1, 2], b: ['x', 'y'] } })  // { a: float64, b: string }
+ * MemTable.make({ schema, rows: [[litOp(1, 'int32'), litOp('x')]] })
+ * ```
+ *
+ * From JS values, each value must be `null` or the JS type for its column's dtype (see
+ * `JSTypeFromDtype`), and becomes one literal op. Without a schema, each column's dtype is
+ * inferred like `lit()` infers one; inference throws for empty data, a column of only nulls,
+ * and a column that mixes JS types.
+ */
+export interface MemTableDefinition extends ROpDef<'mem_table', MemTableArgs> {
+    make(input: MemTableData): MemTableOp
+    make(args: MemTableArgs): MemTableOp
+}
+
+export const MemTable: MemTableDefinition = {
+    ...MemTableDef,
+    make(input: MemTableData | MemTableArgs): MemTableOp {
+        return MemTableDef.make('data' in input ? argsFromJs(input.data, input.schema) : input)
+    },
+}
+
+function argsFromJs(data: MemTableData['data'], sch: IntoSchema | undefined): MemTableArgs {
     const columnArrays = Array.isArray(data)
         ? rowsToColumns(
               data as readonly Record<string, unknown>[],
@@ -86,7 +146,7 @@ export function memTableFromJs(
             }),
         )
     }
-    return MemTable.make({ schema: finalSchema, rows })
+    return { schema: finalSchema, rows }
 }
 
 function rowsToColumns(

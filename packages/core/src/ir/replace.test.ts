@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DTInt, type DTBoolean } from './datatype.js'
 import { isROp, type IROp, type IVOp } from './ir.js'
-import { memTableFromJs } from './memtable.js'
 import { litOp } from './ops/lit.js'
+import { MemTable } from './ops/memtable.js'
 import { From, Filter, Join, unboundRelation, type FilterOp, type JoinOp } from './ops/relation.js'
 import { ColRef, Gt, ScalarSubquery } from './ops/value.js'
 import { canonicalizeIds, replaceROps } from './replace.js'
@@ -15,7 +15,7 @@ const UUID = '[0-9a-f-]{36}'
 const filter = (source: IROp): FilterOp => Filter.make({ source, condition: litOp(true) })
 const join = (left: IROp, right: IROp): JoinOp =>
     Join.make({ left, right, how: 'inner', on: litOp(true), outputs: {} })
-const rows = (sch: Schema = people) => memTableFromJs([], sch)
+const rows = (sch: Schema = people) => MemTable.make({ data: [], schema: sch })
 
 /** A copy of `op` made through JSON, as if stored and read back: no node is shared with `op`. */
 const viaJson = <T>(op: T): T => JSON.parse(JSON.stringify(op)) as T

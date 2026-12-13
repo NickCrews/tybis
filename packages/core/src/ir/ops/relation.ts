@@ -2,6 +2,7 @@ import { schema, type InferSchema, type IntoSchema, type Schema } from '../schem
 import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import type { DTBoolean } from '../datatype.js'
 import type { SortKeyOp } from './value.js'
+import type { MemTableOp } from './memtable.js'
 
 /**
  * The location of a table: zero or more namespace parts (eg catalog, schema)
@@ -68,38 +69,6 @@ export function unboundRelation<S extends IntoSchema>(
         readonly schema: InferSchema<S>
     }
 }
-
-/**
- * Rows held in the IR: each row is one literal op per column of `schema`, in its order.
- * A cell is a literal of the column's dtype, or a null literal.
- */
-export const MemTable = defineROp({
-    kind: 'mem_table',
-    schema: (a: { schema: Schema; rows: readonly (readonly IVOp[])[] }) => {
-        const columns = Object.keys(a.schema)
-        if (columns.length === 0) {
-            throw new Error('A mem_table needs at least one column')
-        }
-        a.rows.forEach((row, i) => {
-            if (row.length !== columns.length) {
-                throw new Error(
-                    `mem_table row ${i} has ${row.length} values but the schema has ${columns.length} columns`,
-                )
-            }
-            row.forEach((cell, j) => {
-                const want = a.schema[columns[j]!]!.typecode
-                const got = cell.dtype.typecode
-                if (got !== want && got !== 'null') {
-                    throw new Error(
-                        `mem_table row ${i}, column '${columns[j]}' is a ${got} literal, but the column is ${want}`,
-                    )
-                }
-            })
-        })
-        return a.schema
-    },
-})
-export type MemTableOp = NodeOf<typeof MemTable>
 
 /** A value passed to a backend's file reader as is: a string, a finite number or a boolean. */
 export type BackendOptionValue = string | number | boolean

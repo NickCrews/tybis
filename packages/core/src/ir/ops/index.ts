@@ -54,7 +54,6 @@ export {
     From,
     UnboundRelation,
     unboundRelation,
-    MemTable,
     CsvFile,
     ParquetFile,
     Filter,
@@ -73,3 +72,10 @@ export {
     type BackendOptions,
     type BackendOptionValue,
 } from './relation.js'
+export {
+    MemTable,
+    type MemTableDefinition,
+    type MemTableOp,
+    type MemTableArgs,
+    type MemTableData,
+} from './memtable.js'

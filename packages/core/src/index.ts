@@ -33,11 +33,13 @@ export {
 export { schema, schemaEquals, describeSchema, type Schema, type InferSchema } from './ir/schema.js'
 export { replaceROps, canonicalizeIds, rewrite } from './ir/replace.js'
 export {
-    memTableFromJs,
+    type MemTableArgs,
+    type MemTableDefinition,
+    type MemTableData,
     type MemTableRows,
     type MemTableColumns,
     type InferSchemaFromJs,
-} from './ir/memtable.js'
+} from './ir/ops/memtable.js'
 export {
     supports,
     compile,

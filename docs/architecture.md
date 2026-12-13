@@ -96,7 +96,8 @@ table's `path` names it, so `replace()` finds both in a copy of a query. `canoni
 placeholder ids `$0`, `$1`, ... so that two queries built the same way have the same JSON. Both are thin
 wrappers over IR functions, `replaceROps()` and `canonicalizeIds()`, which take and return ops.
 Likewise `relation()` calls `unboundRelation()`, which makes the random id, and `memTable()` calls
-`memTableFromJs()` in `ir/memtable.ts`, which checks JS values and makes one literal op per cell.
+`MemTable.make()` (in `ir/ops/memtable.ts`). `MemTable.make()` takes either its stored args, one literal
+op per cell, or `{ data, schema? }` with rows or columns of JS values, which it checks and converts.
 
 ## Dataframe API
 

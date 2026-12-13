@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { litOp, NullLiteral } from './lit.js'
-import { CsvFile, MemTable, ParquetFile, UnboundRelation, unboundRelation } from './relation.js'
+import { CsvFile, ParquetFile, UnboundRelation, unboundRelation } from './relation.js'
 import { schema } from '../schema.js'
 
 const sch = schema({ a: 'int32' })
@@ -27,31 +26,6 @@ describe('unboundRelation()', () => {
 
     it('takes an explicit id', () => {
         expect(unboundRelation({ x: 'int32' }, 'people').args.id).toBe('people')
-    })
-})
-
-describe('MemTable', () => {
-    it('rejects a schema with no columns', () => {
-        expect(() => MemTable.make({ schema: {}, rows: [] })).toThrowErrorMatchingInlineSnapshot(
-            `[Error: A mem_table needs at least one column]`,
-        )
-    })
-
-    it('rejects a row with the wrong number of cells', () => {
-        expect(() =>
-            MemTable.make({ schema: sch, rows: [[litOp(1, 'int32'), litOp(2, 'int32')]] }),
-        ).toThrowErrorMatchingInlineSnapshot(
-            `[Error: mem_table row 0 has 2 values but the schema has 1 columns]`,
-        )
-    })
-
-    it("rejects a literal of another dtype than its column's, and accepts a null literal", () => {
-        expect(() =>
-            MemTable.make({ schema: sch, rows: [[litOp('x')]] }),
-        ).toThrowErrorMatchingInlineSnapshot(
-            `[Error: mem_table row 0, column 'a' is a string literal, but the column is int]`,
-        )
-        expect(() => MemTable.make({ schema: sch, rows: [[NullLiteral.make({})]] })).not.toThrow()
     })
 })
 

@@ -1,11 +1,11 @@
 import type { InferrableJsType } from '../../ir/datatype.js'
 import {
-    memTableFromJs,
+    MemTable,
     type ColumnsRow,
     type InferSchemaFromJs,
     type MemTableColumns,
     type MemTableRows,
-} from '../../ir/memtable.js'
+} from '../../ir/ops/memtable.js'
 import type { ReqOf } from '../../ir/req.js'
 import { canonicalizeIds, replaceROps } from '../../ir/replace.js'
 import {
@@ -15,13 +15,7 @@ import {
     type CsvOptions,
     type ParquetOptions,
 } from '../../ir/ops/relation.js'
-import {
-    schema,
-    type InferSchema,
-    type IntoSchema,
-    type Schema,
-    type SchemaToJS,
-} from '../../ir/schema.js'
+import { schema, type InferSchema, type IntoSchema, type Schema } from '../../ir/schema.js'
 import { Relation, type SchemaReq } from './relation.js'
 
 // ---------------------------------------------------------------------------
@@ -31,6 +25,12 @@ import { Relation, type SchemaReq } from './relation.js'
 /**
  * Define a relation from its schema alone, with no storage attached.
  *
+ * ```ts
+ * const people = relation({ name: 'string', age: 'int32' })
+ * const adults = people.filter(r => r.age.ge(18))
+ * toSql(replace(adults, [[people, table(['hr', 'people'], people.schema)]]))
+ * ```
+ *
  * Build expressions on it like any other relation, then use {@link replace} to say where
  * its rows come from, eg a {@link table}, {@link memTable}, {@link csvFile} or {@link parquetFile}.
  * This lets one query run against a warehouse table in production and in-memory rows in tests.
@@ -39,11 +39,6 @@ import { Relation, type SchemaReq } from './relation.js'
  * Each call makes a distinct placeholder with a random UUID as its id, even for the same schema.
  * The id stays with the placeholder through copies and JSON, so {@link replace} can find it in a
  * query read back from storage. Use {@link canonicalIds} for ids that are the same on every run.
- *
- * @example
- * const people = relation({ name: 'string', age: 'int32' })
- * const adults = people.filter(r => r.age.ge(18))
- * toSql(replace(adults, [[people, table(['hr', 'people'], people.schema)]]))
  */
 export function relation<S extends IntoSchema>(
     sch: S,
@@ -68,6 +63,13 @@ type CheckedReplacements<P extends readonly Replacement[]> = {
 /**
  * Return a copy of `rel` with each `old` relation in it replaced by its `new` relation.
  *
+ * ```ts
+ * const people = relation({ name: 'string', age: 'int32' })
+ * const adults = people.filter(r => r.age.ge(18))
+ * replace(adults, [[people, table(['hr', 'people'], people.schema)]])
+ * replace(adults, [[people, memTable([{ name: 'Ann', age: 30 }], people.schema)]])
+ * ```
+ *
  * Typically `old` is a placeholder made by {@link relation}, and `new` says where its rows
  * come from. Each `old` is found wherever it appears in `rel`: on either side of a join, inside a
  * subquery, or in several places at once. How `old` is matched depends on what it is:
@@ -83,11 +85,6 @@ type CheckedReplacements<P extends readonly Replacement[]> = {
  *
  * The result's type drops the `unbound_relation` requirement, so it type-checks for compiling even if
  * another placeholder is left; compiling then throws.
- * @example
- * const people = relation({ name: 'string', age: 'int32' })
- * const adults = people.filter(r => r.age.ge(18))
- * replace(adults, [[people, table(['hr', 'people'], people.schema)]])
- * replace(adults, [[people, memTable([{ name: 'Ann', age: 30 }], people.schema)]])
  */
 export function replace<S extends Schema, R extends string, const P extends readonly Replacement[]>(
     rel: Relation<S, R>,
@@ -108,11 +105,13 @@ export function replace<S extends Schema, R extends string, const P extends read
  * the query first reaches them. Two queries built the same way then serialize to the same JSON,
  * whatever random ids {@link relation} gave them, so use this for snapshots, hashes and diffs.
  *
- * The new ids are unique only within `rel`, so do not combine its placeholders with those of
- * another query passed through `canonicalIds()`.
- * @example
+ * ```ts
  * const q = relation({ a: 'int32' }).filter(r => r.a.gt(0))
  * expect(JSON.stringify(canonicalIds(q)._op)).toMatchSnapshot()  // the placeholder's id is '$0'
+ * ```
+ *
+ * The new ids are unique only within `rel`, so do not combine its placeholders with those of
+ * another query passed through `canonicalIds()`.
  */
 export function canonicalIds<S extends Schema, R extends string>(
     rel: Relation<S, R>,
@@ -128,6 +127,12 @@ type MemTableReq<S extends Schema> = 'mem_table' | SchemaReq<S>
 /**
  * Define a relation whose rows are JS values held in memory.
  *
+ * ```ts
+ * memTable([{ species: 'Adelie', year: 2007 }], { species: 'string', year: 'int32' })
+ * memTable({ species: ['Adelie', 'Gentoo'], year: [2007, 2008] }, { species: 'string', year: 'int32' })
+ * memTable([{ species: 'Adelie', bill_length_mm: 39.1 }])  // { species: string, bill_length_mm: float64 }
+ * ```
+ *
  * `data` is either an array of row objects or an object of column arrays.
  * Each value must be `null` or the JS type for its column's dtype
  * (see {@link JSTypeFromDtype}): eg a `number` for ints and floats,
@@ -138,11 +143,6 @@ type MemTableReq<S extends Schema> = 'mem_table' | SchemaReq<S>
  * `string` → string, `number` → float64, `boolean` → boolean, `Date` → timestamp.
  * Inference throws for a column whose values have different JS types or are all `null`,
  * and for empty data. Pass a schema to get ints, dates, or any other dtype.
- *
- * @example
- * memTable([{ species: 'Adelie', year: 2007 }], { species: 'string', year: 'int32' })
- * memTable({ species: ['Adelie', 'Gentoo'], year: [2007, 2008] }, { species: 'string', year: 'int32' })
- * memTable([{ species: 'Adelie', bill_length_mm: 39.1 }])  // { species: string, bill_length_mm: float64 }
  */
 export function memTable<S extends IntoSchema>(
     data: MemTableRows<InferSchema<S>> | MemTableColumns<InferSchema<S>>,
@@ -158,7 +158,7 @@ export function memTable(
     data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>,
     sch?: IntoSchema,
 ): Relation<any, any> {
-    return new Relation(memTableFromJs(data, sch))
+    return new Relation(MemTable.make(sch === undefined ? { data } : { data, schema: sch }))
 }
 
 // ---------------------------------------------------------------------------
@@ -167,6 +167,11 @@ export function memTable(
 
 /**
  * Define a relation whose rows are read from a CSV file when the query runs.
+ *
+ * ```ts
+ * const penguins = csvFile('data/penguins.csv', { species: 'string', year: 'int32' })
+ * const tsv = csvFile('data/penguins.tsv', { species: 'string' }, { delimiter: '\t', nullString: 'NA' })
+ * ```
  *
  * Building or compiling the relation does no IO, so the schema must be given.
  * It also acts as a contract: the backend parses each column as the declared dtype.
@@ -178,9 +183,6 @@ export function memTable(
  * @param sch An object describing the schema, in the file's column order.
  * @param options Parsing options; unset options use the backend's defaults. `backend` passes
  *   options to one backend's CSV reader as is, eg `{ duckdb: { dateformat: '%d/%m/%Y' } }`.
- * @example
- * const penguins = csvFile('data/penguins.csv', { species: 'string', year: 'int32' })
- * const tsv = csvFile('data/penguins.tsv', { species: 'string' }, { delimiter: '\t', nullString: 'NA' })
  */
 export function csvFile<S extends IntoSchema>(
     path: string,
@@ -195,6 +197,10 @@ export function csvFile<S extends IntoSchema>(
 /**
  * Define a relation whose rows are read from a Parquet file when the query runs.
  *
+ * ```ts
+ * const penguins = parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
+ * ```
+ *
  * Building or compiling the relation does no IO, so the schema must be given,
  * even though the file stores its own. The backend reads only the schema's columns,
  * casts each to its declared dtype, and fails if a column is missing from the file.
@@ -206,8 +212,6 @@ export function csvFile<S extends IntoSchema>(
  * @param sch An object describing the columns to read.
  * @param options `backend` passes options to one backend's Parquet reader as is, eg
  *   `{ duckdb: { hive_partitioning: true } }`.
- * @example
- * const penguins = parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
  */
 export function parquetFile<S extends IntoSchema>(
     path: string,
