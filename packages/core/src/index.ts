@@ -28,6 +28,9 @@ export {
     type JoinHow,
     type SourceROp,
     type CsvOptions,
+    type ParquetOptions,
+    type BackendOptions,
+    type BackendOptionValue,
 } from './ir/ops/relation.js'
 export { schema, type Schema, type InferSchema } from './ir/schema.js'
 export {

@@ -16,6 +16,7 @@ import {
     ParquetFile,
     UnboundRelation,
     type CsvOptions,
+    type ParquetOptions,
 } from '../../ir/ops/relation.js'
 import {
     schema,
@@ -509,7 +510,8 @@ function describeValue(value: unknown): string {
  *
  * @param path The file path or URL, as the backend that runs the query will see it.
  * @param sch An object describing the schema, in the file's column order.
- * @param options Parsing options; unset options use the backend's defaults.
+ * @param options Parsing options; unset options use the backend's defaults. `backend` passes
+ *   options to one backend's CSV reader as is, eg `{ duckdb: { dateformat: '%d/%m/%Y' } }`.
  * @example
  * const penguins = csvFile('data/penguins.csv', { species: 'string', year: 'int32' })
  * const tsv = csvFile('data/penguins.tsv', { species: 'string' }, { delimiter: '\t', nullString: 'NA' })
@@ -517,13 +519,11 @@ function describeValue(value: unknown): string {
 export function csvFile<S extends IntoSchema>(
     path: string,
     sch: S,
-    options: CsvOptions = {},
+    options?: CsvOptions,
 ): Relation<InferSchema<S>, 'csv_file' | SchemaReq<InferSchema<S>>> {
-    // Keep only the set options, so the node's args stay JSON.
-    const set = Object.fromEntries(
-        Object.entries(options).filter(([, v]) => v !== undefined),
-    ) as CsvOptions
-    return new Relation(CsvFile.make({ path, schema: schema(sch), options: set }))
+    return new Relation(
+        CsvFile.make({ path, schema: schema(sch), ...(options ? { options } : {}) }),
+    )
 }
 
 /**
@@ -538,12 +538,17 @@ export function csvFile<S extends IntoSchema>(
  *
  * @param path The file path, URL or glob, as the backend that runs the query will see it.
  * @param sch An object describing the columns to read.
+ * @param options `backend` passes options to one backend's Parquet reader as is, eg
+ *   `{ duckdb: { hive_partitioning: true } }`.
  * @example
  * const penguins = parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
  */
 export function parquetFile<S extends IntoSchema>(
     path: string,
     sch: S,
+    options?: ParquetOptions,
 ): Relation<InferSchema<S>, 'parquet_file' | SchemaReq<InferSchema<S>>> {
-    return new Relation(ParquetFile.make({ path, schema: schema(sch) }))
+    return new Relation(
+        ParquetFile.make({ path, schema: schema(sch), ...(options ? { options } : {}) }),
+    )
 }

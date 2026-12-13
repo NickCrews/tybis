@@ -21,16 +21,22 @@ export {
     ANSI_RULES,
     ANSI_SYNTAX,
     SOURCE_ALIAS,
-    duckdbReadParquet,
-    duckdbTypeName,
+    ansiCompileDtype,
     sqlStringLiteral,
     finalize,
     sqlDialect,
     sqlKit,
 } from './compiler.js'
-export { SqlSelect, planSql, sqlPlanner, type SqlSelectArgs, type SqlSelectOp } from './plan.js'
+export {
+    SqlSelect,
+    planSql,
+    sqlPlanner,
+    type LevelInput,
+    type SqlSelectArgs,
+    type SqlSelectOp,
+} from './plan.js'
 export { RawSql, type RawSqlOp } from './ops.js'
-export { duckdbSql } from './dialects/duckdb.js'
+export { duckdbSql, duckdbReadCsv, duckdbReadParquet, duckdbTypeName } from './dialects/duckdb.js'
 export { postgresSql } from './dialects/postgres.js'
 export { mysqlSql } from './dialects/mysql.js'
 export { sqliteSql } from './dialects/sqlite.js'

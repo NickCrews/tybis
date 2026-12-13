@@ -68,4 +68,7 @@ export {
     type JoinHow,
     type TablePath,
     type CsvOptions,
+    type ParquetOptions,
+    type BackendOptions,
+    type BackendOptionValue,
 } from './relation.js'

@@ -16,12 +16,37 @@ import {
 type Exprs = { readonly [name: string]: IVOp }
 
 /**
- * The args of a {@link SqlSelect}. A level reads exactly one of: a `leaf`, a previous level
- * (`source`), or the inputs of a join (`joinLeft` and `joinRight`).
+ * Where a level reads its rows from. The SQL emitter has one implementation per kind.
+ * `L` is the type of the levels it reads: `IROp` in a node's args, `SqlSelectOp` while planning.
  */
-export type SqlSelectArgs = {
+export type LevelInput<L extends IROp = IROp> =
+    /**
+     * A relational op with no relational input, such as a `from`, `mem_table` or `parquet_file`.
+     * The dialect's rule for its kind emits it, so a dialect without one cannot compile it.
+     */
+    | { readonly kind: 'leaf'; readonly op: IROp }
     /** The previous level, read as a table name or a CTE. */
-    readonly source?: IROp
+    | { readonly kind: 'level'; readonly level: L }
+    /** The two inputs of a join, aliased `l` and `r`. `on` is absent for a cross join. */
+    | {
+          readonly kind: 'join'
+          readonly how: JoinHow
+          readonly left: L
+          readonly right: L
+          readonly on?: IVOp
+      }
+    /** A semi or anti join: the rows of `left`, aliased `l`, for which a row of `right`, aliased `r`, does (or, if `anti`, does not) match `on`. */
+    | {
+          readonly kind: 'exists'
+          readonly anti: boolean
+          readonly left: L
+          readonly right: L
+          readonly on: IVOp
+      }
+
+/** The args of a {@link SqlSelect}. */
+export type SqlSelectArgs = {
+    readonly input: LevelInput
     readonly filters: readonly IVOp[]
     readonly derives: Exprs
     readonly select?: Exprs
@@ -29,26 +54,11 @@ export type SqlSelectArgs = {
     readonly aggs?: Exprs
     /** `sort_key` ops. */
     readonly sort: readonly IVOp[]
-    /** The inputs of a join, aliased `l` and `r`; with `join`. */
-    readonly joinLeft?: IROp
-    readonly joinRight?: IROp
-    readonly joinOn?: IVOp
-    /** The other relation of a semi or anti join, aliased `r`; the level's input is aliased `l`. */
-    readonly existsRight?: IROp
-    readonly existsOn?: IVOp
-    /**
-     * A relational op with no relational input, such as a `from`, `mem_table` or `parquet_file`.
-     * The dialect's rule for its kind emits it as the level's FROM item, so a dialect without
-     * one cannot compile it.
-     */
-    readonly leaf?: IROp
     readonly limit?: number
     /** The columns of the level's input, which derives that shadow one must list. */
     readonly sourceColumns: readonly string[]
     /** The schema the level produces. */
     readonly schema: Schema
-    readonly join?: JoinHow
-    readonly exists?: 'semi' | 'anti'
 }
 
 /** One SELECT statement. The planner produces these from relational ops. */
@@ -61,10 +71,7 @@ export type SqlSelectOp = NodeOf<typeof SqlSelect>
 
 /** A level under construction. */
 interface Level {
-    source?: SqlSelectOp
-    leaf?: IROp
-    join?: { how: JoinHow; left: SqlSelectOp; right: SqlSelectOp; on?: IVOp }
-    exists?: { kind: 'semi' | 'anti'; right: SqlSelectOp; on: IVOp }
+    input: LevelInput<SqlSelectOp>
     sourceColumns: string[]
     filters: IVOp[]
     derives: [string, IVOp][]
@@ -79,31 +86,19 @@ function toNode(lvl: Level): SqlSelectOp {
     const args: {
         -readonly [K in keyof SqlSelectArgs]: SqlSelectArgs[K]
     } = {
+        input: lvl.input,
         filters: lvl.filters,
         derives: Object.fromEntries(lvl.derives),
         sort: lvl.sort ?? [],
         sourceColumns: lvl.sourceColumns,
         schema: lvl.schema,
     }
-    if (lvl.source) args.source = lvl.source
-    if (lvl.join) {
-        args.joinLeft = lvl.join.left
-        args.joinRight = lvl.join.right
-        if (lvl.join.on) args.joinOn = lvl.join.on
-    }
-    if (lvl.exists) {
-        args.existsRight = lvl.exists.right
-        args.existsOn = lvl.exists.on
-    }
     if (lvl.select) args.select = Object.fromEntries(lvl.select)
     if (lvl.group) {
         args.keys = Object.fromEntries(lvl.group.keys)
         args.aggs = Object.fromEntries(lvl.group.aggs)
     }
-    if (lvl.leaf) args.leaf = lvl.leaf
     if (lvl.limit !== undefined) args.limit = lvl.limit
-    if (lvl.join) args.join = lvl.join.how
-    if (lvl.exists) args.exists = lvl.exists.kind
     return SqlSelect.make(args)
 }
 
@@ -150,28 +145,34 @@ function firstLevel(first: BuiltinROp, plan: (node: IROp) => SqlSelectOp): Level
     const base = { filters: [], derives: [], schema: first.schema }
     switch (first.kind) {
         case 'join': {
-            const join: NonNullable<Level['join']> = {
+            const input: LevelInput<SqlSelectOp> = {
+                kind: 'join',
                 how: first.args.how,
                 left: plan(first.args.left),
                 right: plan(first.args.right),
+                ...(first.args.on ? { on: first.args.on } : {}),
             }
-            if (first.args.on) join.on = first.args.on
-            return { ...base, join, select: Object.entries(first.args.outputs), sourceColumns: [] }
+            return { ...base, input, select: Object.entries(first.args.outputs), sourceColumns: [] }
         }
         case 'semi_join':
         case 'anti_join':
             return {
                 ...base,
-                source: plan(first.args.left),
-                exists: {
-                    kind: first.kind === 'semi_join' ? 'semi' : 'anti',
+                input: {
+                    kind: 'exists',
+                    anti: first.kind === 'anti_join',
+                    left: plan(first.args.left),
                     right: plan(first.args.right),
                     on: first.args.on,
                 },
                 sourceColumns: Object.keys(first.schema),
             }
         default:
-            return { ...base, leaf: first, sourceColumns: Object.keys(first.schema) }
+            return {
+                ...base,
+                input: { kind: 'leaf', op: first },
+                sourceColumns: Object.keys(first.schema),
+            }
     }
 }
 
@@ -212,7 +213,7 @@ function planRun(root: IROp, plan: (node: IROp) => SqlSelectOp): SqlSelectOp {
     /** Close the current level and start one that reads it. */
     const close = (sourceSchema: Schema): void => {
         cur = {
-            source: toNode(cur),
+            input: { kind: 'level', level: toNode(cur) },
             sourceColumns: Object.keys(sourceSchema),
             filters: [],
             derives: [],

@@ -486,9 +486,37 @@ describe('ty.csvFile()', () => {
             `[Error: A csv_file needs at least one column]`,
         )
     })
+
+    it('has no options arg when no options are given', () => {
+        expect('options' in ty.csvFile('a.csv', { a: 'int32' })._op.args).toBe(false)
+    })
+
+    it('rejects a backend option whose name is not an identifier', () => {
+        expect(() =>
+            ty.csvFile('a.csv', { a: 'int32' }, { backend: { duckdb: { 'x) --': 1 } } }),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: The csv_file duckdb option "x) --" must be named by an identifier]`,
+        )
+    })
+
+    it('rejects a backend option value that is not a string, finite number or boolean', () => {
+        expect(() =>
+            ty.csvFile('a.csv', { a: 'int32' }, { backend: { duckdb: { x: NaN } } }),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: The csv_file duckdb option "x" must be a string, a finite number or a boolean, got NaN]`,
+        )
+    })
 })
 
 describe('ty.parquetFile()', () => {
+    it('checks backend options like csvFile()', () => {
+        expect(() =>
+            ty.parquetFile('a.parquet', { a: 'int32' }, { backend: { duckdb: { 'a b': true } } }),
+        ).toThrowErrorMatchingInlineSnapshot(
+            `[Error: The parquet_file duckdb option "a b" must be named by an identifier]`,
+        )
+    })
+
     it('builds a Relation with the declared schema', () => {
         const t = ty.parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
         expect(t._op.kind).toBe('parquet_file')

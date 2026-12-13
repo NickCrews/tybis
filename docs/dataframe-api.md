@@ -86,15 +86,16 @@ column that mixes JS types; pass a schema for those, or for ints and dates.
 
 The rows are stored in the query as one literal per cell, so a query with a `memTable()` still
 serializes to JSON. SQL compilers write them as `SELECT ... UNION ALL SELECT ...` and cast each column to
-its dtype, eg `CAST("seen" AS DATE)`; on SQLite, which has no date or time types, dates and times stay
-strings. The PRQL compiler writes a relation literal, `from [{...}, ...]`, which cannot hold uuid values
+the dialect's type for its dtype, eg `CAST("seen" AS DATE)`; SQLite, which has no date or time types,
+casts dates and times to `TEXT`. The PRQL compiler writes a relation literal, `from [{...}, ...]`, which cannot hold uuid values
 or zero rows, so those throw.
 
 ### `csvFile(path, schema, options?)`
 
 A CSV file that the backend reads when the query runs. The backend parses each column as its declared
 dtype and fails if the file does not match. `options` sets `delimiter`, `header` and `nullString`; unset
-options use the backend's defaults.
+options use the backend's defaults. `options.backend` passes options to one backend's reader; see
+[Backend options](#backend-options).
 
 ```typescript
 const penguins = ty.csvFile(
@@ -106,17 +107,38 @@ toSql(penguins, 'duckdb')
 // SELECT * FROM read_csv('data/penguins.csv', columns = {'species': 'VARCHAR', 'year': 'INTEGER'}, nullstr = 'NA') AS _src
 ```
 
-### `parquetFile(path, schema)`
+### `parquetFile(path, schema, options?)`
 
 A Parquet file that the backend reads when the query runs. The file stores its own schema, but reading
 it would be IO, so the schema is given here too. The backend reads only the schema's columns, casts each
 to its declared dtype, and fails if one is missing from the file. Other columns in the file are ignored.
+`options.backend` passes options to one backend's reader; see [Backend options](#backend-options).
 
 ```typescript
 const penguins = ty.parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
 toSql(penguins, 'duckdb')
 // SELECT * FROM (SELECT CAST(_file."species" AS VARCHAR) AS "species", CAST(_file."year" AS INTEGER) AS "year" FROM read_parquet('data/penguins.parquet') AS _file) AS _src
 ```
+
+### Backend options
+
+Each backend's file readers take more options than tybis has portable names for. `options.backend`
+passes them through, keyed by dialect name:
+
+```typescript
+const sales = ty.csvFile(
+    'data/sales.csv',
+    { day: 'date', amount: 'float64' },
+    { header: true, backend: { duckdb: { dateformat: '%d/%m/%Y', sample_size: -1 } } },
+)
+toSql(sales, 'duckdb')
+// SELECT * FROM read_csv('data/sales.csv', columns = {...}, header = true, dateformat = '%d/%m/%Y', sample_size = -1) AS _src
+```
+
+A backend writes its own entries into the reader call as named arguments, after the portable options,
+and ignores the other backends' entries, so the query stays portable. tybis does not check them against
+the backend: it checks only that names are identifiers and values are strings, finite numbers or booleans.
+The PRQL compiler, whose file reads run on DuckDB, uses the `duckdb` entries.
 
 ### `relation(schema)` and `replace(query, [[old, new], ...])`
 

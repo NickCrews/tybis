@@ -2,13 +2,18 @@ import { ops, type DataType } from '@tybis/core'
 import { sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
-/** The MySQL type to cast a memTable column to. MySQL's CAST takes only a few types. */
-function mysqlCastType(dtype: DataType): string | undefined {
+/**
+ * The MySQL type for a dtype in `CAST`, which takes fewer type names than a column declaration:
+ * eg `SIGNED`, not `BIGINT`.
+ */
+function mysqlCompileDtype(dtype: DataType): string {
     switch (dtype.typecode) {
         case 'string':
         case 'uuid':
             return 'CHAR'
         case 'int':
+        // TRUE and FALSE are the integers 1 and 0.
+        case 'boolean':
             return 'SIGNED'
         case 'float':
             return dtype.size === 64 ? 'DOUBLE' : 'FLOAT'
@@ -18,12 +23,10 @@ function mysqlCastType(dtype: DataType): string | undefined {
             return 'TIME(6)'
         case 'timestamp':
             return 'DATETIME(6)'
-        // TRUE and FALSE are already integers, and MySQL has no interval type.
-        case 'boolean':
         case 'interval':
         case 'null':
         case 'custom':
-            return undefined
+            throw new Error(`MySQL has no type for the ${dtype.typecode} dtype`)
     }
 }
 
@@ -33,7 +36,7 @@ export const mysqlSql = sqlDialect(
     {
         placeholder: () => '?',
         quoteIdent: name => `\`${name.replace(/`/g, '``')}\``,
-        castType: mysqlCastType,
+        compileDtype: mysqlCompileDtype,
     },
     [
         sqlKit.on(

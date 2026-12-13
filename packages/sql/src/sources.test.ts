@@ -90,7 +90,7 @@ describe('memTable() source', () => {
         `)
     })
 
-    it('casts each column to its dtype in every dialect that has the types', () => {
+    it('casts each column to the dialect type for its dtype', () => {
         const typed = ty.memTable([{ d: '2024-01-02', n: 1, b: true }], {
             d: 'date',
             n: 'int8',
@@ -103,10 +103,10 @@ describe('memTable() source', () => {
             `"SELECT * FROM (SELECT CAST("d" AS DATE) AS "d", CAST("n" AS SMALLINT) AS "n", CAST("b" AS BOOLEAN) AS "b" FROM (SELECT $1 AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`,
         )
         expect(toSql(typed, 'mysql').sql).toMatchInlineSnapshot(
-            `"SELECT * FROM (SELECT CAST(\`d\` AS DATE) AS \`d\`, CAST(\`n\` AS SIGNED) AS \`n\`, \`b\` FROM (SELECT ? AS \`d\`, 1 AS \`n\`, TRUE AS \`b\`) AS _rows) AS _src"`,
+            `"SELECT * FROM (SELECT CAST(\`d\` AS DATE) AS \`d\`, CAST(\`n\` AS SIGNED) AS \`n\`, CAST(\`b\` AS SIGNED) AS \`b\` FROM (SELECT ? AS \`d\`, 1 AS \`n\`, TRUE AS \`b\`) AS _rows) AS _src"`,
         )
         expect(toSql(typed, 'sqlite').sql).toMatchInlineSnapshot(
-            `"SELECT * FROM (SELECT ? AS "d", 1 AS "n", TRUE AS "b") AS _src"`,
+            `"SELECT * FROM (SELECT CAST("d" AS TEXT) AS "d", CAST("n" AS INTEGER) AS "n", CAST("b" AS INTEGER) AS "b" FROM (SELECT ? AS "d", 1 AS "n", TRUE AS "b") AS _rows) AS _src"`,
         )
     })
 
@@ -159,6 +159,27 @@ describe('csvFile() source', () => {
             expect(() => toSql(t, dialect)).toThrow(/cannot compile: csv_file/)
         })
     }
+})
+
+describe('backend options for file sources', () => {
+    const backend = {
+        duckdb: { dateformat: "%d/%m/'%Y", sample_size: -1, hive_partitioning: true },
+        postgres: { x: 1 },
+    }
+
+    it('DuckDB passes its own options to read_csv after the portable ones, and ignores the rest', () => {
+        const t = ty.csvFile('a.csv', { a: 'int32' }, { header: true, backend })
+        expect(toSql(t, 'duckdb').sql).toMatchInlineSnapshot(
+            `"SELECT * FROM read_csv('a.csv', columns = {'a': 'INTEGER'}, header = true, dateformat = '%d/%m/''%Y', sample_size = -1, hive_partitioning = true) AS _src"`,
+        )
+    })
+
+    it('DuckDB passes its own options to read_parquet', () => {
+        const t = ty.parquetFile('a.parquet', { a: 'int32' }, { backend })
+        expect(toSql(t, 'duckdb').sql).toMatchInlineSnapshot(
+            `"SELECT * FROM (SELECT CAST(_file."a" AS INTEGER) AS "a" FROM read_parquet('a.parquet', dateformat = '%d/%m/''%Y', sample_size = -1, hive_partitioning = true) AS _file) AS _src"`,
+        )
+    })
 })
 
 describe('parquetFile() source', () => {

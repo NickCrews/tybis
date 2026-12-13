@@ -88,7 +88,19 @@ export const MemTable = defineROp({
 })
 export type MemTableOp = NodeOf<typeof MemTable>
 
-/** Parsing options for {@link CsvFile}. Unset options use the backend's defaults. */
+/** A value passed to a backend's file reader as is: a string, a finite number or a boolean. */
+export type BackendOptionValue = string | number | boolean
+
+/**
+ * Options for specific backends, keyed by dialect name, eg `{ duckdb: { dateformat: '%d/%m/%Y' } }`.
+ * A backend passes its own entries to its file reader as named arguments, unchecked, and ignores the
+ * others, so a query that sets them still compiles for every backend that can read the file.
+ */
+export type BackendOptions = {
+    readonly [dialect: string]: { readonly [name: string]: BackendOptionValue }
+}
+
+/** Options for {@link CsvFile}. Unset options use the backend's defaults. */
 export interface CsvOptions {
     /** The field separator. */
     readonly delimiter?: string
@@ -96,15 +108,46 @@ export interface CsvOptions {
     readonly header?: boolean
     /** The string that represents NULL, eg `'NA'`. */
     readonly nullString?: string
+    /** Options for specific backends' CSV readers. */
+    readonly backend?: BackendOptions
 }
 
-/** Checks shared by every file source: a non-empty path and at least one column. */
-function fileSchema(kind: string, path: string, sch: Schema): Schema {
+/** Options for {@link ParquetFile}. */
+export interface ParquetOptions {
+    /** Options for specific backends' Parquet readers. */
+    readonly backend?: BackendOptions
+}
+
+// Backend option names are written into the query unquoted, so they must be identifiers.
+const OPTION_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * Checks shared by every file source: a non-empty path, at least one column, and backend options
+ * whose names are identifiers and whose values are strings, finite numbers or booleans.
+ */
+function fileSchema(kind: string, path: string, sch: Schema, backend?: BackendOptions): Schema {
     if (typeof path !== 'string' || path === '') {
         throw new Error(`A ${kind} path must be a non-empty string, got ${JSON.stringify(path)}`)
     }
     if (Object.keys(sch).length === 0) {
         throw new Error(`A ${kind} needs at least one column`)
+    }
+    for (const [dialect, opts] of Object.entries(backend ?? {})) {
+        for (const [name, value] of Object.entries(opts)) {
+            const where = `${kind} ${dialect} option ${JSON.stringify(name)}`
+            if (!OPTION_NAME.test(name)) {
+                throw new Error(`The ${where} must be named by an identifier`)
+            }
+            const ok =
+                typeof value === 'string' ||
+                typeof value === 'boolean' ||
+                (typeof value === 'number' && Number.isFinite(value))
+            if (!ok) {
+                throw new Error(
+                    `The ${where} must be a string, a finite number or a boolean, got ${typeof value === 'number' ? value : JSON.stringify(value)}`,
+                )
+            }
+        }
     }
     return sch
 }
@@ -112,11 +155,11 @@ function fileSchema(kind: string, path: string, sch: Schema): Schema {
 /** The rows of a CSV file, read when the query runs, with the columns of `schema`. */
 export const CsvFile = defineROp({
     kind: 'csv_file',
-    schema: (a: { path: string; schema: Schema; options: CsvOptions }) => {
-        if (a.options.delimiter === '') {
+    schema: (a: { path: string; schema: Schema; options?: CsvOptions }) => {
+        if (a.options?.delimiter === '') {
             throw new Error('A csv_file delimiter must be a non-empty string')
         }
-        return fileSchema('csv_file', a.path, a.schema)
+        return fileSchema('csv_file', a.path, a.schema, a.options?.backend)
     },
 })
 export type CsvFileOp = NodeOf<typeof CsvFile>
@@ -124,7 +167,8 @@ export type CsvFileOp = NodeOf<typeof CsvFile>
 /** The columns of `schema` from a Parquet file, read when the query runs. */
 export const ParquetFile = defineROp({
     kind: 'parquet_file',
-    schema: (a: { path: string; schema: Schema }) => fileSchema('parquet_file', a.path, a.schema),
+    schema: (a: { path: string; schema: Schema; options?: ParquetOptions }) =>
+        fileSchema('parquet_file', a.path, a.schema, a.options?.backend),
 })
 export type ParquetFileOp = NodeOf<typeof ParquetFile>
 

@@ -12,7 +12,7 @@ import {
     someVOp,
 } from '@tybis/core'
 import { RawSql } from '@tybis/sql/ops'
-import { duckdbReadParquet, duckdbTypeName, sqlStringLiteral } from '@tybis/sql'
+import { duckdbReadCsv, duckdbReadParquet } from '@tybis/sql'
 
 /** The names a join gives its inputs, which side-tagged column references use. */
 const JOIN_ALIASES = { left: 'l', right: 'r' } as const
@@ -187,25 +187,15 @@ export const PRQL_RULES = [
     }),
     // PRQL's own read_csv and read_parquet take no schema, so these call DuckDB through an
     // s-string, which PRQL requires to start with SELECT when it is used as a table.
-    prqlKit.on(ops.CsvFile, op => {
-        const { path, schema, options } = op.args
-        const columns = Object.entries(schema)
-            .map(
-                ([name, dtype]) =>
-                    `${sqlStringLiteral(name)}: ${sqlStringLiteral(duckdbTypeName(dtype))}`,
-            )
-            .join(', ')
-        const args = [sqlStringLiteral(path), `columns = {${columns}}`]
-        if (options.header !== undefined) args.push(`header = ${options.header}`)
-        if (options.delimiter !== undefined)
-            args.push(`delim = ${sqlStringLiteral(options.delimiter)}`)
-        if (options.nullString !== undefined)
-            args.push(`nullstr = ${sqlStringLiteral(options.nullString)}`)
-        return `from s"${escapeSString(`SELECT * FROM read_csv(${args.join(', ')})`)}"`
-    }),
+    prqlKit.on(
+        ops.CsvFile,
+        op =>
+            `from s"${escapeSString(`SELECT * FROM ${duckdbReadCsv(op.args.path, op.args.schema, op.args.options)}`)}"`,
+    ),
     prqlKit.on(
         ops.ParquetFile,
-        op => `from s"${escapeSString(duckdbReadParquet(op.args.path, op.args.schema))}"`,
+        op =>
+            `from s"${escapeSString(duckdbReadParquet(op.args.path, op.args.schema, op.args.options))}"`,
     ),
     prqlKit.on(
         ops.Filter,

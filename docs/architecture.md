@@ -175,24 +175,33 @@ compile(expr, reprCompiler)
 
 Source: [`packages/sql/src`](../packages/sql/src).
 
-- `sqlKit` is the rule kit for SQL. Its options are a `SqlSyntax`: identifier quoting and the placeholder style. Rules return `Sql`, an array of string fragments and `Param`s, so
-  parameters travel with their fragment; `finish` (`finalize`) numbers them for the dialect's placeholder style.
+- `sqlKit` is the rule kit for SQL. Its options are a `SqlSyntax`: the placeholder style, identifier
+  quoting, and `compileDtype`, the dialect's type for a dtype as written in `CAST(x AS <type>)`. Rules
+  return `Sql`, an array of string fragments and `Param`s, so parameters travel with their fragment;
+  `finish` (`finalize`) numbers them for the dialect's placeholder style.
 - `ANSI_RULES` cover every core value op; a type-level assertion next to the list fails if a core op has no rule.
 - `sqlPlanner` is a lowering that turns the relational DAG into `sql_select` nodes, one per SELECT level.
   From the root, it follows `source` back through single-input ops to a leaf or a join, and merges that
   run into as few levels as SQL allows. An op starts a new level when SQL cannot express it in the current
   one: a filter after a group, a window after a limit, and so on. A join's inputs are planned the same
   way, and a node reached twice is planned once.
-- A level reads a leaf, a previous level, or the two inputs of a join; a semi or anti join reads its left
-  input as the previous level and its right one in `EXISTS`. The emitter writes every
-  input level that is not a bare table as a CTE, all in one `WITH`, and reads a shared one from both places.
-- A leaf stays a node in the level's `leaf` arg, and the dialect's rule for its kind emits it as the FROM
-  item. `ANSI_RULES` cover `from` (a quoted table name) and `mem_table`; only `duckdbSql` adds `csv_file`
-  and `parquet_file`; no dialect has `unbound_relation`. So a dialect rejects a leaf it cannot read by its token,
-  like any other op.
-- `SqlSyntax.castType` names the type each `mem_table` column is cast to, since a literal only says
-  whether a value is a string, a number or NULL. SQLite's syntax has no `castType`: its literals already
-  have the right storage class, and it has no date or time types to cast to.
+- A level's `input` arg says where it reads its rows from, as one of four kinds, and the emitter has one
+  implementation of the same interface for each: the levels it reads, and its FROM clause.
+    - `leaf`: a source op, which the dialect's rule for its kind emits. `ANSI_RULES` cover `from` (a quoted
+      table name) and `mem_table`; only `duckdbSql` adds `csv_file` and `parquet_file`; no dialect has
+      `unbound_relation`. So a dialect rejects a leaf it cannot read by its token, like any other op.
+    - `level`: the previous level.
+    - `join`: two levels, aliased `l` and `r`, joined `ON` a predicate.
+    - `exists`: a semi or anti join, which reads its left level and adds `[NOT] EXISTS (...)` on its right
+      one to the WHERE clause.
+
+    The emitter writes every level that another reads as a CTE, all in one `WITH`, unless it is a bare
+    table, and reads a shared one from both places.
+
+- A `mem_table` is a `UNION ALL` of literal rows, with each column cast to `compileDtype` of its dtype,
+  since a literal only says whether a value is a string, a number or NULL. `ANSI_SYNTAX` has the standard
+  types, which Postgres uses; DuckDB, MySQL (whose `CAST` takes fewer names, eg `SIGNED`) and SQLite (its
+  storage classes, eg `TEXT` for dates) have their own.
 - `sqlDialect(name, syntax, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
   `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql` are built this way.
 - `RawSql` (`sql(text, dtype, dshape)`) is an op only the SQL compilers handle.
