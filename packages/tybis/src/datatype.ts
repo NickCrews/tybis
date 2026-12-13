@@ -103,6 +103,24 @@ export type DataType =
     | DTUUID
     | DTCustom
 
+/** The `typecode` of a {@link DataType}. */
+export type Typecode = DataType['typecode']
+
+/** Every typecode. */
+export const ALL_TYPECODES = [
+    'null',
+    'string',
+    'int',
+    'float',
+    'boolean',
+    'date',
+    'time',
+    'timestamp',
+    'interval',
+    'uuid',
+    'custom',
+] as const satisfies readonly Typecode[]
+
 type DTypeShorthands =
     | Exclude<DataType['typecode'], 'custom'>
     | 'int8'

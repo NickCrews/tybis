@@ -18,7 +18,6 @@ export type {
     SuffixClash,
 } from './relation/join.js'
 export {
-    ALL_TYPECODES,
     canCompile,
     compile,
     extend,
@@ -32,7 +31,6 @@ export {
     type Lowering,
     type ResultOf,
     type Rule,
-    type Typecode,
     type TypecodeReq,
 } from './compilers/base.js'
 export * as ops from './ops.js'
@@ -97,6 +95,7 @@ export {
     someVOp,
 } from './value/index.js'
 export {
+    ALL_TYPECODES,
     dtype,
     DTCustom,
     type DataType,
@@ -111,5 +110,6 @@ export {
     type DTInterval,
     type DTUUID,
     type JSTypeFromDtype,
+    type Typecode,
 } from './datatype.js'
 export { type DataShape } from './datashape.js'

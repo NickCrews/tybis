@@ -1,4 +1,4 @@
-import type { DataType } from '../datatype.js'
+import type { Typecode } from '../datatype.js'
 import {
     childNodes,
     isROp,
@@ -17,24 +17,6 @@ import {
     type ReqOf,
     type SupportedOf,
 } from '../req.js'
-
-/** The `typecode` of a {@link DataType}. */
-export type Typecode = DataType['typecode']
-
-/** Every typecode. */
-export const ALL_TYPECODES = [
-    'null',
-    'string',
-    'int',
-    'float',
-    'boolean',
-    'date',
-    'time',
-    'timestamp',
-    'interval',
-    'uuid',
-    'custom',
-] as const satisfies readonly Typecode[]
 
 /** Any op definition. */
 export type AnyOpDef = VOpDef<string, any, any> | ROpDef<string, any, any>
