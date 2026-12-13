@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@types/babel__standalone": "^7.1.7",
-    "@types/node": "^20.19.39",
+    "@types/node": "^22.19.0",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
     "@types/react-syntax-highlighter": "^15.5.13",
@@ -50,6 +50,6 @@
     "vite": "^8.0.11",
     "vite-plugin-top-level-await": "^1.4.1",
     "vite-plugin-wasm": "^3.6.0",
-    "vitest": "^1.2.2"
+    "vitest": "^5.1.2"
   }
 }
