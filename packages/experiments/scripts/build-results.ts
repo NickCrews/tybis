@@ -26,7 +26,7 @@ import type { Measurements } from './measure.js'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const implDir = join(root, 'implementations')
 const genDir = join(root, 'site', 'public', 'generated')
-const prdPath = join(root, '..', '..', 'docs', 'op-compilation', 'prd.md')
+const prdPath = join(root, '..', '..', 'docs', 'requirements.md')
 const reuseMeasurements = process.argv.includes('--reuse-measurements')
 
 // --- Types written to results.json ------------------------------------------------
