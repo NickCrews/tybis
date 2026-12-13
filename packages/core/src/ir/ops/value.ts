@@ -119,7 +119,8 @@ export const Sub = binary('sub', highest)
 export type SubOp = NodeOf<typeof Sub>
 export const Mul = binary('mul', highest)
 export type MulOp = NodeOf<typeof Mul>
-export const Div = binary('div', highest)
+/** `left / right`. Ints divide to a float64, never truncating. */
+export const Div = binary('div', (a: Binary) => dt.quotientDataType(a.left.dtype, a.right.dtype))
 export type DivOp = NodeOf<typeof Div>
 export const Sum = aggregate('sum', a => a.operand.dtype)
 export type SumOp = NodeOf<typeof Sum>

@@ -224,6 +224,8 @@ orders.derive({ year_offset: ty.lit(2000) })
 orders.derive(r => ({ amount_usd: r.amount.div(100) }))
 ```
 
+`div()` never truncates: dividing two ints gives a `float64`, on every dialect.
+
 ## `.filter(r => condition)`
 
 Keep the rows where a boolean expression is true.

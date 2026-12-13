@@ -31,6 +31,14 @@ describe('level boundaries, run on SQLite', () => {
     })
 })
 
+describe('div(), run on SQLite', () => {
+    it('divides two ints without truncating', () => {
+        const ab = ty.table('ab', { a: 'int64', b: 'int64' })
+        const db = sqliteDb({ ab: [{ a: 7, b: 2 }] })
+        expect(db.run(ab.select(r => ({ q: r.a.div(r.b) })))).toEqual([{ q: 3.5 }])
+    })
+})
+
 describe('whole-relation agg(), run on SQLite', () => {
     it('returns one row', () => {
         const q = t.agg(r => ({ n: ty.count(), total: r.x.sum() }))

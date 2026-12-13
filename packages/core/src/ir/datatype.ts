@@ -406,6 +406,21 @@ export function highestDataType<First extends DataType, Rest extends DataType[]>
     throw new Error(`Cannot determine highest type for non-numeric types`)
 }
 
+/** The dtype of `a / b`: the highest of the two, except that dividing ints gives a float64. */
+export type QuotientDataType<DTs extends DataType[]> = [HighestDataType<DTs>] extends [never]
+    ? never
+    : HighestDataType<DTs> extends DTInt
+      ? DTFloat<64>
+      : HighestDataType<DTs>
+
+export function quotientDataType<A extends DataType, B extends DataType>(
+    a: A,
+    b: B,
+): QuotientDataType<[A, B]> {
+    const highest: DataType = highestDataType(a, b)
+    return (highest.typecode === 'int' ? DTFloat(64) : highest) as QuotientDataType<[A, B]>
+}
+
 export function eq(a: DataType, b: DataType): boolean {
     if (a.typecode !== b.typecode) {
         return false
