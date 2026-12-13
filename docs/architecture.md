@@ -7,12 +7,12 @@ How tybis represents queries and compiles them. The requirements this design ans
 There are three layers:
 
 - **the IR**: plain-data nodes, built from op definitions;
-- **the user API**: `VExpr` and `Relation` wrappers whose methods build nodes and track types;
+- **the dataframe API**: `VExpr` and `Relation` wrappers whose methods build nodes and track types;
 - **compilers**: immutable values made of rules and lowerings.
 
 The IR and the compilers are the core of the library. They are what let a query be stored,
 inspected and rewritten, a new op ship with its own rules, and a new target be a list of rules.
-The user API is a typed front end that builds the IR.
+The dataframe API is a typed front end that builds the IR.
 
 That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
 same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
@@ -68,10 +68,10 @@ and flags that the relation methods read, such as `aggregate` (valid in `agg()` 
 The core ops are exported as `ops` from `tybis`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
 
-## User API
+## Dataframe API
 
 Sources: [`packages/tybis/src/value`](../packages/tybis/src/value) and
-[`packages/tybis/src/relation`](../packages/tybis/src/relation).
+[`packages/tybis/src/relation`](../packages/tybis/src/relation). The reference is in [dataframe-api.md](./dataframe-api.md).
 
 `VExpr` and `Relation` wrap a node (`expr.toOp()`, `relation._op`) and add methods. Their type parameters are:
 
@@ -196,4 +196,4 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 
 - **Hover noise.** Every hover shows `R`, which for a real query has 20 to 40 tokens.
 - **Dtype token granularity.** Tokens are per typecode (`dtype:int`), not per size or nullability.
-- **Merging expressions and nodes** into one object would remove the `toOp()` step but tie the user API to the wire format.
+- **Merging expressions and nodes** into one object would remove the `toOp()` step but tie the dataframe API to the wire format.
