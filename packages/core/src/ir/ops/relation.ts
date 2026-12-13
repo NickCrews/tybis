@@ -1,7 +1,9 @@
-import { type Schema } from '../schema.js'
+import { schema, type InferSchema, type IntoSchema, type Schema } from '../schema.js'
 import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { opSet, type NodesOf } from '../opset.js'
 import type { DTBoolean } from '../datatype.js'
 import type { SortKeyOp } from './value.js'
+import { MemTable } from './memtable.js'
 
 /**
  * The location of a table: zero or more namespace parts (eg catalog, schema)
@@ -35,6 +37,123 @@ export const From = defineROp({
     },
 })
 export type FromOp = NodeOf<typeof From>
+
+/**
+ * A placeholder relation with a schema and no storage. {@link replace} swaps it for a
+ * relation that says where the rows come from; no compiler compiles it.
+ *
+ * `id` identifies the placeholder, so it can be found again in a copy of the query, such as one
+ * read back from JSON. `relation()` sets it to a random UUID; `canonicalIds()` renumbers it.
+ */
+export const UnboundRelation = defineROp({
+    kind: 'unbound_relation',
+    schema: (a: { id: string; schema: Schema }) => {
+        if (typeof a.id !== 'string' || a.id === '') {
+            throw new Error(
+                `A placeholder id must be a non-empty string, got ${JSON.stringify(a.id)}`,
+            )
+        }
+        return a.schema
+    },
+})
+export type UnboundRelationOp = NodeOf<typeof UnboundRelation>
+
+/**
+ * An `unbound_relation` op with schema `sch`. `id` defaults to a random UUID, so each call makes
+ * a distinct placeholder.
+ */
+export function unboundRelation<S extends IntoSchema>(
+    sch: S,
+    id: string = globalThis.crypto.randomUUID(),
+): UnboundRelationOp & { readonly schema: InferSchema<S> } {
+    return UnboundRelation.make({ id, schema: schema(sch) }) as UnboundRelationOp & {
+        readonly schema: InferSchema<S>
+    }
+}
+
+/** A value passed to a backend's file reader as is: a string, a finite number or a boolean. */
+export type BackendOptionValue = string | number | boolean
+
+/**
+ * Options for specific backends, keyed by dialect name, eg `{ duckdb: { dateformat: '%d/%m/%Y' } }`.
+ * A backend passes its own entries to its file reader as named arguments, unchecked, and ignores the
+ * others, so a query that sets them still compiles for every backend that can read the file.
+ */
+export type BackendOptions = {
+    readonly [dialect: string]: { readonly [name: string]: BackendOptionValue }
+}
+
+/** Options for {@link CsvFile}. Unset options use the backend's defaults. */
+export interface CsvOptions {
+    /** The field separator. */
+    readonly delimiter?: string
+    /** Whether the first line holds column names. */
+    readonly header?: boolean
+    /** The string that represents NULL, eg `'NA'`. */
+    readonly nullString?: string
+    /** Options for specific backends' CSV readers. */
+    readonly backend?: BackendOptions
+}
+
+/** Options for {@link ParquetFile}. */
+export interface ParquetOptions {
+    /** Options for specific backends' Parquet readers. */
+    readonly backend?: BackendOptions
+}
+
+// Backend option names are written into the query unquoted, so they must be identifiers.
+const OPTION_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * Checks shared by every file source: a non-empty path, at least one column, and backend options
+ * whose names are identifiers and whose values are strings, finite numbers or booleans.
+ */
+function fileSchema(kind: string, path: string, sch: Schema, backend?: BackendOptions): Schema {
+    if (typeof path !== 'string' || path === '') {
+        throw new Error(`A ${kind} path must be a non-empty string, got ${JSON.stringify(path)}`)
+    }
+    if (Object.keys(sch).length === 0) {
+        throw new Error(`A ${kind} needs at least one column`)
+    }
+    for (const [dialect, opts] of Object.entries(backend ?? {})) {
+        for (const [name, value] of Object.entries(opts)) {
+            const where = `${kind} ${dialect} option ${JSON.stringify(name)}`
+            if (!OPTION_NAME.test(name)) {
+                throw new Error(`The ${where} must be named by an identifier`)
+            }
+            const ok =
+                typeof value === 'string' ||
+                typeof value === 'boolean' ||
+                (typeof value === 'number' && Number.isFinite(value))
+            if (!ok) {
+                throw new Error(
+                    `The ${where} must be a string, a finite number or a boolean, got ${typeof value === 'number' ? value : JSON.stringify(value)}`,
+                )
+            }
+        }
+    }
+    return sch
+}
+
+/** The rows of a CSV file, read when the query runs, with the columns of `schema`. */
+export const CsvFile = defineROp({
+    kind: 'csv_file',
+    schema: (a: { path: string; schema: Schema; options?: CsvOptions }) => {
+        if (a.options?.delimiter === '') {
+            throw new Error('A csv_file delimiter must be a non-empty string')
+        }
+        return fileSchema('csv_file', a.path, a.schema, a.options?.backend)
+    },
+})
+export type CsvFileOp = NodeOf<typeof CsvFile>
+
+/** The columns of `schema` from a Parquet file, read when the query runs. */
+export const ParquetFile = defineROp({
+    kind: 'parquet_file',
+    schema: (a: { path: string; schema: Schema; options?: ParquetOptions }) =>
+        fileSchema('parquet_file', a.path, a.schema, a.options?.backend),
+})
+export type ParquetFileOp = NodeOf<typeof ParquetFile>
 
 /** The rows of `source` where `condition` is true. */
 export const Filter = defineROp({
@@ -130,14 +249,25 @@ export const AntiJoin = defineROp({
 })
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 
-export type BuiltinROp =
-    | FromOp
-    | FilterOp
-    | DeriveOp
-    | SelectOp
-    | GroupOp
-    | SortOp
-    | TakeOp
-    | JoinOp
-    | SemiJoinOp
-    | AntiJoinOp
+/** The leaves of a query: the core ops that produce rows without reading another relation. */
+export const CORE_SOURCE_ROPS = opSet(From, UnboundRelation, MemTable, CsvFile, ParquetFile)
+
+/** A node of a core leaf op. */
+export type SourceROp = NodesOf<typeof CORE_SOURCE_ROPS>
+
+/** The relational ops defined by the core. */
+export const CORE_ROPS = opSet(
+    CORE_SOURCE_ROPS,
+    Filter,
+    Derive,
+    Select,
+    Group,
+    Sort,
+    Take,
+    Join,
+    SemiJoin,
+    AntiJoin,
+)
+
+/** A node of a core relational op: a union to `switch` on by `kind`. */
+export type BuiltinROp = NodesOf<typeof CORE_ROPS>

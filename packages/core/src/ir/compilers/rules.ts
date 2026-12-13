@@ -1,13 +1,5 @@
 import type { Typecode } from '../datatype.js'
-import {
-    childNodes,
-    isROp,
-    isVOp,
-    type Node,
-    type NodeOf,
-    type ROpDef,
-    type VOpDef,
-} from '../ir.js'
+import { childNodes, isROp, isVOp, type Node, type AnyOpDef, type NodeOf } from '../ir.js'
 import {
     REQ,
     SUPPORTS,
@@ -18,8 +10,7 @@ import {
     type SupportedOf,
 } from '../req.js'
 
-/** Any op definition. */
-export type AnyOpDef = VOpDef<string, any> | ROpDef<string, any>
+export type { AnyOpDef }
 
 /**
  * What a rule sees besides its op.
@@ -235,9 +226,11 @@ export function compile<Tree extends Compilable, C extends Compiler<string, stri
         else byKind.set(r.def.kind, [r])
     }
     const dtypes = new Set<Typecode>(c.dtypes)
+    const compiled = new Map<Node, unknown>()
     const ctx: Ctx<unknown, unknown> = {
         options: c.options,
         compile(n) {
+            if (compiled.has(n)) return compiled.get(n)
             const bad = typecodesOf(n).find(d => !dtypes.has(d))
             if (bad) throw new Error(`${c.name} cannot compile: dtype:${bad}`)
             const candidates = byKind.get(n.kind) ?? []
@@ -248,7 +241,49 @@ export function compile<Tree extends Compilable, C extends Compiler<string, stri
             throw new Error(`${c.name} cannot compile: ${n.kind}`)
         },
     }
+    precompileValues(node, ctx, compiled)
     return c.finish(ctx.compile(node), c.options) as ResultOf<C>
+}
+
+/**
+ * Compile every value op in `root` children-first, with an explicit stack, and record the
+ * outputs in `compiled`. A rule's `ctx.compile(child)` then finds the child's output there
+ * instead of recursing, so an expression nested thousands of levels deep, such as a long
+ * chain of `and`s, does not overflow the call stack.
+ *
+ * Only value ops are compiled here. A relational op's rule may emit a whole statement
+ * including its inputs, so compiling each relational op on its own would repeat work.
+ *
+ * A value op that fails to compile is left out of `compiled`. If a rule does ask for it,
+ * compiling it again raises the error there.
+ */
+function precompileValues(root: Node, ctx: Ctx<unknown, unknown>, compiled: Map<Node, unknown>) {
+    // A node shared by several parents may be pushed once per parent; `done` makes every
+    // copy after the first a no-op, and guarantees a node's children are done before it.
+    const done = new Set<Node>()
+    const stack: { node: Node; expanded: boolean }[] = [{ node: root, expanded: false }]
+    while (stack.length > 0) {
+        const top = stack[stack.length - 1]!
+        if (done.has(top.node)) {
+            stack.pop()
+            continue
+        }
+        if (!top.expanded) {
+            top.expanded = true
+            for (const child of childNodes(top.node)) {
+                if (!done.has(child)) stack.push({ node: child, expanded: false })
+            }
+            continue
+        }
+        stack.pop()
+        done.add(top.node)
+        if (!isVOp(top.node)) continue
+        try {
+            compiled.set(top.node, ctx.compile(top.node))
+        } catch {
+            // Left for the rule that needs this node, which reports the error.
+        }
+    }
 }
 
 /**

@@ -30,6 +30,15 @@ const shipments = ty.table('shipments', { order_id: 'int64', amount: 'float64' }
 const employees = ty.table('employees', { id: 'int64', name: 'string', manager_id: 'int64' })
 
 describe('joins', () => {
+    it('writes an input that both sides read as one CTE', () => {
+        const paid = orders.filter(r => r.amount.gt(0))
+        expect(
+            toSql(paid.join(paid, (l, r) => l.customer_id.eq(r.customer_id))).sql,
+        ).toMatchInlineSnapshot(
+            `"WITH _cte_0 AS (SELECT * FROM "orders" WHERE "amount" > 0) SELECT "l"."order_id" AS "order_id", "l"."customer_id" AS "customer_id", "l"."amount" AS "amount", "r"."order_id" AS "order_id_right", "r"."customer_id" AS "customer_id_right", "r"."amount" AS "amount_right" FROM _cte_0 AS "l" INNER JOIN _cte_0 AS "r" ON "l"."customer_id" = "r"."customer_id""`,
+        )
+    })
+
     it('inner join with a predicate', () => {
         const q = orders.join(customers, (o, c) => o.customer_id.eq(c.id))
         expect(both(q)).toMatchInlineSnapshot(`

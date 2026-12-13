@@ -12,6 +12,7 @@ import {
     someVOp,
 } from '@tybis/core'
 import { RawSql } from '@tybis/sql/ops'
+import { duckdbReadCsv, duckdbReadParquet } from '@tybis/sql'
 
 /** The names a join gives its inputs, which side-tagged column references use. */
 const JOIN_ALIASES = { left: 'l', right: 'r' } as const
@@ -218,6 +219,38 @@ export const PRQL_RULES = [
     }),
 
     prqlKit.on(ops.From, op => `from ${op.args.path.map(prqlIdent).join('.')}`),
+    prqlKit.on(ops.MemTable, (op, c) => {
+        if (op.args.rows.length === 0) {
+            throw new Error(
+                'PRQL has no syntax for an empty inline relation, so a memTable() with no rows cannot be compiled to PRQL',
+            )
+        }
+        const columns = Object.keys(op.args.schema)
+        // tybis writes a uuid literal as an s-string, which a PRQL relation literal rejects.
+        const uuid = columns.find(name => op.args.schema[name]!.typecode === 'uuid')
+        if (uuid !== undefined) {
+            throw new Error(
+                `PRQL relation literals cannot hold uuid values, so memTable() column '${uuid}' cannot be compiled to PRQL`,
+            )
+        }
+        const rows = op.args.rows.map(row => {
+            const fields = row.map((cell, j) => `${prqlIdent(columns[j]!)} = ${c.compile(cell)}`)
+            return `  {${fields.join(', ')}}`
+        })
+        return `from [\n${rows.join(',\n')}\n]`
+    }),
+    // PRQL's own read_csv and read_parquet take no schema, so these call DuckDB through an
+    // s-string, which PRQL requires to start with SELECT when it is used as a table.
+    prqlKit.on(
+        ops.CsvFile,
+        op =>
+            `from s"${escapeSString(`SELECT * FROM ${duckdbReadCsv(op.args.path, op.args.schema, op.args.options)}`)}"`,
+    ),
+    prqlKit.on(
+        ops.ParquetFile,
+        op =>
+            `from s"${escapeSString(duckdbReadParquet(op.args.path, op.args.schema, op.args.options))}"`,
+    ),
     prqlKit.on(
         ops.Filter,
         (op, c) => `${c.compile(op.args.source)}\nfilter ${c.compile(op.args.condition)}`,
@@ -318,4 +351,13 @@ function prqlString(value: string): string {
         }
     })
     return `"${escaped}"`
+}
+
+/** Escape text for the inside of a PRQL s-string, where `{` and `}` delimit interpolations. */
+function escapeSString(text: string): string {
+    return text
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\{/g, '{{')
+        .replace(/\}/g, '}}')
 }

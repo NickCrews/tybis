@@ -408,6 +408,13 @@ describe('PrqlCompiler — numeric ops', () => {
         y: 'float64',
     })
 
+    it('compiles a 100000-deep chain of additions', () => {
+        // Starting from an addition gives `e` the type every later addition has.
+        let e = table.cols.x.add(table.cols.y)
+        for (let i = 1; i < 100_000; i++) e = e.add(table.cols.y)
+        expect(compile(e).split(' + ')).toHaveLength(100_001)
+    })
+
     it('addition columnar + scalar', () => {
         const q = table.derive(r => ({ result: r.x.add(5) }))
         expect(toPrql(q)).toMatchInlineSnapshot(`
@@ -966,5 +973,68 @@ describe('PrqlCompiler — intervals', () => {
 
     it('accepts an interval column', () => {
         expect(toPrql(t.take(1))).toContain('take 1')
+    })
+})
+
+describe('PrqlCompiler sources', () => {
+    const penguinSchema = { species: 'string', year: 'int32' } as const
+
+    it('relation() replaced with a table', () => {
+        const penguins = ty.relation(penguinSchema)
+        const q = penguins.filter(r => r.year.gt(2007))
+        expect(toPrql(ty.replace(q, [[penguins, ty.table(['zoo', 'penguins'], penguinSchema)]])))
+            .toMatchInlineSnapshot(`
+      "from zoo.penguins
+      filter year > 2007"
+    `)
+    })
+
+    it('relation() placeholder is a type error and throws', () => {
+        // @ts-expect-error no compiler compiles a relation() placeholder
+        expect(() => toPrql(ty.relation(penguinSchema))).toThrow(
+            'prql cannot compile: unbound_relation',
+        )
+    })
+
+    it('memTable() as an inline array of tuples', () => {
+        const t = ty.memTable(
+            [
+                { species: 'Adelie', year: 2007, seen: '2007-11-10' },
+                { species: 'Gentoo', year: null, seen: '2008-01-02' },
+            ],
+            { species: 'string', year: 'int32', seen: 'date' },
+        )
+        expect(toPrql(t.filter(r => r.year.gt(2000)))).toMatchInlineSnapshot(`
+      "from [
+        {species = "Adelie", year = 2007, seen = @2007-11-10},
+        {species = "Gentoo", year = null, seen = @2008-01-02}
+      ]
+      filter year > 2000"
+    `)
+    })
+
+    it('empty memTable() throws', () => {
+        expect(() => toPrql(ty.memTable([], penguinSchema))).toThrow(/no rows/)
+    })
+
+    it('memTable() with a uuid column throws', () => {
+        const t = ty.memTable([{ u: '5f0c4a6e-3f6a-4b2a-9d1e-2b7c1c1a9e10' }], { u: 'uuid' })
+        expect(() => toPrql(t)).toThrowErrorMatchingInlineSnapshot(
+            `[Error: PRQL relation literals cannot hold uuid values, so memTable() column 'u' cannot be compiled to PRQL]`,
+        )
+    })
+
+    it('csvFile() calls DuckDB read_csv through an s-string', () => {
+        const t = ty.csvFile('data/penguins.csv', penguinSchema, { header: true, nullString: 'NA' })
+        expect(toPrql(t)).toMatchInlineSnapshot(
+            `"from s"SELECT * FROM read_csv('data/penguins.csv', columns = {{'species': 'VARCHAR', 'year': 'INTEGER'}}, header = true, nullstr = 'NA')""`,
+        )
+    })
+
+    it('parquetFile() calls DuckDB read_parquet through an s-string', () => {
+        const t = ty.parquetFile('data/penguins.parquet', penguinSchema)
+        expect(toPrql(t)).toMatchInlineSnapshot(
+            `"from s"SELECT CAST(_file.\\"species\\" AS VARCHAR) AS \\"species\\", CAST(_file.\\"year\\" AS INTEGER) AS \\"year\\" FROM read_parquet('data/penguins.parquet') AS _file""`,
+        )
     })
 })

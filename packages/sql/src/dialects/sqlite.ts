@@ -1,4 +1,4 @@
-import { ops, type IVOp } from '@tybis/core'
+import { ops, type DataType, type IVOp } from '@tybis/core'
 import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { constantInterval, negateInterval } from '../interval.js'
 import { f, param, type Sql } from '../types.js'
@@ -38,37 +38,65 @@ function shift(operand: Sql, interval: IVOp, sign: 1 | -1, result: 'date' | 'tim
         : f`strftime('%Y-%m-%dT%H:%M:%fZ', ${operand}, ${args})`
 }
 
-/** Compiles to SQLite: `?` placeholders. */
-export const sqliteSql = sqlDialect('sqlite', { ...ANSI_SYNTAX, placeholder: () => '?' }, [
-    sqlKit.on(
-        ops.Contains,
-        (op, c) => f`instr(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,
-    ),
-    sqlKit.on(ops.StartsWith, (op, c) => {
-        const operand = c.compile(op.args.operand)
-        const prefix = c.compile(op.args.prefix)
-        return f`substr(${operand}, 1, length(${prefix})) = ${prefix}`
-    }),
-    sqlKit.on(ops.EndsWith, (op, c) => {
-        const operand = c.compile(op.args.operand)
-        const suffix = c.compile(op.args.suffix)
-        return f`substr(${operand}, length(${operand}) - length(${suffix}) + 1) = ${suffix}`
-    }),
-    sqlKit.on(
-        ops.TemporalToString,
-        (op, c) => f`strftime(${[param(op.args.format)]}, ${c.compile(op.args.operand)})`,
-    ),
-    ...noIntervalValues('sqlite'),
-    sqlKit.on(ops.DateAdd, (op, c) =>
-        shift(c.compile(op.args.operand), op.args.interval, 1, 'date'),
-    ),
-    sqlKit.on(ops.DateSub, (op, c) =>
-        shift(c.compile(op.args.operand), op.args.interval, -1, 'date'),
-    ),
-    sqlKit.on(ops.TimestampAdd, (op, c) =>
-        shift(c.compile(op.args.operand), op.args.interval, 1, 'timestamp'),
-    ),
-    sqlKit.on(ops.TimestampSub, (op, c) =>
-        shift(c.compile(op.args.operand), op.args.interval, -1, 'timestamp'),
-    ),
-])
+/**
+ * The SQLite storage class for a dtype. SQLite has no date, time or boolean types: it stores dates
+ * and times as ISO 8601 TEXT, and booleans as the integers 1 and 0.
+ */
+function sqliteCompileDtype(dtype: DataType): string {
+    switch (dtype.typecode) {
+        case 'int':
+        case 'boolean':
+            return 'INTEGER'
+        case 'float':
+            return 'REAL'
+        case 'string':
+        case 'date':
+        case 'time':
+        case 'timestamp':
+        case 'interval':
+        case 'uuid':
+            return 'TEXT'
+        case 'null':
+        case 'custom':
+            throw new Error(`SQLite has no type for the ${dtype.typecode} dtype`)
+    }
+}
+
+/** Compiles to SQLite: `?` placeholders and SQLite's storage classes. */
+export const sqliteSql = sqlDialect(
+    'sqlite',
+    { ...ANSI_SYNTAX, placeholder: () => '?', compileDtype: sqliteCompileDtype },
+    [
+        sqlKit.on(
+            ops.Contains,
+            (op, c) => f`instr(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,
+        ),
+        sqlKit.on(ops.StartsWith, (op, c) => {
+            const operand = c.compile(op.args.operand)
+            const prefix = c.compile(op.args.prefix)
+            return f`substr(${operand}, 1, length(${prefix})) = ${prefix}`
+        }),
+        sqlKit.on(ops.EndsWith, (op, c) => {
+            const operand = c.compile(op.args.operand)
+            const suffix = c.compile(op.args.suffix)
+            return f`substr(${operand}, length(${operand}) - length(${suffix}) + 1) = ${suffix}`
+        }),
+        sqlKit.on(
+            ops.TemporalToString,
+            (op, c) => f`strftime(${[param(op.args.format)]}, ${c.compile(op.args.operand)})`,
+        ),
+        ...noIntervalValues('sqlite'),
+        sqlKit.on(ops.DateAdd, (op, c) =>
+            shift(c.compile(op.args.operand), op.args.interval, 1, 'date'),
+        ),
+        sqlKit.on(ops.DateSub, (op, c) =>
+            shift(c.compile(op.args.operand), op.args.interval, -1, 'date'),
+        ),
+        sqlKit.on(ops.TimestampAdd, (op, c) =>
+            shift(c.compile(op.args.operand), op.args.interval, 1, 'timestamp'),
+        ),
+        sqlKit.on(ops.TimestampSub, (op, c) =>
+            shift(c.compile(op.args.operand), op.args.interval, -1, 'timestamp'),
+        ),
+    ],
+)

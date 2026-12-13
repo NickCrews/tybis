@@ -109,7 +109,8 @@ this out.
 
 **SQL.** The planner (a lowering in the SQL compilers) turns relational ops into `sql_select` nodes.
 A join starts a new query level. Each input that is a bare table is referenced by name; any
-other input is planned into its own CTE. The inputs are aliased `"l"` and `"r"`, side-tagged references
+other input is planned into its own CTE. An input that both sides read, as in `paid.join(paid, ...)`,
+is one CTE read twice. The inputs are aliased `"l"` and `"r"`, side-tagged references
 compile to `"l"."col"` / `"r"."col"`, and the level's SELECT list is the join's `outputs`:
 
 ```sql
@@ -143,8 +144,8 @@ A relation used as a value must be **provably one column and at most one row**:
     method's 'this' of type 'Relation<{ 'asScalar() needs a relation with exactly one column': DataType; }, any>'.
     ```
 
-- _At most one row_ is checked when `asScalar()` is called, by walking the op chain: the relation must
-  reach a whole-relation `agg()` (a `group` with no keys) or a `take(n)` with `n <= 1`, through ops that
+- _At most one row_ is checked when `asScalar()` is called, by walking back from the relation through its
+  inputs (the left input of a semi or anti join): it must reach a whole-relation `agg()` (a `group` with no keys) or a `take(n)` with `n <= 1`, through ops that
   do not add rows (filter, sort, derive, select, group, semi/anti join). Otherwise:
   `asScalar() needs a relation with at most one row: end it with agg() or take(1)`.
 
@@ -244,7 +245,8 @@ not an aggregate or a ranking op. Ranking results are `int64` with `nullable: fa
 
 `scalar` currently means both "one value per group" (an aggregate) and "a constant" (a literal or a scalar
 subquery), so the types cannot tell `ty.lit(1)` from `r.x.sum()`. The rules that need the difference are
-checked at runtime with `opMeta(kind).aggregate`.
+checked at runtime with the `meta` of the op's definition, looked up by kind in an op set (the
+default op set unless one is given).
 
 ### Where windows and aggregates may appear
 
@@ -305,9 +307,10 @@ final result by that key; an earlier `sort()` in the pipeline is lost.
 
 ## How it fits the op-compilation architecture
 
-- **Relational ops with two relational children.** `join` has `left` and `right`. The SQL planner plans
-  each input recursively into a `sql_select`; the emitter names every input that is not a bare table as a
-  CTE, in one `WITH` shared across the whole statement.
+- **Relational ops with two relational children.** `join` has `left` and `right`, so a query is a DAG
+  of relational ops, not a chain. The SQL planner plans each input recursively into a `sql_select`, once
+  per node; the emitter names every input that is not a bare table as a CTE, in one `WITH` shared across
+  the whole statement.
 - **Value ops that hold relations.** `scalar_subquery` and `in_subquery` hold a relational node. Their SQL
   rules plan and compile it with the same compiler. Tree walkers do not treat the held relation as part of
   the enclosing scope.
@@ -317,7 +320,7 @@ final result by that key; an earlier `sort()` in the pipeline is lost.
   has to update or reinterpret `side`.
 - **Context-dependent validity.** Aggregates are allowed only in `agg()` or under a window, ranking ops only
   under a window, windows only in derive/select. Ops declare `meta.aggregate` or `meta.ranking` in their
-  definition, so a third-party aggregate is recognised. These checks run when the relation is built; the
+  definition, and the checks look it up in the default op set, so a third-party aggregate is recognised. These checks run when the relation is built; the
   requirement tokens do not encode context.
 - **Nullability changes across an op.** A join changes the dtype of its inputs' columns. `outputs`
   stores the resulting expressions with their new dtypes, so compilers need not know the rule, but a

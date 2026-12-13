@@ -324,11 +324,18 @@ describe('Sql fragments', () => {
         const p = { value: 1 }
         expect(flattenSql(['a', ['b', [p, []], 'c'], 'd'])).toEqual(['a', 'b', p, 'c', 'd'])
     })
-    it('compiles a 5000-deep chain of ands', () => {
+    it('compiles a 100000-deep chain of ands', () => {
         let e: ty.VExpr<ty.DTBoolean, 'columnar'> = t.cols.i.gt(0)
-        for (let i = 1; i <= 5000; i++) e = e.and(t.cols.i.gt(i))
+        for (let i = 1; i <= 100_000; i++) e = e.and(t.cols.i.gt(i))
         const { sql } = finalizeVal(e)
-        expect(sql.split(' AND ')).toHaveLength(5001)
-        expect(sql.endsWith('("i" > 5000)')).toBe(true)
+        expect(sql.split(' AND ')).toHaveLength(100_001)
+        expect(sql.endsWith('("i" > 100000)')).toBe(true)
+    })
+    it('compiles a 100000-deep chain of additions', () => {
+        // Starting from an addition gives `e` the type every later addition has.
+        let e = t.cols.i.add(t.cols.i)
+        for (let i = 2; i <= 100_000; i++) e = e.add(t.cols.i)
+        const { sql } = finalizeVal(e)
+        expect(sql.split(' + ')).toHaveLength(100_001)
     })
 })

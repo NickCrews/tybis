@@ -59,6 +59,10 @@ export {
 } from './lit.js'
 export {
     From,
+    UnboundRelation,
+    unboundRelation,
+    CsvFile,
+    ParquetFile,
     Filter,
     Derive,
     Select,
@@ -70,4 +74,15 @@ export {
     AntiJoin,
     type JoinHow,
     type TablePath,
+    type CsvOptions,
+    type ParquetOptions,
+    type BackendOptions,
+    type BackendOptionValue,
 } from './relation.js'
+export {
+    MemTable,
+    type MemTableDefinition,
+    type MemTableOp,
+    type MemTableArgs,
+    type MemTableData,
+} from './memtable.js'

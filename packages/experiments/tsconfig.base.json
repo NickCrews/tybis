@@ -1,23 +1,8 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "moduleResolution": "bundler",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
     "noEmit": true,
-    "resolveJsonModule": true,
-    "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true,
-    "types": ["node"],
-    "paths": {
-      "@tybis/core": ["../core/src/index.ts"],
-      "@tybis/sql": ["../sql/src/index.ts"],
-      "@tybis/sql/ops": ["../sql/src/ops.ts"],
-      "@tybis/prql": ["../prql/src/index.ts"]
-    }
+    "types": ["node"]
   }
 }

@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
@@ -15,8 +15,15 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "types": ["node", "vite/client"],
+    // paths replaces, not merges with, the paths in the root
+    // tsconfig.base.json, so the @tybis entries are repeated here to resolve
+    // the workspace packages to source.
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@tybis/core": ["../core/src/index.ts"],
+      "@tybis/sql": ["../sql/src/index.ts"],
+      "@tybis/sql/ops": ["../sql/src/ops.ts"],
+      "@tybis/prql": ["../prql/src/index.ts"]
     }
   },
   "include": ["src"]

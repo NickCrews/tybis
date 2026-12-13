@@ -124,6 +124,46 @@ describe('compilers from rules', () => {
             ),
         ).toBe(false)
     })
+
+    it('compiles a 100000-deep expression without overflowing the call stack', () => {
+        const k = ruleKit<number, {}>()
+        const depth = k.compiler({
+            name: 'depth',
+            options: {},
+            dtypes: ['float'],
+            rules: [
+                k.on(ColRef, () => 0),
+                k.on(FloatLiteral, () => 0),
+                k.on(
+                    Add,
+                    (op, c) => 1 + Math.max(c.compile(op.args.left), c.compile(op.args.right)),
+                ),
+            ],
+        })
+        let e: Node = col('x', 'float64').toOp()
+        for (let i = 0; i < 100_000; i++) e = Add.make({ left: e, right: lit(1.5).toOp() } as never)
+        expect(compile(e, depth)).toBe(100_000)
+    })
+
+    it('raises the error of a child that fails to compile only when a rule asks for it', () => {
+        const k = ruleKit<string, {}>()
+        const ignoresRight = k.compiler({
+            name: 'ignores-right',
+            options: {},
+            dtypes: ['float', 'int'],
+            rules: [
+                k.on(Add, (op, c) => `${c.compile(op.args.left)} + ?`),
+                k.on(FloatLiteral, op => String(op.args.value)),
+            ],
+        })
+        // No rule compiles an IntLiteral, but the Add rule never asks for its right side.
+        const ok: Node = lit(1.5).add(lit(2, 'int64')).toOp()
+        const bad: Node = lit(2, 'int64').add(lit(1.5)).toOp()
+        expect(compile(ok, ignoresRight)).toBe('1.5 + ?')
+        expect(() => compile(bad, ignoresRight)).toThrow(
+            'ignores-right cannot compile: int_literal',
+        )
+    })
 })
 
 describe('Relation.compile() checks requirement tokens', () => {
