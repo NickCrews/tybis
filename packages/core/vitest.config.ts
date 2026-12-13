@@ -1,7 +1,11 @@
-import { defineConfig } from 'vitest/config'
+import { defineConfig, mergeConfig } from 'vitest/config'
+import baseConfig from '../../vitest.base.config.js'
 
-export default defineConfig({
-    test: {
-        globals: true,
-    },
-})
+export default mergeConfig(
+    baseConfig,
+    defineConfig({
+        test: {
+            globals: true,
+        },
+    }),
+)
