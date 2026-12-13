@@ -84,7 +84,7 @@ export function intervalLiteralSql(v: IntervalValue): Sql {
 /**
  * Whether the intervals `a` and `b` are equal part by part, for Postgres and DuckDB. Their own
  * `=` treats a month as 30 days and a day as 24 hours, so it would find 1 month equal to 30
- * days. `EXTRACT` reads the stored parts: the years and months of the months, the days, and
+ * days, though the two land on different dates; see the `eq` op. `EXTRACT` reads the stored parts: the years and months of the months, the days, and
  * the hours, minutes and microseconds (including seconds) of the time.
  */
 export function intervalEqSql(a: Sql, b: Sql): Sql {

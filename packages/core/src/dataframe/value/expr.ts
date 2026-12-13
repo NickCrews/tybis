@@ -569,11 +569,7 @@ type Shifted<
     R extends string,
     K extends string,
     O extends IntervalArg,
-> = VExpr<
-    DT extends dt.DTTimestamp ? dt.DTTimestamp : dt.DTDate,
-    HighestDataShape<[DS, IntervalArgShape<O>]>,
-    R | K | IntervalArgReq<O> | DtReq<DT>
->
+> = VExpr<DT, HighestDataShape<[DS, IntervalArgShape<O>]>, R | K | IntervalArgReq<O> | DtReq<DT>>
 
 export class DateExpr<
     DS extends DataShape = DataShape,
@@ -589,17 +585,25 @@ export class DateExpr<
      */
     add<O extends IntervalArg>(
         interval: O & DateShiftCheck<O>,
-    ): Shifted<dt.DTDate, DS, R, 'temporal_add', O> {
+    ): Shifted<dt.DTDate, DS, R, 'date_add', O> {
         return wrap(
-            ops.TemporalAdd.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+            ops.DateAdd.make({
+                operand: this.toOp(),
+                // A time part is rejected statically by DateShiftCheck, and by the op at runtime.
+                interval: intervalArgOp(interval) as IVOp<dt.DTInterval<'month' | 'month_day'>>,
+            }),
         )
     }
     /** This date minus an interval of months and days. */
     sub<O extends IntervalArg>(
         interval: O & DateShiftCheck<O>,
-    ): Shifted<dt.DTDate, DS, R, 'temporal_sub', O> {
+    ): Shifted<dt.DTDate, DS, R, 'date_sub', O> {
         return wrap(
-            ops.TemporalSub.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+            ops.DateSub.make({
+                operand: this.toOp(),
+                // A time part is rejected statically by DateShiftCheck, and by the op at runtime.
+                interval: intervalArgOp(interval) as IVOp<dt.DTInterval<'month' | 'month_day'>>,
+            }),
         )
     }
 }
@@ -625,15 +629,15 @@ export class TimestampExpr<
      * keep the wall-clock time in the backend's session time zone; micros add exact time.
      * @example r.created_at.add({ days: 1, hours: 2 })
      */
-    add<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'temporal_add', O> {
+    add<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'timestamp_add', O> {
         return wrap(
-            ops.TemporalAdd.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+            ops.TimestampAdd.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
         )
     }
     /** This timestamp minus an interval. */
-    sub<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'temporal_sub', O> {
+    sub<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'timestamp_sub', O> {
         return wrap(
-            ops.TemporalSub.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
+            ops.TimestampSub.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
         )
     }
 }

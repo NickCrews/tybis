@@ -113,7 +113,15 @@ function extreme<const K extends string>(kind: K) {
     })
 }
 
-/** Equality. Two intervals are equal when their months, days and micros are each equal. */
+/**
+ * Equality. Two intervals are equal when their months, days and micros are each equal.
+ *
+ * So 1 month is not 30 days, though Postgres and DuckDB find them equal: they compare
+ * lengths with 30-day months and 24-hour days. That rule is not what the intervals do. Added
+ * to Jan 1, 1 month gives Feb 1 and 30 days gives Jan 31; added to Feb 1, 2023, they give
+ * Mar 1 and Mar 3. Two intervals that land on different dates are not the same value, and
+ * likewise 1 day is not 24 hours across a daylight saving change.
+ */
 export const Eq = binary('eq', boolean)
 export type EqOp = NodeOf<typeof Eq>
 export const Gt = ordering('gt')
@@ -204,56 +212,83 @@ export type TemporalToStringOp = NodeOf<typeof TemporalToString>
 // Interval ops
 // ---------------------------------------------------------------------------
 
-function shiftedDtype(kind: string, operand: DataType, interval: DataType): DataType {
-    if (interval.typecode !== 'interval') {
-        throw new Error(`${kind}: expected an interval, got ${JSON.stringify(interval)}`)
-    }
-    if (operand.typecode === 'timestamp') return dt.DTTimestamp()
-    if (operand.typecode === 'date') {
-        if (interval.fields === 'month_day_time') {
-            throw new Error(
-                `${kind}: a date can only be shifted by an interval of months and days, not one with fields '${interval.fields}'`,
-            )
-        }
-        return dt.DTDate()
-    }
-    throw new Error(`${kind}: expected a date or timestamp, got ${JSON.stringify(operand)}`)
-}
-
-type Shift = { operand: IVOp<dt.DTDate | dt.DTTimestamp>; interval: IVOp<dt.DTInterval> }
-function shift<const K extends string>(kind: K) {
-    return defineVOp({
-        kind,
-        type: (a: Shift) => ({
-            dtype: shiftedDtype(kind, a.operand.dtype, a.interval.dtype),
-            dshape: highestDataShape(a.operand.dshape, a.interval.dshape),
-        }),
-    })
-}
-
-/**
- * A date or timestamp plus an interval. The months are added first, then the days, then the
- * micros. Adding months keeps the day of the month, clamped to the month's last day: Jan 31
- * plus 1 month is Feb 28 or 29. Adding days to a timestamp keeps its wall-clock time in the
- * backend's session time zone, while adding micros adds exact time.
- */
-export const TemporalAdd = shift('temporal_add')
-export type TemporalAddOp = NodeOf<typeof TemporalAdd>
-/** A date or timestamp minus an interval: {@link TemporalAdd} of the negated interval. */
-export const TemporalSub = shift('temporal_sub')
-export type TemporalSubOp = NodeOf<typeof TemporalSub>
-
-function intervalDtype(kind: string, d: DataType): dt.DTInterval {
+function intervalOf(kind: string, d: DataType): dt.DTInterval {
     if (d.typecode !== 'interval') {
         throw new Error(`${kind}: expected an interval, got ${JSON.stringify(d)}`)
     }
     return d
 }
+
+type DateShift = { operand: IVOp<dt.DTDate>; interval: IVOp<dt.DTInterval<'month' | 'month_day'>> }
+function dateShift<const K extends string>(kind: K) {
+    return defineVOp({
+        kind,
+        type: (a: DateShift) => {
+            if (a.operand.dtype.typecode !== 'date') {
+                throw new Error(`${kind}: expected a date, got ${JSON.stringify(a.operand.dtype)}`)
+            }
+            const fields = intervalOf(kind, a.interval.dtype).fields
+            // The result would be a wall-clock date and time, which tybis has no dtype for.
+            if (fields === 'month_day_time') {
+                throw new Error(
+                    `${kind}: a date can only be shifted by an interval of months and days, not one with fields '${fields}'`,
+                )
+            }
+            return {
+                dtype: dt.DTDate(),
+                dshape: highestDataShape(a.operand.dshape, a.interval.dshape),
+            }
+        },
+    })
+}
+
+type TimestampShift = { operand: IVOp<dt.DTTimestamp>; interval: IVOp<dt.DTInterval> }
+function timestampShift<const K extends string>(kind: K) {
+    return defineVOp({
+        kind,
+        type: (a: TimestampShift) => {
+            if (a.operand.dtype.typecode !== 'timestamp') {
+                throw new Error(
+                    `${kind}: expected a timestamp, got ${JSON.stringify(a.operand.dtype)}`,
+                )
+            }
+            intervalOf(kind, a.interval.dtype)
+            return {
+                dtype: dt.DTTimestamp(),
+                dshape: highestDataShape(a.operand.dshape, a.interval.dshape),
+            }
+        },
+    })
+}
+
+/**
+ * A date plus an interval of months and days: the months first, then the days. Adding months
+ * keeps the day of the month, clamped to the month's last day: Jan 31 plus 1 month is Feb 28
+ * or 29. No time zone is involved.
+ */
+export const DateAdd = dateShift('date_add')
+export type DateAddOp = NodeOf<typeof DateAdd>
+/** A date minus an interval of months and days: {@link DateAdd} of the negated interval. */
+export const DateSub = dateShift('date_sub')
+export type DateSubOp = NodeOf<typeof DateSub>
+
+/**
+ * A timestamp plus an interval: the months first, then the days, then the micros. Months are
+ * added as for {@link DateAdd}. Months and days keep the wall-clock time in the backend's
+ * session time zone, so 1 day may be 23 or 25 hours across a daylight saving change; micros
+ * add exact time.
+ */
+export const TimestampAdd = timestampShift('timestamp_add')
+export type TimestampAddOp = NodeOf<typeof TimestampAdd>
+/** A timestamp minus an interval: {@link TimestampAdd} of the negated interval. */
+export const TimestampSub = timestampShift('timestamp_sub')
+export type TimestampSubOp = NodeOf<typeof TimestampSub>
+
 const intervalPair = (a: Binary<dt.DTInterval>, kind: string) =>
     dt.DTInterval(
         dt.widerIntervalFields(
-            intervalDtype(kind, a.left.dtype).fields,
-            intervalDtype(kind, a.right.dtype).fields,
+            intervalOf(kind, a.left.dtype).fields,
+            intervalOf(kind, a.right.dtype).fields,
         ),
     )
 
@@ -277,7 +312,7 @@ export const IntervalMul = defineVOp({
             )
         }
         return {
-            dtype: dt.DTInterval(intervalDtype('interval_mul', a.interval.dtype).fields),
+            dtype: dt.DTInterval(intervalOf('interval_mul', a.interval.dtype).fields),
             dshape: highestDataShape(a.interval.dshape, a.factor.dshape),
         }
     },
@@ -449,8 +484,10 @@ export type BuiltinVOp =
     // temporal ops
     | TemporalToStringOp
     // interval ops
-    | TemporalAddOp
-    | TemporalSubOp
+    | DateAddOp
+    | DateSubOp
+    | TimestampAddOp
+    | TimestampSubOp
     | IntervalAddOp
     | IntervalSubOp
     | IntervalMulOp

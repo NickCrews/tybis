@@ -59,20 +59,16 @@ export const sqliteSql = sqlDialect('sqlite', { ...ANSI_SYNTAX, placeholder: () 
         (op, c) => f`strftime(${[param(op.args.format)]}, ${c.compile(op.args.operand)})`,
     ),
     ...noIntervalValues('sqlite'),
-    sqlKit.on(ops.TemporalAdd, (op, c) =>
-        shift(
-            c.compile(op.args.operand),
-            op.args.interval,
-            1,
-            op.dtype.typecode as 'date' | 'timestamp',
-        ),
+    sqlKit.on(ops.DateAdd, (op, c) =>
+        shift(c.compile(op.args.operand), op.args.interval, 1, 'date'),
     ),
-    sqlKit.on(ops.TemporalSub, (op, c) =>
-        shift(
-            c.compile(op.args.operand),
-            op.args.interval,
-            -1,
-            op.dtype.typecode as 'date' | 'timestamp',
-        ),
+    sqlKit.on(ops.DateSub, (op, c) =>
+        shift(c.compile(op.args.operand), op.args.interval, -1, 'date'),
+    ),
+    sqlKit.on(ops.TimestampAdd, (op, c) =>
+        shift(c.compile(op.args.operand), op.args.interval, 1, 'timestamp'),
+    ),
+    sqlKit.on(ops.TimestampSub, (op, c) =>
+        shift(c.compile(op.args.operand), op.args.interval, -1, 'timestamp'),
     ),
 ])

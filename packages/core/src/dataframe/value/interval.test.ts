@@ -114,17 +114,17 @@ describe('date and timestamp plus an interval', () => {
         const e = r.d.add({ months: 3, days: 4 })
         expect(e.dtype()).toEqual({ typecode: 'date', nullable: true })
         expect(e.dshape()).toBe('columnar')
-        expect(e.toOp().kind).toBe('temporal_add')
+        expect(e.toOp().kind).toBe('date_add')
         expectTypeOf(e.dtype()).toEqualTypeOf<ty.DTDate>()
         expectTypeOf<ty.ReqOf<typeof e>>().toEqualTypeOf<
-            'col_ref' | 'dtype:date' | 'temporal_add' | 'interval_literal' | 'dtype:interval'
+            'col_ref' | 'dtype:date' | 'date_add' | 'interval_literal' | 'dtype:interval'
         >()
     })
 
     it('a date minus an interval column of months is a date', () => {
         const e = r.d.sub(r.im)
         expect(e.dtype()).toEqual({ typecode: 'date', nullable: true })
-        expect(e.toOp().kind).toBe('temporal_sub')
+        expect(e.toOp().kind).toBe('date_sub')
         expectTypeOf(e.dtype()).toEqualTypeOf<ty.DTDate>()
     })
 
@@ -138,10 +138,21 @@ describe('date and timestamp plus an interval', () => {
     it('a timestamp plus any interval is a timestamp', () => {
         const e = r.ts.add({ days: 1, hours: 2 })
         expect(e.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
+        expect(e.toOp().kind).toBe('timestamp_add')
         expectTypeOf(e.dtype()).toEqualTypeOf<ty.DTTimestamp>()
         const f = r.ts.sub(r.i)
         expect(f.dtype()).toEqual({ typecode: 'timestamp', nullable: true })
-        expect(f.toOp().kind).toBe('temporal_sub')
+        expect(f.toOp().kind).toBe('timestamp_sub')
+    })
+
+    it('date ops take a date and timestamp ops a timestamp', () => {
+        const i = ty.interval({ days: 1 }).toOp()
+        expect(() => ty.ops.DateAdd.make({ operand: r.ts.toOp() as never, interval: i })).toThrow(
+            'date_add: expected a date',
+        )
+        expect(() =>
+            ty.ops.TimestampSub.make({ operand: r.d.toOp() as never, interval: i }),
+        ).toThrow('timestamp_sub: expected a timestamp')
     })
 
     it('rejects a non-interval', () => {

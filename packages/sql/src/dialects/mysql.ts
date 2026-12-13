@@ -48,10 +48,12 @@ export const mysqlSql = sqlDialect(
             (op, c) => f`DATE_FORMAT(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
         ),
         ...noIntervalValues('mysql'),
-        sqlKit.on(ops.TemporalAdd, (op, c) =>
+        sqlKit.on(ops.DateAdd, (op, c) => shift(c.compile(op.args.operand), op.args.interval, 1)),
+        sqlKit.on(ops.DateSub, (op, c) => shift(c.compile(op.args.operand), op.args.interval, -1)),
+        sqlKit.on(ops.TimestampAdd, (op, c) =>
             shift(c.compile(op.args.operand), op.args.interval, 1),
         ),
-        sqlKit.on(ops.TemporalSub, (op, c) =>
+        sqlKit.on(ops.TimestampSub, (op, c) =>
             shift(c.compile(op.args.operand), op.args.interval, -1),
         ),
     ],

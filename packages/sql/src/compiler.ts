@@ -61,24 +61,23 @@ type SqlCtx = Ctx<Sql, SqlSyntax>
 
 const paren = (s: Sql): Sql => f`(${s})`
 
-/** A date or timestamp plus or minus an interval, cast back to a date when the result is one. */
-function shiftSql(
-    op: {
-        readonly dtype: { readonly typecode: string }
-        readonly args: { readonly operand: IVOp; readonly interval: IVOp }
-    },
-    c: SqlCtx,
-    sym: '+' | '-',
-): Sql {
-    // A literal is an untyped parameter, so `$1 + INTERVAL ...` would be ambiguous.
+type Shift = { readonly args: { readonly operand: IVOp; readonly interval: IVOp } }
+
+/** A date plus or minus an interval. Postgres and DuckDB make it a timestamp, so cast it back. */
+function dateShiftSql(op: Shift, c: SqlCtx, sym: '+' | '-'): Sql {
     let operand = c.compile(op.args.operand)
+    // A literal is an untyped parameter, so `$1 + INTERVAL ...` would be ambiguous.
     if (op.args.operand.kind === ops.DateLiteral.kind) operand = f`CAST(${operand} AS DATE)`
+    return f`CAST((${operand} ${[sym]} ${c.compile(op.args.interval)}) AS DATE)`
+}
+
+/** A timestamp plus or minus an interval. */
+function timestampShiftSql(op: Shift, c: SqlCtx, sym: '+' | '-'): Sql {
+    let operand = c.compile(op.args.operand)
     if (op.args.operand.kind === ops.TimestampLiteral.kind) {
         operand = f`CAST(${operand} AS TIMESTAMPTZ)`
     }
-    // Postgres and DuckDB make a date plus an interval a timestamp.
-    const sum = paren(f`${operand} ${[sym]} ${c.compile(op.args.interval)}`)
-    return op.dtype.typecode === 'date' ? f`CAST(${sum} AS DATE)` : sum
+    return f`(${operand} ${[sym]} ${c.compile(op.args.interval)})`
 }
 
 function infix(
@@ -356,8 +355,10 @@ export const ANSI_RULES = [
         (op, c) => f`TO_CHAR(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
     ),
 
-    sqlKit.on(ops.TemporalAdd, (op, c) => shiftSql(op, c, '+')),
-    sqlKit.on(ops.TemporalSub, (op, c) => shiftSql(op, c, '-')),
+    sqlKit.on(ops.DateAdd, (op, c) => dateShiftSql(op, c, '+')),
+    sqlKit.on(ops.DateSub, (op, c) => dateShiftSql(op, c, '-')),
+    sqlKit.on(ops.TimestampAdd, (op, c) => timestampShiftSql(op, c, '+')),
+    sqlKit.on(ops.TimestampSub, (op, c) => timestampShiftSql(op, c, '-')),
     sqlKit.on(ops.IntervalAdd, (op, c) => paren(infix(c, op, '+'))),
     sqlKit.on(ops.IntervalSub, (op, c) => paren(infix(c, op, '-'))),
     sqlKit.on(

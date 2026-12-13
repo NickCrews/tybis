@@ -33,17 +33,17 @@ const orders = ty.table('orders', {
 Modeled on the Apache Arrow types. Each is an object such as `{ typecode: 'int', size: 32, nullable: true }`;
 in a schema you can write the shorthand instead.
 
-| Shorthand                                                | Notes                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------------- |
-| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                 |
-| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                 |
-| `string`, `boolean`, `uuid`                              |                                                                 |
-| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                         |
-| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone |
-| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`    |
-| `interval`                                               | months, days and microseconds; see [Intervals](#intervals)      |
-| `null`                                                   |                                                                 |
-| `custom`                                                 | an opaque backend type; object form only                        |
+| Shorthand                                                | Notes                                                             |
+| -------------------------------------------------------- | ----------------------------------------------------------------- |
+| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                   |
+| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                   |
+| `string`, `boolean`, `uuid`                              |                                                                   |
+| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                           |
+| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone   |
+| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`      |
+| `interval`                                               | months, days and microseconds; see [intervals.md](./intervals.md) |
+| `null`                                                   |                                                                   |
+| `custom`                                                 | an opaque backend type; object form only                          |
 
 Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
@@ -52,50 +52,28 @@ Arrays, structs and maps are planned.
 
 ## Intervals
 
-An interval is a span of calendar time, stored as Postgres and DuckDB do: a number of months, a number of days,
-and a number of microseconds. They are kept apart because a month is 28 to 31 days, and a day is 23 to 25 hours
-across a daylight saving change, so 3 months and 4 days is `{ months: 3, days: 4, micros: 0 }`.
-
-The dtype's `fields` says which parts may be nonzero: `'month'`, `'month_day'` or `'month_day_time'`.
-It decides the result type of date arithmetic before the query runs.
-The `interval` shorthand is `'month_day_time'`.
-`ty.interval(parts)` takes the narrowest fields that hold the parts it names:
+An interval is a span of calendar time: a number of months, a number of days and a number of microseconds, kept
+apart because a month is 28 to 31 days and a day 23 to 25 hours. The dtype's `fields` (`'month'`, `'month_day'` or
+`'month_day_time'`) says which parts may be nonzero.
 
 ```typescript
 ty.interval({ months: 3, days: 4 }) // fields: 'month_day'
-ty.interval({ hours: 36 }) // fields: 'month_day_time'
+orders.derive(r => ({
+    due: r.placed_on.add({ months: 1 }),
+    reminder: r.placed_at.add({ hours: 36 }),
+}))
 ```
 
-Parts are integers and may be negative: `years`, `months`, `weeks`, `days`, `hours`, `minutes`, `seconds`,
-`milliseconds`, `microseconds`. Years become months and weeks become days. Months never become days, and days
-never become hours.
+| Expression                    | Result                                                  |
+| ----------------------------- | ------------------------------------------------------- |
+| `date.add(i)`, `date.sub(i)`  | `date`; `i` must have fields `'month'` or `'month_day'` |
+| `timestamp.add(i)`, `.sub(i)` | `timestamp`                                             |
+| `i.add(j)`, `i.sub(j)`        | `interval`, part by part                                |
+| `i.mul(n)`                    | `interval`, part by part; `n` is an int                 |
+| `i.eq(j)`                     | `boolean`: whether each part is equal                   |
 
-| Expression                    | Result                                                        |
-| ----------------------------- | ------------------------------------------------------------- |
-| `date.add(i)`, `date.sub(i)`  | `date`; `i` must have fields `'month'` or `'month_day'`       |
-| `timestamp.add(i)`, `.sub(i)` | `timestamp`                                                   |
-| `i.add(j)`, `i.sub(j)`        | `interval`, part by part, with the wider fields of the two    |
-| `i.mul(n)`                    | `interval`, part by part; `n` is an int                       |
-| `i.eq(j)`                     | `boolean`: whether the months, days and micros are each equal |
-
-A date or timestamp is shifted by months first, then days, then microseconds.
-Adding months keeps the day of the month, clamped to the month's last day: Jan 31 plus 1 month is Feb 29 in 2024.
-On a timestamp, months and days keep the wall-clock time in the backend's session time zone, and microseconds add
-exact time; SQLite works in UTC.
-
-Intervals have no order, because how long an interval is depends on the date it is added to.
-From Jan 1, 1 month is 31 days, longer than 30 days; from Feb 1, 2023 it is 28 days, shorter.
-Likewise 1 day is 23 or 25 hours across a daylight saving change.
-No order agrees with that: ordering by a length with 30-day months, as Postgres and DuckDB do, makes 1 month equal
-to 30 days, which `eq` says it is not; ordering by (months, days, micros) agrees with `eq` but puts 1 month after
-1000 days. So `gt`, `min`, sorting and the like are type errors on intervals.
-Postgres's and DuckDB's `=` finds 1 month equal to 30 days; `eq` compiles to a comparison of each part instead.
-Grouping by an interval still uses the backend's equality, so on Postgres and DuckDB one group holds both 1 month
-and 30 days. `isIn` would too, so it rejects intervals.
-
-SQLite and MySQL have no interval type. There an interval can only be a constant that shifts a date or timestamp,
-which compiles to `date(x, '+3 months', 'floor', '+4 days')` (SQLite 3.46 or later) or nested `DATE_ADD`s.
-SQLite keeps time to the millisecond.
+Intervals have no order, and 1 month is not 30 days. The full spec, including how each backend runs intervals, is
+in [intervals.md](./intervals.md).
 
 ## `.select(selections)`
 

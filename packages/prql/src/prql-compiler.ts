@@ -102,20 +102,15 @@ function prqlInterval(v: { months: number; days: number; micros: number }): stri
     return `(${parts.join(' + ')})`
 }
 
-/** A date or timestamp plus or minus an interval, cast back to a date when the result is one. */
-const shift =
-    (sym: '+' | '-') =>
-    (
-        op: {
-            readonly dtype: { readonly typecode: string }
-            readonly args: { readonly operand: IVOp; readonly interval: IVOp }
-        },
-        c: PrqlCtx,
-    ) => {
-        const sum = `${c.compile(op.args.operand)} ${sym} ${c.compile(op.args.interval)}`
-        // Most SQL backends make a date plus an interval a timestamp.
-        return op.dtype.typecode === 'date' ? `(${sum} | as date)` : `(${sum})`
-    }
+type Shift = { readonly args: { readonly operand: IVOp; readonly interval: IVOp } }
+
+/** A date plus or minus an interval. Most SQL backends make it a timestamp, so cast it back. */
+const dateShift = (sym: '+' | '-') => (op: Shift, c: PrqlCtx) =>
+    `(${c.compile(op.args.operand)} ${sym} ${c.compile(op.args.interval)} | as date)`
+
+/** A timestamp plus or minus an interval. */
+const timestampShift = (sym: '+' | '-') => (op: Shift, c: PrqlCtx) =>
+    `(${c.compile(op.args.operand)} ${sym} ${c.compile(op.args.interval)})`
 
 /**
  * The PRQL rules. PRQL has no scalar or `IN` subqueries, semi and anti joins, or interval
@@ -196,8 +191,10 @@ export const PRQL_RULES = [
         (op, c) => `date.to_text ${prqlString(op.args.format)} ${c.compile(op.args.operand)}`,
     ),
 
-    prqlKit.on(ops.TemporalAdd, shift('+')),
-    prqlKit.on(ops.TemporalSub, shift('-')),
+    prqlKit.on(ops.DateAdd, dateShift('+')),
+    prqlKit.on(ops.DateSub, dateShift('-')),
+    prqlKit.on(ops.TimestampAdd, timestampShift('+')),
+    prqlKit.on(ops.TimestampSub, timestampShift('-')),
     prqlKit.on(ops.IntervalAdd, (op, c) => `(${infix('+')(op, c)})`),
     prqlKit.on(ops.IntervalSub, (op, c) => `(${infix('-')(op, c)})`),
     prqlKit.on(
