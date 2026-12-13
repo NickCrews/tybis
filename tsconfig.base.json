@@ -1,7 +1,7 @@
 {
   // Resolve the workspace packages to source so that every package is
   // type-checked against the current code, with no build step. tsx reads
-  // these too. source-aliases.ts maps the same imports for vitest.
+  // these too. vitest.base.config.ts maps the same imports for vitest.
   "compilerOptions": {
     "paths": {
       "@tybis/core": ["./packages/core/src/index.ts"],

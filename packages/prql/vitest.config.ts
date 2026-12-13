@@ -1,9 +1,11 @@
-import { defineConfig } from 'vitest/config'
-import { sourceAliases } from '../../source-aliases.js'
+import { defineConfig, mergeConfig } from 'vitest/config'
+import baseConfig from '../../vitest.base.config.js'
 
-export default defineConfig({
-    resolve: { alias: sourceAliases },
-    test: {
-        globals: true,
-    },
-})
+export default mergeConfig(
+    baseConfig,
+    defineConfig({
+        test: {
+            globals: true,
+        },
+    }),
+)
