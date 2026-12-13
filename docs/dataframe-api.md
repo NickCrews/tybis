@@ -263,6 +263,7 @@ orders.filter(r => r.amount.gt(50).and(r.is_paid.eq(true)))
 
 The plain-object form maps column names to `'asc'`, `'desc'`, or `{ dir, nulls }`; key order is sort priority.
 The callback form takes sort keys built from expressions.
+Nulls sort last in either direction, on every dialect, unless `nulls: 'first'` is given.
 
 ```typescript
 orders.sort({ customer_id: 'asc', amount: { dir: 'desc', nulls: 'last' } })

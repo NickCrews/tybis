@@ -326,7 +326,10 @@ export type IntervalMulOp = NodeOf<typeof IntervalMul>
 
 export type NullsOrder = 'first' | 'last'
 
-/** A sort key: `operand` in a direction. Only valid as a key of a sort. */
+/**
+ * A sort key: `operand` in a direction. Only valid as a key of a sort. Without `nulls`, nulls
+ * sort last in either direction, as in DuckDB.
+ */
 export const SortKey = defineVOp({
     kind: 'sort_key',
     type: (a: Unary & { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => {

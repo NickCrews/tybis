@@ -384,7 +384,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * Sort rows by one or more keys.
      *
      * Plain-object form keys are column names; values are `'asc'`, `'desc'`,
-     * or `{ dir, nulls? }`.
+     * or `{ dir, nulls? }`. Nulls sort last in either direction unless `nulls` says otherwise.
      *
      * @example penguins.sort({ year: 'desc' })
      * @example penguins.sort({ species: 'asc', year: { dir: 'desc', nulls: 'last' } })

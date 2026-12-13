@@ -59,8 +59,22 @@ export const mysqlSql = sqlDialect(
         placeholder: () => '?',
         quoteIdent: name => `\`${name.replace(/`/g, '``')}\``,
         compileDtype: mysqlCompileDtype,
+        // Nulls compare less than every value.
+        nullsOrder: direction => (direction === 'asc' ? 'first' : 'last'),
     },
     [
+        // MySQL has no `NULLS FIRST/LAST`, so a key that needs one is preceded by `x IS NULL`,
+        // which sorts the non-null rows (0) before the null rows (1), or `x IS NOT NULL` for the
+        // reverse. A key without `nulls` sorts nulls last.
+        sqlKit.on(ops.SortKey, (op, c) => {
+            const inner = c.compile(op.args.operand)
+            const withDir: Sql = op.args.direction === 'desc' ? f`${inner} DESC` : inner
+            const nulls = op.args.nulls ?? 'last'
+            if (nulls === c.options.nullsOrder(op.args.direction)) return withDir
+            return nulls === 'last'
+                ? f`${inner} IS NULL, ${withDir}`
+                : f`${inner} IS NOT NULL, ${withDir}`
+        }),
         sqlKit.on(
             ops.Contains,
             (op, c) => f`LOCATE(${c.compile(op.args.pattern)}, ${c.compile(op.args.operand)}) > 0`,
