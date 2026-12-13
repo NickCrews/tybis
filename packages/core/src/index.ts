@@ -1,3 +1,4 @@
+// The dataframe API: typed builders over the IR.
 export {
     Relation,
     table,
@@ -11,16 +12,7 @@ export {
     type MemTableRows,
     type MemTableColumns,
     type InferSchemaFromJs,
-    type CsvOptions,
-    type SourceROp,
-    type TablePath,
-    type BuiltinROp,
-    type IROp,
-    schema,
-    type Schema,
-    type InferSchema,
-    type JoinHow,
-} from './relation/index.js'
+} from './dataframe/relation/index.js'
 export type {
     JoinKey,
     JoinSchema,
@@ -28,7 +20,16 @@ export type {
     Nullable,
     PairJoinHow,
     SuffixClash,
-} from './relation/join.js'
+} from './dataframe/relation/join.js'
+// The IR, data types and compilers (src/ir). Nothing in it depends on the dataframe API.
+export {
+    type TablePath,
+    type BuiltinROp,
+    type JoinHow,
+    type SourceROp,
+    type CsvOptions,
+} from './ir/ops/relation.js'
+export { schema, type Schema, type InferSchema } from './ir/schema.js'
 export {
     supports,
     compile,
@@ -44,8 +45,8 @@ export {
     type ResultOf,
     type Rule,
     type TypecodeReq,
-} from './compilers/base.js'
-export * as ops from './ops.js'
+} from './ir/compilers/base.js'
+export * as ops from './ir/ops/index.js'
 export {
     REQ,
     SUPPORTS,
@@ -58,7 +59,7 @@ export {
     type SupportedOf,
     type Unsupported,
     type SupportCheck,
-} from './req.js'
+} from './ir/req.js'
 export {
     defineVOp,
     defineROp,
@@ -66,6 +67,8 @@ export {
     isVOp,
     isROp,
     childNodes,
+    type IVOp,
+    type IROp,
     type Node,
     type NodeBase,
     type NodeOf,
@@ -76,7 +79,9 @@ export {
     type Json,
     type OpMeta,
     opMeta,
-} from './ir.js'
+} from './ir/ir.js'
+export { type BuiltinVOp } from './ir/ops/value.js'
+export { childVOps, walkVOp, someVOp } from './ir/walk.js'
 export {
     count,
     sum,
@@ -98,12 +103,7 @@ export {
     type RankingFunction,
     type SubqueryLike,
     type IsOneColumn,
-    type IVOp,
-    type BuiltinVOp,
-    childVOps,
-    walkVOp,
-    someVOp,
-} from './value/index.js'
+} from './dataframe/value/index.js'
 export {
     ALL_TYPECODES,
     dtype,
@@ -121,5 +121,5 @@ export {
     type DTUUID,
     type JSTypeFromDtype,
     type Typecode,
-} from './datatype.js'
-export { type DataShape } from './datashape.js'
+} from './ir/datatype.js'
+export { type DataShape } from './ir/datashape.js'
