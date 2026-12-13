@@ -1,5 +1,4 @@
 export {
-    ALL_TYPECODES,
     canCompile,
     compile,
     extend,
@@ -13,6 +12,5 @@ export {
     type Lowering,
     type ResultOf,
     type Rule,
-    type Typecode,
     type TypecodeReq,
 } from './rules.js'
