@@ -5,7 +5,7 @@
 export interface CaseInfo {
     readonly id: string
     readonly title: string
-    /** Requirement ids from docs/op-compilation/prd.md that this case exercises. */
+    /** Requirement ids from docs/requirements.md that this case exercises. */
     readonly tags: readonly string[]
     readonly kind: 'use-case' | 'measurement'
 }

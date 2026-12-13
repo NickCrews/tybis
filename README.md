@@ -1,24 +1,23 @@
-# Tybis: The typesafe, portable dataframe library for TypeScript
+# Tybis: the typesafe, portable dataframe library for TypeScript
 
-This is very experimental, probably not even alpha stage.
-Do don't want to rely on this, I'm changing things all the time.
+Tybis is experimental and changes often. Don't depend on it yet.
 
 Tybis provides:
 
-- A lazily-executed dataframe API with full compile-time schema tracking.
-  If you rename a column, you get type errors telling you (and AI!) all the places you need to update.
-- A clean, chainable expression system inspired by [PRQL](https://prql-lang.org/).
-  The expression tree is a public API, you can inspect and transform it as you want, eg add your own optimization or rewrite rules!
-  All of the above is in vanilla, dependency-free typescript. Deploy anywhere!
-- Compilation of an expression to SQL or PRQL using pure, dependency-free typescript.
-  TODO is to also provide clients to natively execute expressions on a real backend,
-  eg duckdb, postgres, airtable, or google sheets.
-- Escape hatches when we can't provide the functionality you need.
+- A lazily evaluated dataframe API that tracks the schema of every relation at compile time.
+  Rename a column and the type checker lists every place that needs updating.
+- A chainable expression API inspired by [PRQL](https://prql-lang.org/).
+  The expression tree is plain data and part of the public API, so you can inspect it, rewrite it, or store it.
+- Compilers from that tree to SQL (DuckDB, Postgres, MySQL, SQLite) and PRQL, in dependency-free TypeScript that runs anywhere.
+  Passing a query to a compiler that cannot handle it is a type error.
+- Escape hatches for what tybis doesn't cover.
 
-Note: I just (March 6, 2026) was pointed to https://github.com/futu2/teta, which looks like almost the exact same idea.
-I will probably hold off on working on this further until I see if we could join efforts with that.
+Tybis does not execute queries yet, and it has no DDL or DML (`INSERT`, `CREATE TABLE`): it covers the equivalent of `SELECT`.
+You can embed its output in your own statements, eg `` `CREATE TABLE big AS ${toSql(penguins.filter(r => r.bill_length_mm.gt(40))).sql}` ``.
 
-## Example Usage
+Try it in the [playground](https://nickcrews.github.io/tybis/).
+
+## Example
 
 ```typescript
 import * as ty from 'tybis'
@@ -43,44 +42,44 @@ const result = penguins
 
 console.log(toSql(result).sql)
 // WITH _cte_0 AS (
-//    SELECT
-//      "species",
-//      "year",
-//       COUNT(*) AS "count",
-//       AVG("bill_length_mm") AS "mean_bill"
-//    FROM "penguins"
-//    WHERE ("year" = 2018) OR ("year" > 2024)
-//    GROUP BY "species", "year"
-// ) SELECT * FROM _cte_0
-//   WHERE "mean_bill" <= 47
-//   ORDER BY "count" DESC
-//   LIMIT 10
+//     SELECT "species", "year", COUNT(*) AS "count", AVG("bill_length_mm") AS "mean_bill"
+//     FROM "penguins"
+//     WHERE ("year" = 2018) OR ("year" >= 2024)
+//     GROUP BY "species", "year"
+// )
+// SELECT * FROM _cte_0 WHERE "mean_bill" <= 47 ORDER BY "count" DESC LIMIT 10
 ```
 
-Tybis does NOT:
+(Output reformatted; `toSql` emits one line.)
 
-- Provide DDL or DML constructs, eg `INSERT` or `CREATE TABLE`. We focus the equivalent of `SELECT`.
-  But, tybis is designed to be extensible, eg you can do `CREATE TABLE AS ${toSql(penguins.filter(r => r.bill_length_mm.gt(40))).sql}`
+## Compiling
 
-## Examples
+```typescript
+import { toSql } from 'tybis-sql-compiler'
+import { toPrql } from 'tybis-prql-compiler'
 
-[`packages/examples`](packages/examples) holds runnable examples, which are also what the playground's dropdown lists.
-Each folder contains an `example.ts`, whose default export is the relation to compile,
-and the `expected.prql` and `expected.sql` that it must compile to.
-
-```sh
-pnpm example penguins-filter                  # print an example's PRQL and SQL
-pnpm --filter tybis-examples test             # check every example against its expected output
-pnpm --filter tybis-examples test -u          # rewrite the expected output after an intended change
+toSql(result) // DuckDB: { sql, params }
+toSql(result, 'sqlite') // or 'postgres', 'mysql'
+toPrql(result) // a PRQL string
 ```
 
-To add an example, create its folder and add it to the list in [`packages/examples/index.ts`](packages/examples/index.ts).
+Each compiler declares the ops and data types it supports, and each relation carries, in its static type,
+the ops and data types it uses. A relation that uses something a compiler lacks is a type error naming it:
+
+```typescript
+toPrql(customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)))
+// error: ... '{ error: "cannot compile: semi_join"; }'
+```
+
+Lower level, `compile(tree, compiler)` and `canCompile(tree, compiler)` from `tybis` work with any compiler,
+and `extend(compiler, { name, rules })` derives a compiler with more or different rules.
+See [docs/architecture.md](docs/architecture.md).
 
 ## API
 
 ### `table(name, schema)`
 
-Define a relation backed by a database table or view. The schema maps column names to tybis data types (see below).
+Define a relation backed by a database table or view. The schema maps column names to data types.
 
 ```typescript
 const orders = ty.table('orders', {
@@ -92,113 +91,88 @@ const orders = ty.table('orders', {
 })
 ```
 
-**Datatype System**:
+`name` may also be a path, eg `['analytics', 'orders']`.
 
-These are designed to closely mirror the apache arrow datatypes.
+### Data types
 
-- `integer<8|16|32|64>` (maybe unsigned in the future)
-- `float<8|16|32|64>`
-- `string`
-- `boolean`
-- `uuid`
-- `date` (JS value: ISO 8601 string, `YYYY-MM-DD`)
-- `time` (JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no timezone)
-- `timestamp` (an instant in time, not a wall-clock date and time; JS value: `Date`)
-- `interval`
-- `null`
-- `custom` (for holding raw opaque types from the specific backend)
+Modeled on the Apache Arrow types. Each is an object such as `{ typecode: 'int', size: 32, nullable: true }`;
+in a schema you can write the shorthand instead.
 
-In the future I plan to add arrays, structs, and maps.
+| Shorthand                                                | Notes                                                           |
+| -------------------------------------------------------- | --------------------------------------------------------------- |
+| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                 |
+| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                 |
+| `string`, `boolean`, `uuid`                              |                                                                 |
+| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                         |
+| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone |
+| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`    |
+| `interval`, `null`                                       |                                                                 |
+| `custom`                                                 | an opaque backend type; object form only                        |
+
+Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
+Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
+
+Arrays, structs and maps are planned.
 
 ### `.select(selections)`
 
-Analogous to sql SELECT.
-
-If you just need to pick (or drop) existing columns, use the plain-object form:
+Like SQL `SELECT`. To keep or drop existing columns, use the plain-object form:
 
 ```typescript
 orders.select({
     order_id: true, // keep
     amount: true, // keep
-    customer_id: false, // explicitly drop (any column not mentioned is also dropped)
+    customer_id: false, // drop (any column not mentioned is also dropped)
 })
 ```
 
-Use the callback form when you need to compute new column values from
-column expressions:
+To compute new columns, use the callback form:
 
 ```typescript
 orders.select(r => ({
     amount_usd: r.amount.div(100),
     placed_at: true, // keep the existing "placed_at" column
-    is_paid: false, // explicitly dropped
-    constantly_42: ty.lit(42), // all rows filled with `42`
-    constantly_true: ty.lit(true), // all rows filled with `true`
+    constantly_42: ty.lit(42),
 }))
 ```
 
 ### `.derive(derivations)`
 
-Add or overwrite computed columns on each row.
-Like `.select()`, but keeps the existing columns.
-
-If your derivation doesn't reference existing columns, use the plain-object form:
+Add or replace columns, keeping the others. Takes the same forms as `.select()`.
 
 ```typescript
 orders.derive({ year_offset: ty.lit(2000) })
-```
-
-Use the callback form to compute new columns from column expressions:
-
-```typescript
-orders.derive(r => ({
-    amount_usd: r.amount.div(100),
-}))
+orders.derive(r => ({ amount_usd: r.amount.div(100) }))
 ```
 
 ### `.filter(r => condition)`
 
-Filter rows. The callback receives a column namespace and must return a `BoolExpr`.
+Keep the rows where a boolean expression is true.
 
 ```typescript
 orders.filter(r => r.amount.gt(100))
-orders.filter(r => r.is_paid.eq(true))
 orders.filter(r => r.amount.gt(50).and(r.is_paid.eq(true)))
 ```
 
 ### `.sort(keys)`
 
-Sort rows. The plain-object form takes column names mapped to `'asc'`,
-`'desc'`, or `{ dir, nulls }`. Insertion order determines sort priority.
+The plain-object form maps column names to `'asc'`, `'desc'`, or `{ dir, nulls }`; key order is sort priority.
+The callback form takes sort keys built from expressions.
 
 ```typescript
-orders.sort({ amount: 'desc' })
 orders.sort({ customer_id: 'asc', amount: { dir: 'desc', nulls: 'last' } })
-```
-
-Use the callback form for sort keys derived from column expressions:
-
-```typescript
-orders.sort(r => r.amount.desc())
 orders.sort(r => [r.customer_id, r.amount.desc()])
 ```
 
 ### `.take(n)`
 
-Return only the first `n` rows.
+Keep the first `n` rows.
 
-```typescript
-orders.take(100)
-```
+### `.groupBy(keys).agg(aggregations)` and `.agg(aggregations)`
 
-### `.groupBy(keys).agg(aggregations)`
-
-Group rows by key columns and apply aggregations. `groupBy` returns a `GroupedRelation`; call `.agg(...)` on it to reduce to one row per group.
-
-Both `groupBy` and `agg` accept either a plain object or a callback.
-
-If you're grouping by existing columns, use the plain-object form of `groupBy`.
-Use the callback form of `agg` when your aggregations reference columns:
+`groupBy` returns a `GroupedRelation`; `.agg(...)` on it gives one row per group.
+`.agg(...)` on a relation aggregates the whole relation into one row.
+Both `groupBy` and `agg` accept a plain object or a callback.
 
 ```typescript
 orders.groupBy({ customer_id: true }).agg(r => ({
@@ -206,35 +180,24 @@ orders.groupBy({ customer_id: true }).agg(r => ({
     total_spent: r.amount.sum(),
     max_order: r.amount.max(),
 }))
-// A relation with columns customer_id, order_count, total_spent, and max_order
-```
+// columns: customer_id, order_count, total_spent, max_order
 
-Use the callback form of `groupBy` when you need to compute grouping keys from column expressions.
-Use the plain-object form of `agg` when your aggregations don't reference columns:
-
-```typescript
 orders.groupBy(r => ({ amount_bucket: r.amount.div(100) })).agg({ order_count: ty.count() })
-// A relation with columns amount_bucket and order_count
+
+orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
 ```
 
 ### Aggregate functions
 
-`count(expr)`, `sum(expr)`, `mean(expr)`, `min(expr)`, and `max(expr)` are standalone aggregate functions,
-analogous to SQL's `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX`.
-Each also exists as a method on expressions, eg `ty.sum(r.amount)` is the same as `r.amount.sum()`.
-`count()` with no argument counts rows, like SQL's `COUNT(*)`; `count(expr)` counts the non-null values of `expr`.
+`count`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `SUM`, `AVG`, `MIN` and `MAX`.
+Each is both a function and a method: `ty.sum(r.amount)` is `r.amount.sum()`.
+`ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`.
 
-### `.agg(aggregations)`
-
-Aggregate the whole relation into one row. Takes the same input as `groupBy(...).agg(...)`.
-
-```typescript
-orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
-```
+An aggregate is allowed only in `agg()`, unless it has a window (`.over()`, below).
 
 ### `.join(right, on, { how, suffix })`
 
-Join two relations. `on` is a predicate callback that receives the columns of each side,
+`on` is a predicate callback that receives the columns of each side,
 or the name (or array of names) of columns both sides share.
 `how` is `'inner'` (default), `'left'`, `'right'` or `'full'`.
 
@@ -244,7 +207,7 @@ const customers = ty.table('customers', { id: 'int64', name: 'string' })
 orders.join(customers, (o, c) => o.customer_id.eq(c.id))
 orders.join(customers, (o, c) => o.customer_id.eq(c.id), { how: 'left' })
 orders.join(shipments, 'order_id') // equi-join on a shared column
-orders.join(shipments, ['order_id', 'line_no']) // several shared columns
+orders.join(shipments, ['order_id', 'line_no'])
 ```
 
 The result has every left column, then every right column:
@@ -254,7 +217,7 @@ The result has every left column, then every right column:
 - With the shared-name form, each key column appears once.
   It holds the left value for `inner` and `left`, the right value for `right`,
   and the first non-null of the two for `full`.
-- The columns of a side that may have no match become nullable (`nullable: true` in the dtype):
+- The columns of a side that may have no match become nullable:
   the right side for `left`, the left side for `right`, both for `full`.
 
 A self-join passes the same relation twice; use `suffix` to name the right copy:
@@ -272,14 +235,13 @@ customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)) // customers with a
 customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id)) // customers with no order
 ```
 
-`semiJoin` and `antiJoin` keep only the left columns. PRQL has neither, so they compile to SQL only; passing one to `toPrql` is a type error.
+`semiJoin` and `antiJoin` keep only the left columns. PRQL has neither, so they compile to SQL only.
 
 ### Subqueries: `.asScalar()` and `.isIn(relation)`
 
-`asScalar()` turns a relation with one column and at most one row into a value.
-The types check the column count; the row count is checked when `asScalar()` is called:
+`asScalar()` turns a relation with one column and at most one row into a value, which is null when the relation is empty.
+The types check the column count. The row count is checked when `asScalar()` is called:
 the relation must end in a whole-relation `agg()` or a `take(1)`.
-The value is null when the relation has no rows.
 
 ```typescript
 const avgAmount = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
@@ -294,13 +256,12 @@ orders.filter(r => r.customer_id.isIn(vipIds))
 ```
 
 Subqueries are uncorrelated: they cannot read the columns of the relation they are used in.
-PRQL has no subqueries, so these compile to SQL only; passing one to `toPrql` is a type error.
+PRQL has no subqueries, so these compile to SQL only.
 
 ### Window functions: `.over(window)`
 
-An aggregate (`count()`, `sum()`, `mean()`, `min()`, `max()`) followed by `.over({ partitionBy, orderBy })`
-is evaluated once per row over that row's window instead of reducing the rows.
-Without `orderBy` it covers the whole partition; with `orderBy` it is a running aggregate
+An aggregate followed by `.over({ partitionBy, orderBy })` is evaluated once per row over that row's window.
+Without `orderBy` the window is the whole partition; with `orderBy` it is a running aggregate
 up to and including the row's peers (SQL's default frame).
 
 `ty.rowNumber()`, `ty.rank()` and `ty.denseRank()` have no value until they get a window, which must have an `orderBy`.
@@ -323,67 +284,93 @@ orders
     .filter(r => r.rn.le(3)) // each customer's three largest orders
 ```
 
-An aggregate without `.over()` is allowed only in `agg()`, and a windowed one is not allowed there.
+### Raw SQL
 
-### `count()`
-
-Aggregate function — counts the number of rows. Like the other aggregates, it takes `.over()`.
+`sql(text, dtype, dshape)` from `tybis-sql-compiler` is an expression whose SQL you write yourself:
 
 ```typescript
-orders.groupBy({ customer_id: true }).agg(r => ({
-    n: ty.count(),
-    n_placed: r.placed_at.count(),
-    total: ty.sum(r.amount),
-    average: ty.mean(r.amount),
-    first_order: ty.min(r.placed_at),
-    last_order: ty.max(r.placed_at),
-}))
+import { sql } from 'tybis-sql-compiler'
+
+events.derive({
+    year: sql(
+        'EXTRACT(YEAR FROM occurred_at)',
+        { typecode: 'int', size: 32, nullable: true },
+        'columnar',
+    ),
+})
 ```
 
-## Type Safety
+## Type safety
 
-Tybis tracks the schema of every table expression at compile time. Invalid column names are caught as TypeScript errors:
+Every relation's schema is in its static type, so a missing column is a type error:
 
 ```typescript
 const t = ty.table('t', { x: 'int32', y: 'float64' })
 
 t.filter(r => r.z.gt(0))
-//              ^
-// Property 'z' does not exist on type 'Cols<{ x: 'int32'; y: 'float64' }>'
+// Property 'z' does not exist on type 'Cols<{ x: DTInt<32>; y: DTFloat<64>; }>'.
 ```
 
-Schema changes from all methods, such as `groupBy` and `derive` are also tracked:
+Every method updates the schema:
 
 ```typescript
-const result = t.groupBy(r => ({ x: true })).agg(r => ({ mean_y: r.y.mean() }))
-// result: Relation<{ x: 'int32', mean_y: 'float64' }>
+const result = t.groupBy({ x: true }).agg(r => ({ mean_y: r.y.mean() }))
+// Relation<{ x: DTInt<32>; mean_y: DTFloat<64>; }, ...>
 ```
+
+The type also checks data types (`r.x.add(r.name)` with a string `name` is an error),
+where aggregates may appear, and, as above, which compilers can compile the relation.
+
+## Repository layout
+
+| Package                                            | npm name              | Contents                                                    |
+| -------------------------------------------------- | --------------------- | ----------------------------------------------------------- |
+| [`packages/tybis`](packages/tybis)                 | `tybis`               | ops, expressions, relations, data types, compiler machinery |
+| [`packages/sql-compiler`](packages/sql-compiler)   | `tybis-sql-compiler`  | SQL dialect compilers and `toSql`                           |
+| [`packages/prql-compiler`](packages/prql-compiler) | `tybis-prql-compiler` | the PRQL compiler and `toPrql`                              |
+| [`packages/examples`](packages/examples)           | (private)             | runnable examples with their expected PRQL and SQL          |
+| [`packages/playground`](packages/playground)       | (private)             | the web playground                                          |
+| [`packages/experiments`](packages/experiments)     | (private)             | side-by-side prototypes of op-compilation designs           |
+
+Design documents are in [`docs`](docs):
+
+- [`architecture.md`](docs/architecture.md): the IR, requirement tokens, and compilers
+- [`relational.md`](docs/relational.md): design of joins, subqueries and window functions
+- [`requirements.md`](docs/requirements.md): requirements for the op-compilation system
+- [`research/op-compilation-experiments.md`](docs/research/op-compilation-experiments.md): what the experiments measured
+
+## Development
+
+```sh
+pnpm install
+pnpm test                                     # every package's tests
+pnpm typecheck
+pnpm lint && pnpm format:check
+pnpm playground                               # run the playground locally
+
+pnpm example penguins-filter                  # print an example's PRQL and SQL
+pnpm --filter tybis-examples test -u          # rewrite the examples' expected output after an intended change
+```
+
+Each folder in `packages/examples` has an `example.ts`, whose default export is the relation to compile,
+and the `expected.prql` and `expected.sql` it must compile to. The playground's dropdown lists the same examples.
+To add one, create its folder and add it to [`packages/examples/index.ts`](packages/examples/index.ts).
 
 ## Motivation and related work
 
-I help maintain [Ibis](https://github.com/ibis-project/ibis), which is a python dataframe library
-that provides a dataframe API to build up lazy expressions that can be compiled to SQL.
-But there were a few things that I learned while working and using ibis daily:
+I help maintain [Ibis](https://github.com/ibis-project/ibis), a Python dataframe library
+that builds lazy expressions and compiles them to SQL. Tybis comes from what I learned using it daily:
 
-- Python's typing system isn't advanced enough to be able to track the schema of tables through operations.
-  It is too easy for a column rename to break some very distant functionality.
-- Ibis is python, I want to be able to run this more easily on the web.
-- Ibis doesn't have great separation between the compile and execute stages.
-  You can have a Backend object, eg a DuckdbBackend object, but that both compiles to SQL
-  and actually executes against a provided backend.
-  I want this project to have more explicit separation between these steps,
-  so that you could generate queries offline without access to an actual database,
-  eg to generate SQL or dbt pipelines.
-- I like in ibis the separation between an Operation, eg `Add(left, right)`,
-  and the actual compilation step of turning that into eg SQL.
-  That is what allows ibis to target different SQL backends, and even non-sql backends
-  like polars.
-  It also allows for optimization and rewrite steps to be injected
-  after the expression is built but before it is compiled.
-  Tybis should do the same.
-- Ibis calls relations Tables. This caused name overloading problems when differentiating between
-  physical tables/views and the more general selection/projectsion.
-  eg physical tables have a name/location in the backend ("myschema.mytable") and
-  you can perform DDL/DML on them, but pselections/projections you can't.
-  So, I named the main object in tybis "Relation".
-  Maybe pedantic, but we'll see if it actually is confusing.
+- Python's type system cannot track a table's schema through operations,
+  so a column rename can break distant code without warning.
+- I want to run this on the web, which is easier from TypeScript.
+- Ibis's backend objects both compile and execute. Tybis keeps those steps apart,
+  so you can generate queries offline, without a database, eg for SQL files or dbt models.
+- Ibis separates an operation, eg `Add(left, right)`, from how a backend compiles it.
+  That lets it target many SQL dialects and non-SQL engines like Polars,
+  and lets rewrite passes run between building and compiling. Tybis does the same.
+- Ibis calls relations tables, which blurs physical tables and views (which have a location
+  and accept DDL and DML) with selections and projections (which don't).
+  Tybis calls the general object a `Relation`.
+
+[teta](https://github.com/futu2/teta) is a similar project.

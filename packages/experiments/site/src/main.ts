@@ -288,7 +288,7 @@ function reqIndexView(): string {
             return `${head}<li><a href="#req-${r.id}">${r.id}. ${esc(r.slug)}</a> <span class="muted">${cases.join(', ') || 'not covered'}</span></li>`
         })
         .join('')
-    return `<h1>Requirements</h1><p class="lede">From <code>docs/op-compilation/prd.md</code>, with the use cases that exercise each.</p><ul class="req-list">${items}</ul>`
+    return `<h1>Requirements</h1><p class="lede">From <code>docs/requirements.md</code>, with the use cases that exercise each.</p><ul class="req-list">${items}</ul>`
 }
 
 const sketchHtml = (sketch: string | undefined) =>

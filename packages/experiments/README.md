@@ -1,9 +1,9 @@
 # tybis op-compilation experiments
 
 Candidate architectures for compiling tybis ops, run side by side through the same use
-cases. The goals are in [`docs/op-compilation/prd.md`](../../docs/op-compilation/prd.md);
-the findings so far are in
-[`docs/op-compilation/architecture-proposal.md`](../../docs/op-compilation/architecture-proposal.md).
+cases. The goals are in [`docs/requirements.md`](../../docs/requirements.md); the findings
+are in [`docs/research/op-compilation-experiments.md`](../../docs/research/op-compilation-experiments.md).
+The library has adopted the `g-summaries` design; `00-current` runs the library itself.
 
 ## Layout
 
@@ -26,7 +26,7 @@ site/                         the comparison site (Vite)
 
 | implementation      | idea                                                                           |
 | ------------------- | ------------------------------------------------------------------------------ |
-| `00-current`        | the published `tybis` and `tybis-sql-compiler`, as a baseline                  |
+| `00-current`        | the workspace `tybis` packages                                                 |
 | `b-kind-sets`       | a flat phantom union of the op kinds in each subtree                           |
 | `f-predicate-rules` | rules with type predicates, checked by walking the full tree type              |
 | `g-summaries`       | plain-data IR with a phantom summary of capability tokens; compilers as values |

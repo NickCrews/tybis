@@ -1,59 +1,23 @@
 # Joins, subqueries and window functions
 
-This document describes the API and semantics of joins, subqueries and window functions in tybis,
-the decisions behind them, what they cost in the type system, and what is still open.
-The README has the user-facing reference; this is the design record.
+The semantics of joins, subqueries and window functions in tybis, the decisions behind them,
+what they cost in the type system, and what is still open.
+The [README](../README.md) has the user-facing reference.
 
 Status: DuckDB and SQLite SQL are covered by tests (snapshots for both, and queries run on SQLite through
 `node:sqlite`); Postgres and MySQL use the same ANSI rules but are not run.
 PRQL output is snapshot-tested; the snapshots were checked against `prqlc` 0.13, which is not a dependency.
 
-## API at a glance
-
-```ts
-const orders = ty.table('orders', {
-    order_id: 'int64',
-    customer_id: 'int64',
-    amount: 'float64',
-    placed_at: 'timestamp',
-})
-const customers = ty.table('customers', { id: 'int64', name: 'string' })
-
-// Joins
-orders.join(customers, (o, c) => o.customer_id.eq(c.id)) // inner
-orders.join(customers, (o, c) => o.customer_id.eq(c.id), { how: 'left' })
-orders.join(shipments, 'order_id', { how: 'full' }) // shared-key shorthand
-employees.join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
-sizes.crossJoin(colors)
-customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id))
-customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
-
-// Whole-relation aggregate (needed for scalar subqueries)
-orders.agg(r => ({ avg: r.amount.mean() }))
-
-// Subqueries
-const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
-orders.filter(r => r.amount.gt(avg))
-orders.filter(r => r.customer_id.isIn(customers.select({ id: true })))
-
-// Window functions
-orders.derive(r => ({
-    customer_total: r.amount.sum().over({ partitionBy: r.customer_id }),
-    running_total: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
-    rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
-}))
-```
-
 ## Op representation
 
-Every op is a plain-data node (`docs/op-compilation/architecture-proposal.md`): child nodes in `args`, other
+Every op is a plain-data node ([architecture.md](./architecture.md#ir)): child nodes in `args`, other
 inputs in `params`.
 
 | Op                               | Kind                               | `args`                                                                 | `params` |
 | -------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- | -------- |
 | `Join` (relational)              | `join`                             | `left`, `right`, `on?` (absent for `cross`), `outputs: { name: expr }` | `how`    |
 | `SemiJoin`, `AntiJoin`           | `semi_join`, `anti_join`           | `left`, `right`, `on`                                                  |          |
-| `Group` with no keys             | `group`                            | as before; `keys` is `{}`                                              |          |
+| `Group` with no keys             | `group`                            | `keys` is `{}`                                                         |          |
 | `ScalarSubquery` (value)         | `scalar_subquery`                  | `relation`                                                             |          |
 | `InSubquery` (value)             | `in_subquery`                      | `operand`, `relation`                                                  |          |
 | `Window` (value)                 | `window`                           | `func`, `partitionBy: expr[]`, `orderBy: sort_key[]`                   |          |

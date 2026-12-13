@@ -1,23 +1,17 @@
-# PRD: tybis Op Compilation system
+# Requirements: op compilation
 
 ## Context
 
-tybis represents expressions/queries as trees of typed ops (`IVOp` for value-level
-operations, `IROp` for relational ones). Each op holds a
-`DataType` and `DataShape` both statically _and_ at runtime.
-A `Compiler` is anything that takes an op tree and produces an output:
-SQL text for the SQL dialect compilers (`duckdbSql`, `sqliteSql`, …),
-PRQL text for `prqlCompiler`,
-a new op tree for a `LiteralOptimizer`,
-a friendly string representation for `Stringifier`,
-an `Array<Record>` for an `DuckdbBackend` or a `InMemoryBackend`.
+tybis represents queries as trees of typed ops: value ops (`IVOp`), which have a
+`DataType` and `DataShape`, and relational ops (`IROp`), which have a `Schema`.
+A compiler takes an op tree and produces something: SQL text for a SQL dialect,
+PRQL text, a rewritten op tree for an optimizer, a readable string, or rows from an
+executing backend.
 
-This document enumerates the constraints and desired properties such a
-design must satisfy.
-These serve as a north star and guiding document.
-Tybis does not yet satisfy all of these properties,
-but this serves as a checklist for when we are making changes
-to tybis to see how the proposed implementation would align with our goals.
+These are the properties that system should have. tybis does not meet all of them yet;
+[architecture.md](./architecture.md) describes the current design.
+Each requirement has a short name for use in commits, issues and file headers.
+The experiments site reads this file, so keep the `#### R<n>. <name>` heading format.
 
 ---
 
@@ -52,9 +46,7 @@ compilers without modifying core, and the four combinations
   (extension op, extension compiler)
 
 **Why it matters.** tybis aims to be a foundation. If extending it
-requires patching core, the ecosystem stays thin. The closed-world
-op union (`BuiltinVOp`) currently exported is a forcing function — it
-is the single biggest barrier to plugins today.
+requires patching core, the ecosystem stays thin.
 
 **Prior art.**
 
@@ -75,8 +67,8 @@ data shape). It does NOT declare which compilers can handle it.
 
 **Examples.**
 
-- `class UpperOp { kind = 'upper'; ... }` says what it is, never
-  `supports = ['ansi', 'duckdb']`.
+- `defineVOp({ kind: 'upper', ... })` says what it is, never
+  `supports: ['ansi', 'duckdb']`.
 - A new `JsonExtractOp` doesn't list compilers in its definition;
   any compiler that wishes to handle it does so on its own side.
 
@@ -96,7 +88,7 @@ some op in the tree is a _type_ error (and a runtime error).
 
 **Examples.**
 
-- `sqliteCompiler.compile(tree)` where `tree` contains a
+- `compile(tree, sqliteSql)` where `tree` contains a
   `ArrayLengthOp` produces a TS compile-time error (sqlite doesn't have an array datatype).
 - Lint and CI reject the code before it ships.
 
@@ -155,9 +147,8 @@ This is hard in general.
 
 **Examples.**
 
-- `const tree = parseOp(json)` should yield something with
-  `tree.__kinds` (or equivalent) inferred as `'add' | 'lit_int'` —
-  not `string`.
+- `const tree = parseOp(json)` should yield something whose
+  `ReqOf<typeof tree>` is `'add' | 'lit'`, not `string`.
 - A `parseOp<KnownSchema>(json)` helper can enforce the tree only
   contains kinds known to the consumer.
 
@@ -308,7 +299,7 @@ the static type alone, without running anything.
 
 **Examples.**
 
-- `type UsedKinds = AllKindsOf<typeof tree>` is a usable, readable union.
+- `ReqOf<typeof tree>` is a usable, readable union.
 - A custom lint rule reads tree types to enforce policy at PR review.
 
 **Why it matters.** Enables governance (lint), refactoring tools,
@@ -405,16 +396,15 @@ both static parameters and runtime fields).
 
 **Examples.**
 
-- `AddOp<DS1, DS2, DT1, DT2>` already threads four type params.
-  Adding a fifth `Kinds` parameter cannot make signatures
+- `VExpr<DT, DS, R>` carries data type, data shape and requirements;
+  adding a parameter for another axis must not make signatures
   unmanageable.
 - `Add(stringExpr, intExpr)` still fails at the `DataType` level,
   independent of dialect.
 
-**Why it matters.** This system is being added to a codebase, not
-designed in a vacuum. Approaches that demand a parallel hierarchy
+**Why it matters.** Approaches that demand a parallel type hierarchy
 double the surface area; approaches that thread one more generic
-compose well with what is already there.
+compose well with the existing ones.
 
 **Prior art.**
 
@@ -430,8 +420,8 @@ shadowing) must keep working.
 
 **Examples.**
 
-- `SumOp` is scalar-only; the planner already errors when used
-  outside an aggregate context. Dialect typing should not break this.
+- `sum` is scalar-only and rejected outside `agg()` or a window.
+  Dialect typing should not break this.
 - `col('x').sum()` retains its `dshape='scalar'` regardless of which
   compiler ultimately processes it.
 
@@ -449,13 +439,13 @@ must add, not replace.
 
 #### R17. op-boilerplate
 
-**One-liner.** Defining a new op stays cheap — single-digit lines for
-a typical op, comparable to today.
+**One-liner.** Defining a new op stays cheap: single-digit lines for
+a typical op.
 
 **Examples.**
 
-- Today: `class UpperOp extends BaseVOp<DTString, DS> { kind = 'upper' as const; constructor(operand) {…} }` — ~3 meaningful lines.
-- The new system should not push this past ~5 lines for the common case.
+- A `defineVOp({ kind, type })` plus a typed builder function, about 8 lines;
+  family helpers such as `binary('add', ...)` bring common shapes to one line.
 
 **Why it matters.** Friction at the op-definition site multiplies
 across hundreds of ops. Approaches that demand a phantom parameter
@@ -495,8 +485,8 @@ clear error at the compiler's _definition_, not at the call site.
 
 **Examples.**
 
-- Removing `upper` from a `Compiler<Kinds>` produces an error on the
-  handler-record literal: `Property 'upper' is missing`.
+- Removing the `upper` rule from `ANSI_RULES` produces one error next
+  to the rule list, naming `upper`.
 - Adding a new core op surfaces the gap in every dialect compiler
   via a single error per compiler.
 
@@ -540,7 +530,7 @@ deprecation, examples, references.
 
 **Examples.**
 
-- Hover over `DuckdbHashOp` in the playground shows: "Added in
+- Hovering a `DuckdbHash` op in the playground shows: "Added in
   duckdb-tybis v1.2. SHA-256 hash. See duckdb docs at …".
 - A docs generator reads metadata to build the op reference.
 
@@ -561,10 +551,8 @@ at both runtime (introspection) and at the type level.
 
 **Examples.**
 
-- `supports(duckdbCompiler, op)` → `boolean`.
-- `Supports<typeof duckdbCompiler, typeof op)` → `true` | `false`.
-- A `KindsHandledBy<typeof duckdbCompiler>` type alias exposes the
-  full set as a union.
+- `canCompile(op, duckdbSql)` → `boolean`.
+- `SupportedOf<typeof duckdbSql>` exposes the full set as a union.
 
 **Why it matters.** Tooling (playground UI showing available
 operations per backend, fallback selection for R14, lint rules for
@@ -663,9 +651,8 @@ in the final bundle.
   not pay for its handlers in their bundle.
 - A consumer using only 10 of 80 core ops can tree-shake the rest.
 
-**Why it matters.** tybis is positioned to run on the frontend (the
-playground exists, the docstrings promise it). Bundle size matters
-there. Designs that wire everything together at module load via
+**Why it matters.** tybis is meant to run in the browser, where
+bundle size matters. Designs that wire everything together at module load via
 `register()` side effects defeat tree-shaking.
 
 **Prior art.**
@@ -700,13 +687,6 @@ production.
 
 ## Open questions
 
-- **Are R5 (typed-deserialization) and R7 (name-collision) hard
-  enough to demand a kind-namespace mechanism (e.g. symbol-keyed kinds
-  with a wire-format string fallback) before anything else is built?**
-- **Does R13 (capability-axes) belong in this system, or as a
-  separate orthogonal layer?** Modeling it inside the same kind union
-  bloats the union; modeling it outside risks the two layers
-  drifting.
-- **What is the minimum-viable subset?** A staged delivery — R1, R2,
-  R3, R4 first; R7, R9, R13 later — may be more pragmatic than
-  designing for everything at once.
+- Are R5 (typed-deserialization) and R7 (name-collision) hard enough to
+  need a kind-namespace mechanism, such as symbol-keyed kinds with a
+  string fallback on the wire, or is the `@scope/name` convention enough?
