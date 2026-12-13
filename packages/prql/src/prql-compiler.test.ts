@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import * as ty from 'tybis'
-import { type VExpr } from 'tybis'
+import * as ty from '@tybis/core'
+import { type VExpr } from '@tybis/core'
 import { prqlCompiler } from './prql-compiler.js'
 import { toPrql } from './index.js'
-import { sql } from 'tybis-sql-compiler'
+import { sql } from '@tybis/sql'
 
 const compile = (e: VExpr<any, any>) => ty.compile(e.toOp(), prqlCompiler)
 

@@ -1,7 +1,7 @@
 import SyntaxHighlighter from 'react-syntax-highlighter'
 import { atomOneDark } from 'react-syntax-highlighter/dist/esm/styles/hljs'
 import { AlertCircle, Code2 } from 'lucide-react'
-import type { CompileResult } from 'tybis-examples'
+import type { CompileResult } from '@tybis/examples'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 

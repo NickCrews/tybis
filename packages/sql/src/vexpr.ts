@@ -1,4 +1,4 @@
-import { type DataShape, type DataType, type DtReq, type IVOp, vOpToVExpr } from 'tybis'
+import { type DataShape, type DataType, type DtReq, type IVOp, vOpToVExpr } from '@tybis/core'
 import { RawSql } from './ops'
 
 /**

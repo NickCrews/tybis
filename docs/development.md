@@ -10,7 +10,7 @@ pnpm lint && pnpm format:check
 pnpm playground                               # run the playground locally
 
 pnpm example penguins-filter                  # print an example's PRQL and SQL
-pnpm --filter tybis-examples test -u          # rewrite the examples' expected output after an intended change
+pnpm --filter @tybis/examples test -u          # rewrite the examples' expected output after an intended change
 ```
 
 ## Examples

@@ -1,5 +1,5 @@
-import type { CompileCheck, Relation, Schema } from 'tybis'
-import { compile } from 'tybis'
+import type { CompileCheck, Relation, Schema } from '@tybis/core'
+import { compile } from '@tybis/core'
 import { duckdbSql } from './dialects/duckdb.js'
 import { mysqlSql } from './dialects/mysql.js'
 import { postgresSql } from './dialects/postgres.js'

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 import { duckdbSql } from './dialects/duckdb.js'
 import { postgresSql } from './dialects/postgres.js'
 import { mysqlSql } from './dialects/mysql.js'

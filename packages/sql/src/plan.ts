@@ -12,7 +12,7 @@ import {
     type Schema,
     type JoinHow,
     type TablePath,
-} from 'tybis'
+} from '@tybis/core'
 
 type Exprs = { readonly [name: string]: IVOp }
 

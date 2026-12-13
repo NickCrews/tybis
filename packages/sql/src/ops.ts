@@ -1,4 +1,4 @@
-import { defineVOp, type DataType, type DataShape, type NodeOf } from 'tybis'
+import { defineVOp, type DataType, type DataShape, type NodeOf } from '@tybis/core'
 
 /**
  * Op for a raw SQL fragment. `dtype` and `dshape` are caller-provided type hints used
