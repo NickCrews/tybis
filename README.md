@@ -31,8 +31,8 @@ See [docs/architecture.md](docs/architecture.md) for how the layers fit together
   If the query uses an op or data type that one of those targets lacks, that is a type error.
 - **Save queries built by a UI.** A filter builder or report designer can produce a tree, store it as JSON,
   and load it later, without building SQL by string concatenation.
-- **Generate SQL ahead of time.** Write views, SQL files or dbt models from TypeScript at build time,
-  with no database connection.
+- **Generate SQL ahead of time.** Write views, SQL files or dbt models from typechecked TypeScript at build time,
+  with no database connection. If the database schema changes, TypeScript errors show everywhere you need to fix.
 
 ## Overview
 
