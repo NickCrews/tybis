@@ -207,7 +207,7 @@ describe('window functions', () => {
         expect(both(q)).toMatchInlineSnapshot(`
           {
             "duckdb": "SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "rn", RANK() OVER (ORDER BY "amount" DESC) AS "rk", DENSE_RANK() OVER (ORDER BY "amount" DESC, "placed_at" NULLS LAST) AS "dr", SUM("amount") OVER (PARTITION BY "customer_id") AS "total", SUM("amount") OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "running", COUNT(*) OVER () AS "n" FROM "events"",
-            "sqlite": "SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "rn", RANK() OVER (ORDER BY "amount" DESC) AS "rk", DENSE_RANK() OVER (ORDER BY "amount" DESC, "placed_at" NULLS LAST) AS "dr", SUM("amount") OVER (PARTITION BY "customer_id") AS "total", SUM("amount") OVER (PARTITION BY "customer_id" ORDER BY "placed_at") AS "running", COUNT(*) OVER () AS "n" FROM "events"",
+            "sqlite": "SELECT *, ROW_NUMBER() OVER (PARTITION BY "customer_id" ORDER BY "placed_at" NULLS LAST) AS "rn", RANK() OVER (ORDER BY "amount" DESC) AS "rk", DENSE_RANK() OVER (ORDER BY "amount" DESC, "placed_at" NULLS LAST) AS "dr", SUM("amount") OVER (PARTITION BY "customer_id") AS "total", SUM("amount") OVER (PARTITION BY "customer_id" ORDER BY "placed_at" NULLS LAST) AS "running", COUNT(*) OVER () AS "n" FROM "events"",
           }
         `)
     })

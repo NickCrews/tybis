@@ -31,6 +31,22 @@ describe('level boundaries, run on SQLite', () => {
     })
 })
 
+describe('sort, run on SQLite', () => {
+    const n = ty.table('n', { x: 'int64' })
+    const db = sqliteDb({ n: [{ x: 2 }, { x: null }, { x: 1 }] })
+    const xs = (q: ty.Relation<any, any>) => db.run(q).map(r => r.x)
+
+    it('puts nulls last in both directions by default', () => {
+        expect(xs(n.sort({ x: 'asc' }))).toEqual([1, 2, null])
+        expect(xs(n.sort({ x: 'desc' }))).toEqual([2, 1, null])
+    })
+
+    it('puts nulls first when told to', () => {
+        expect(xs(n.sort(r => r.x.asc({ nulls: 'first' })))).toEqual([null, 1, 2])
+        expect(xs(n.sort(r => r.x.desc({ nulls: 'first' })))).toEqual([null, 2, 1])
+    })
+})
+
 describe('whole-relation agg(), run on SQLite', () => {
     it('returns one row', () => {
         const q = t.agg(r => ({ n: ty.count(), total: r.x.sum() }))
@@ -239,8 +255,8 @@ describe('memTable() and replace(), run on SQLite', () => {
             { name: 'string', n: 'int32', d: 'date' },
         )
         expect(db.run(m.sort({ n: 'asc' }))).toEqual([
-            { name: null, n: null, d: null },
             { name: "O'Brien", n: 1, d: '2024-01-02' },
+            { name: null, n: null, d: null },
         ])
     })
 
