@@ -1,22 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { DTBoolean, DTInt, DTString, DTTimestamp, type DataType } from './datatype.js'
-import {
-    childNodes,
-    defineROp,
-    defineVOp,
-    isROp,
-    isVOp,
-    type IROp,
-    type IVOp,
-    type Node,
-} from './ir.js'
+import { childNodes, defineROp, defineVOp, isROp, isVOp, type IVOp, type Node } from './ir.js'
 import { litOp } from './ops/lit.js'
+import * as arg from './args.js'
 import { Derive, Filter, From, Group, Sort } from './ops/relation.js'
 import { Add, ColRef, CountStar, Gt, SortKey, Upper as CoreUpper } from './ops/value.js'
 
 const Upper = defineVOp({
     kind: '@test/upper',
-    type: (args: { operand: IVOp<DTString> }) => ({
+    args: arg.object({ operand: arg.vop('string') }),
+    type: args => ({
         dtype: DTString(),
         dshape: args.operand.dshape,
     }),
@@ -45,7 +38,8 @@ describe('defineVOp()', () => {
 describe('defineROp()', () => {
     const Sample = defineROp({
         kind: '@test/sample',
-        schema: (args: { source: IROp; n: number }) => args.source.schema,
+        args: arg.object({ source: arg.rop(), n: arg.int() }),
+        schema: args => args.source.schema,
     })
 
     it('builds a relational node with the computed schema', () => {
@@ -81,11 +75,12 @@ describe('childNodes()', () => {
 describe('childNodes() with nested args', () => {
     const Pick = defineVOp({
         kind: '@test/pick',
-        type: (args: {
-            options: { readonly [name: string]: { weight: number; value: IVOp } }
-            fallback: IVOp
-            label: { kind: string; args: {} }
-        }) => ({ dtype: args.fallback.dtype, dshape: args.fallback.dshape }),
+        args: arg.object({
+            options: arg.record(arg.object({ weight: arg.number(), value: arg.vop() })),
+            fallback: arg.vop(),
+            label: arg.object({ kind: arg.string(), args: arg.object({}) }),
+        }),
+        type: args => ({ dtype: args.fallback.dtype, dshape: args.fallback.dshape }),
     })
 
     it('finds nodes inside arrays and plain objects, and skips JSON values', () => {

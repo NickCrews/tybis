@@ -17,7 +17,8 @@ export const meta: UseCaseMeta = {
 type F64 = ty.DTFloat<64>
 const VarPop = ty.defineVOp({
     kind: '@stats/var_pop',
-    type: (_args: { x: ty.IVOp<F64> }) => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
+    args: ty.arg.object({ x: ty.arg.vop('float') }),
+    type: () => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
 })
 type VarPopOp = ty.NodeOf<typeof VarPop>
 const varPop = <X extends ty.IVExpr<F64>>(x: X) =>

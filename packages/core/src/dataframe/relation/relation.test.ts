@@ -58,7 +58,7 @@ describe('ty.table()', () => {
             expect(() => ty.table('', sch)).toThrow('non-empty')
             expect(() => ty.table(['myschema', ''], sch)).toThrow('non-empty')
             // @ts-expect-error — the path must have at least one part
-            expect(() => ty.table([], sch)).toThrow('at least one part')
+            expect(() => ty.table([], sch)).toThrow('expected a non-empty array')
         })
     })
 })

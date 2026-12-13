@@ -61,12 +61,14 @@ An op is declared once:
 ```ts
 export const Add = defineVOp({
     kind: 'add',
-    type: (args: { left: IVOp; right: IVOp }) => ({ dtype: ..., dshape: ... }),
+    args: arg.object({ left: arg.vop(), right: arg.vop() }),
+    type: a => ({ dtype: ..., dshape: ... }),
     meta: { description: '...' },
 })
-Add.make({ left, right }) // a frozen node; `type` runs here and throws on invalid input
+Add.make({ left, right }) // a frozen node; `args` is checked and `type` runs here, and either throws
 ```
 
+`args` is a schema for the args, and the args type of `make`, `type` and `NodeOf` is inferred from it.
 `defineROp` is the same for relational ops, with `schema` in place of `type`. `meta` holds a description
 and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
 Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. Meta stays on the definition,
@@ -78,6 +80,48 @@ op set: the one given, or the default op set (below) if none is.
 
 The core ops are defined in `ir/ops/` and exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
+
+### Args schemas
+
+Source: [`packages/core/src/ir/args.ts`](../packages/core/src/ir/args.ts).
+
+An op's `args` is any [Standard Schema](https://standardschema.dev) v1, the interface that zod, valibot,
+arktype and others implement, so a package that defines ops can use its own validation library. The
+core ops use a small kit exported as `arg`, so the core has no dependencies: `string()`, `int()`,
+`literal(...)`, `optional()`, `array()`, `record()`, `object()` (which rejects unknown keys),
+`union()`, `custom(guard)`, `dtype(...typecodes)`, `schema()`, and the node slots `vop(...typecodes)`,
+`rop()` and `nodeOf(def)`.
+
+A node slot checks only that its value is a node of the right sort, kind or dtype, never the node's
+subtree, since every node was checked when it was made. That keeps building and parsing a tree linear
+in its size. A schema from another library should do the same, eg `z.custom<IVOp>(isVOp)` rather than
+a recursive node schema.
+
+The schema checks each arg on its own; checks that relate args to each other, such as dtype
+compatibility, stay in `type` or `schema`.
+
+### Parsing
+
+Source: [`packages/core/src/ir/parse.ts`](../packages/core/src/ir/parse.ts).
+
+`parse(value, ops)` rebuilds a tree from untrusted data, such as `JSON.parse` of a stored query:
+
+```ts
+const tree = parse(JSON.parse(body), CORE_OPS)
+if (!supports(tree, sqliteSql)) throw new Error('unsupported query')
+compile(tree, sqliteSql)
+```
+
+- It walks children first with an explicit stack, so depth is not limited by the call stack.
+- Every node's kind must be in `ops`, so `withoutOps(CORE_OPS, 'scalar_subquery')` rejects subqueries.
+- Each node is rebuilt with its definition's `make`, which checks its args schema and runs `type` or `schema`.
+- The `dtype` and `dshape`, or `schema`, stored in each node must equal what `make` computes, column order
+  included; a node has no other keys.
+- An object that `childNodes` would find (`isNode`) is rebuilt as a node, so no node reaches a slot unchecked.
+- Errors are `ParseError`s whose `path` locates the problem, eg `$.args.source.args.n`.
+
+Its result's requirement tokens are every kind in `ops` and every dtype, so `compile` accepts it only
+for a compiler that supports all of them; `supports` narrows it for the others.
 
 ### Op sets
 
@@ -273,9 +317,6 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 
 ## Not built yet
 
-- **Parsing JSON back into nodes.** A `parse(json, opSet)` that rebuilds every node through its
-  definition, rejects unknown kinds, and returns a tree whose tokens are every kind in the set,
-  for `supports` to narrow.
 - **Wire versioning.** A `version` and `migrate` per op definition, applied by `parse`.
 - **Lowerings shipped by ops**, with output tokens inferred from the builders inside them, so a 3rd-party
   op that lowers to core ops compiles on every compiler with no glue. The `g-summaries` experiment has a prototype.

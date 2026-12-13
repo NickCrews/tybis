@@ -5,7 +5,8 @@ import { duckdbSql, f, sqlKit } from '@tybis/sql'
 type Num = ty.DTInt<64> | ty.DTFloat<64>
 export const Abs = ty.defineVOp({
     kind: '@me/abs',
-    type: (args: { operand: ty.IVOp<Num> }) => ({
+    args: ty.arg.object({ operand: ty.arg.vop('int', 'float') }),
+    type: args => ({
         dtype: args.operand.dtype,
         dshape: args.operand.dshape,
     }),

@@ -348,7 +348,8 @@ describe('Table paths', () => {
 describe('static check of requirement tokens', () => {
     const Cov = ty.defineVOp({
         kind: '@stats/cov',
-        type: (_args: { x: ty.IVOp; y: ty.IVOp }) => ({
+        args: ty.arg.object({ x: ty.arg.vop(), y: ty.arg.vop() }),
+        type: () => ({
             dtype: ty.dtype('float64'),
             dshape: 'scalar',
         }),

@@ -1,7 +1,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { DTFloat, DTInt, DTString } from './datatype.js'
-import { defineROp, defineVOp, type IROp, type IVOp } from './ir.js'
+import { defineROp, defineVOp, type IVOp } from './ir.js'
 import * as ops from './ops/index.js'
+import * as arg from './args.js'
 import { CORE_OPS, CORE_ROPS, CORE_VOPS, type BuiltinOp } from './ops/core.js'
 import type { BuiltinROp } from './ops/relation.js'
 import type { BuiltinVOp } from './ops/value.js'
@@ -18,12 +19,14 @@ import {
 
 const Cov = defineVOp({
     kind: '@test/cov',
-    type: (_a: { x: IVOp; y: IVOp }) => ({ dtype: DTFloat(64), dshape: 'scalar' }),
+    args: arg.object({ x: arg.vop(), y: arg.vop() }),
+    type: () => ({ dtype: DTFloat(64), dshape: 'scalar' }),
     meta: { aggregate: true, description: 'Population covariance' },
 })
 const Sample = defineROp({
     kind: '@test/sample',
-    schema: (a: { source: IROp; n: number }) => a.source.schema,
+    args: arg.object({ source: arg.rop(), n: arg.int() }),
+    schema: a => a.source.schema,
 })
 
 const col = (name: string) => ops.ColRef.make({ name, dtype: DTInt(64) })
@@ -158,10 +161,12 @@ describe('defaultOps()', () => {
         const before = defaultOps()
         const First = defineVOp({
             kind: '@test/redefined',
+            args: arg.object({}),
             type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
         })
         const Second = defineVOp({
             kind: '@test/redefined',
+            args: arg.object({}),
             type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
             meta: { aggregate: true },
         })
@@ -201,6 +206,7 @@ describe('make() with an op set', () => {
         expect(() =>
             defineVOp({
                 kind: '@test/both',
+                args: arg.object({}),
                 type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
                 meta: { aggregate: true, ranking: true },
             }),
