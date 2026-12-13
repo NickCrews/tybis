@@ -2,31 +2,21 @@
 
 Tybis is experimental and changes often. Don't depend on it yet.
 
-Tybis is a TypeScript library for building database queries in code and compiling them to SQL or PRQL.
-You describe a table's columns once, then chain methods like `filter`, `groupBy` and `join` on it.
-TypeScript knows the columns and types of every intermediate result, so a misspelled column,
-a type mismatch, or a query your target database cannot run is a compile error in your editor,
-not a failure at runtime:
+Tybis is a TypeScript library for representing database queries as data and compiling them to SQL, PRQL, or other targets.
 
-```typescript
-import * as ty from 'tybis'
-import { toSql } from 'tybis-sql-compiler'
+A query in tybis is a tree of plain objects describing steps like
+"read the `penguins` table", then "keep the rows where `bill_length_mm > 40`", then "group by `species`".
+This tree is an IR (intermediate representation): it says what result you want,
+not how any particular database should compute it.
+Because it is plain data, you can inspect it, rewrite it, store it with `JSON.stringify`, and send it over the network.
+Compilers turn it into query text: tybis ships compilers for DuckDB, Postgres, MySQL and SQLite SQL and for PRQL,
+and other packages can add their own ops and compilers.
 
-const penguins = ty.table('penguins', { species: 'string', bill_length_mm: 'float64' })
-const longBills = penguins.filter(r => r.bill_length_mm.gt(40))
-toSql(longBills, 'sqlite').sql
-// 'SELECT * FROM "penguins" WHERE "bill_length_mm" > 40'
+Writing trees by hand is verbose, so tybis also has a typed dataframe API that builds them.
+It tracks the columns and types of every step, so a misspelled column, a type mismatch,
+or a query that a compiler cannot handle is a TypeScript error.
 
-penguins.filter(r => r.bill_lenght_mm.gt(40))
-// error: Property 'bill_lenght_mm' does not exist on type ... Did you mean 'bill_length_mm'?
-```
-
-It does not connect to a database or run queries: it produces query text for you to run.
-One query compiles to DuckDB, Postgres, MySQL and SQLite SQL, and to PRQL.
-
-Under the method chains, every query is a plain-data tree, an IR (intermediate representation):
-"read the `penguins` table", then "keep the rows where `bill_length_mm > 40`".
-You can inspect, store and rewrite that tree, add your own ops, and write compilers for other targets.
+Tybis builds and compiles queries; it does not connect to a database or run them.
 See [docs/architecture.md](docs/architecture.md) for how the layers fit together.
 
 Tybis provides:
