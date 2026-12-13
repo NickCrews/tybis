@@ -31,6 +31,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@electric-sql/pglite-socket": "^0.3.3",
+    "@neondatabase/serverless": "^1.2.2",
     "@tybis/conformance": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",

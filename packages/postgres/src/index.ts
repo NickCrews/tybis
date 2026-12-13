@@ -84,6 +84,30 @@ export function postgresJsAdapter(sql: {
 }
 
 /**
+ * An adapter for the `sql` function that `neon()` from `@neondatabase/serverless` returns, which
+ * sends each query to Neon over HTTP. The driver parses values with `pg`'s type parsers, so dates
+ * arrive at local midnight, as with {@link pgAdapter}. Each query asks for rows as objects, which
+ * overrides an `arrayMode` or `fullResults` the function was made with.
+ *
+ * @example
+ * ```ts
+ * import { neon } from '@neondatabase/serverless'
+ * const engine = postgresEngine(neonHttpAdapter(neon(process.env.DATABASE_URL!)))
+ * ```
+ */
+export function neonHttpAdapter(sql: {
+    query(
+        sql: string,
+        params: any[],
+        opts: { arrayMode: false; fullResults: false },
+    ): PromiseLike<ArrayLike<unknown>>
+}): Adapter {
+    return adapter('neon-http', 'local', (text, params) =>
+        Promise.resolve(sql.query(text, params, { arrayMode: false, fullResults: false })),
+    )
+}
+
+/**
  * An engine that compiles with `postgresSql`, or `opts.compiler`, and runs on Postgres with
  * `adapter`. Pass a compiler made with `extend(postgresSql, ...)` to run queries that use
  * other packages' ops.

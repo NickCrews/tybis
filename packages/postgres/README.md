@@ -14,6 +14,8 @@ const rows = await execute(query, postgresEngine(pgliteAdapter(new PGlite())))
 - `pgAdapter(client)`: a `Client` or `Pool` from `pg`. It has the same shape as a PGlite database, but `pg`
   returns dates at local midnight, so use the adapter that matches the client.
 - `postgresJsAdapter(sql)`: the `sql` function of postgres.js.
+- `neonHttpAdapter(sql)`: the `sql` function from `neon()` in `@neondatabase/serverless`, which queries
+  Neon over HTTP.
 - `postgresEngine(adapter, { compiler? })`: compiles with `postgresSql`, or a compiler extended from it.
 
 Depends on [`@tybis/core`](../core) and [`@tybis/sql`](../sql).
