@@ -449,12 +449,12 @@ export class BaseExpr<
     }
     /**
      * Evaluate this aggregate over each row's window instead of reducing the rows. Without `orderBy` it is the
-     * aggregate of the whole partition; with `orderBy` it is a running aggregate up to the row's peers.
+     * aggregate of the whole group; with `orderBy` it is a running aggregate up to the row's peers.
      * The result is only allowed in `derive()`.
      *
      * @example
      * ```ts
-     * r.amount.sum().over({ partitionBy: [r.customer_id], orderBy: [r.day] })
+     * r.amount.sum().over({ groupBy: [r.customer_id], orderBy: [r.day] })
      * ```
      */
     over<
@@ -483,9 +483,9 @@ export class SortKey<R extends string = string> {
 }
 /** A window ordering key: an expression (ascending) or a {@link SortKey}. */
 export type OrderKey = AnyExpr | SortKey
-/** The rows a window function sees for each row: those with the same `partitionBy` values, in `orderBy` order. */
+/** The rows a window function sees for each row: those with the same `groupBy` values, in `orderBy` order. */
 export interface WindowSpec<P extends readonly AnyExpr[], O extends readonly OrderKey[]> {
-    readonly partitionBy?: P
+    readonly groupBy?: P
     readonly orderBy?: O
 }
 /** The requirements of a window over a function with requirements `F`. */
@@ -855,10 +855,10 @@ export function random(): Built<
 
 // --- Windows and subqueries -------------------------------------------------
 
-/** Op definition of a window: a function evaluated over each row's partition. Build with `aggregate.over()`. */
+/** Op definition of a window: a function evaluated over each row's group. Build with `aggregate.over()`. */
 export const Window = defineOp({
     kind: 'window',
-    slots: { func: 'value', partitionBy: 'values', orderBy: 'values' },
+    slots: { func: 'value', groupBy: 'values', orderBy: 'values' },
     type: ({ func }, _p: { descending: readonly boolean[] }) => ({
         dtype: func.dtype,
         dshape: 'columnar' as DataShape,
@@ -879,7 +879,7 @@ function windowOf(func: ValueNode, spec: WindowSpec<readonly AnyExpr[], readonly
         Window.make(
             {
                 func,
-                partitionBy: toRecord((spec.partitionBy ?? []).map(e => e.node)),
+                groupBy: toRecord((spec.groupBy ?? []).map(e => e.node)),
                 orderBy: toRecord(order.map(k => k.node)),
             },
             { descending: order.map(k => k instanceof SortKey && k.descending) },
@@ -911,7 +911,7 @@ export interface RankingFunction<K extends string> {
         const O extends readonly [OrderKey, ...OrderKey[]],
         const P extends readonly AnyExpr[] = [],
     >(spec: {
-        readonly partitionBy?: P
+        readonly groupBy?: P
         readonly orderBy: O
     }): Expr<'int', 'columnar', WindowReq<K | DtReq<'int'>, P, O>, false>
 }
@@ -923,7 +923,7 @@ const rankingFn = <K extends string>(def: DefinedOp<K, {}, NoParams, any>): Rank
  *
  * @example
  * ```ts
- * rowNumber().over({ partitionBy: [r.customer_id], orderBy: [r.amount.desc()] })
+ * rowNumber().over({ groupBy: [r.customer_id], orderBy: [r.amount.desc()] })
  * ```
  */
 export const rowNumber = () => rankingFn(RowNumber)

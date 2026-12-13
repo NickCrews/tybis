@@ -363,17 +363,17 @@ PRQL has no subqueries, so these compile to SQL only.
 
 ### Window functions: `.over(window)`
 
-An aggregate followed by `.over({ partitionBy, orderBy })` is evaluated once per row over that row's window.
-Without `orderBy` the window is the whole partition; with `orderBy` it is a running aggregate
+An aggregate followed by `.over({ groupBy, orderBy })` is evaluated once per row over that row's window.
+Without `orderBy` the window is the whole group; with `orderBy` it is a running aggregate
 up to and including the row's peers (SQL's default frame).
 
 `ty.rowNumber()`, `ty.rank()` and `ty.denseRank()` have no value until they get a window, which must have an `orderBy`.
 
 ```typescript
 orders.derive(r => ({
-    customer_total: r.amount.sum().over({ partitionBy: r.customer_id }),
-    running_total: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
-    rank_in_customer: ty.rank().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+    customer_total: r.amount.sum().over({ groupBy: r.customer_id }),
+    running_total: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
+    rank_in_customer: ty.rank().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
 }))
 ```
 
@@ -382,7 +382,7 @@ Window functions may appear only in `derive()` and `select()`. To filter on one,
 ```typescript
 orders
     .derive(r => ({
-        rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+        rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
     }))
     .filter(r => r.rn.le(3)) // each customer's three largest orders
 ```

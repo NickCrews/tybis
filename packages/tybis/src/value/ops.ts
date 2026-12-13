@@ -244,11 +244,11 @@ export type DenseRankOp = NodeOf<typeof DenseRank>
 
 /**
  * `func`, an aggregate or a ranking op, evaluated for each row over the rows with the same
- * `partitionBy` values, ordered by `orderBy` (`sort_key` ops). One value per row.
+ * `groupBy` values, ordered by `orderBy` (`sort_key` ops). One value per row.
  */
 export const Window = defineVOp({
     kind: 'window',
-    type: (a: { func: IVOp; partitionBy: readonly IVOp[]; orderBy: readonly IVOp[] }) => {
+    type: (a: { func: IVOp; groupBy: readonly IVOp[]; orderBy: readonly IVOp[] }) => {
         const meta = opMeta(a.func.kind)
         if (!meta?.aggregate && !meta?.ranking) {
             throw new Error(
@@ -258,7 +258,7 @@ export const Window = defineVOp({
         if (meta.ranking && a.orderBy.length === 0) {
             throw new Error(`${a.func.kind}() needs an orderBy`)
         }
-        const spec = [...a.partitionBy, ...a.orderBy]
+        const spec = [...a.groupBy, ...a.orderBy]
         for (const op of [...childVOps(a.func), ...spec]) {
             if (someVOp(op, o => o.kind === 'window')) {
                 throw new Error('A window function cannot contain another window function')
@@ -266,7 +266,7 @@ export const Window = defineVOp({
         }
         for (const op of spec) {
             if (someVOp(op, o => Boolean(opMeta(o.kind)?.aggregate))) {
-                throw new Error('partitionBy and orderBy cannot contain an aggregate')
+                throw new Error('groupBy and orderBy cannot contain an aggregate')
             }
         }
         return { dtype: a.func.dtype, dshape: 'columnar' as const }

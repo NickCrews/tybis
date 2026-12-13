@@ -14,14 +14,14 @@ type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
 
 describe('aggregate.over()', () => {
     it('gives a columnar value with the aggregate dtype', () => {
-        const e = orders.cols.amount.sum().over({ partitionBy: orders.cols.customer_id })
+        const e = orders.cols.amount.sum().over({ groupBy: orders.cols.customer_id })
         expect(e.dshape()).toBe('columnar')
         expectTypeOf(e).toMatchTypeOf<ty.IVExpr<dt.DTFloat<64>, 'columnar'>>()
         expect(e.toOp()).toMatchObject({
             kind: 'window',
             args: {
                 func: { kind: 'sum' },
-                partitionBy: [{ kind: 'col_ref', args: { name: 'customer_id' } }],
+                groupBy: [{ kind: 'col_ref', args: { name: 'customer_id' } }],
                 orderBy: [],
             },
         })
@@ -29,7 +29,7 @@ describe('aggregate.over()', () => {
 
     it('takes single keys or arrays, with sort directions', () => {
         const e = orders.cols.amount.mean().over({
-            partitionBy: [orders.cols.customer_id],
+            groupBy: [orders.cols.customer_id],
             orderBy: [orders.cols.placed_at.desc(), orders.cols.order_id],
         })
         expect(e.toOp()).toMatchObject({
@@ -65,7 +65,7 @@ describe('aggregate.over()', () => {
 
     it('rejects a window inside a window', () => {
         const inner = ty.rowNumber().over({ orderBy: orders.cols.order_id })
-        expect(() => ty.count().over({ partitionBy: inner })).toThrow(
+        expect(() => ty.count().over({ groupBy: inner })).toThrow(
             'cannot contain another window function',
         )
     })
@@ -79,7 +79,7 @@ describe('ranking functions', () => {
             [ty.denseRank, 'dense_rank'],
         ] as const) {
             const e = fn().over({
-                partitionBy: orders.cols.customer_id,
+                groupBy: orders.cols.customer_id,
                 orderBy: orders.cols.amount.desc(),
             })
             expect(e.toOp()).toMatchObject({ kind: 'window', args: { func: { kind } } })
@@ -91,7 +91,7 @@ describe('ranking functions', () => {
 
     it('need an orderBy', () => {
         // @ts-expect-error - orderBy is required
-        expect(() => ty.rank().over({ partitionBy: orders.cols.customer_id })).toThrow(
+        expect(() => ty.rank().over({ groupBy: orders.cols.customer_id })).toThrow(
             'rank() needs an orderBy',
         )
     })
@@ -105,8 +105,8 @@ describe('ranking functions', () => {
 describe('where windows may appear', () => {
     it('derive and select accept windows', () => {
         const q = orders.derive(r => ({
-            running: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
-            rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            running: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
+            rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
         }))
         expectTypeOf(q.schema.rn).toEqualTypeOf<NonNullInt64>()
         expectTypeOf(q.schema.running).toEqualTypeOf<dt.DTFloat<64>>()

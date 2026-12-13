@@ -173,8 +173,8 @@ export const ANSI_RULES = [
     ),
     sql.on(Window, (op, c) => {
         const parts: Sql[] = []
-        const partition = Object.values(op.args.partitionBy).map(v => c.compile(v))
-        if (partition.length) parts.push(sqlf`PARTITION BY ${join(partition, ', ')}`)
+        const groups = Object.values(op.args.groupBy).map(v => c.compile(v))
+        if (groups.length) parts.push(sqlf`PARTITION BY ${join(groups, ', ')}`)
         const order = Object.values(op.args.orderBy).map((v, i) =>
             op.params.descending[i] ? sqlf`${c.compile(v)} DESC` : c.compile(v),
         )

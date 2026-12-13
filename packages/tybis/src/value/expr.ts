@@ -128,7 +128,7 @@ function wrap<T>(op: IVOp): T {
 // Window functions
 // ---------------------------------------------------------------------------
 
-type PartitionKey = IVExpr<DataType, 'columnar'>
+type GroupKey = IVExpr<DataType, 'columnar'>
 type OrderKey = SortExpr<string> | IVExpr<DataType, 'columnar'>
 type OneOrMany<T> = T | readonly T[]
 
@@ -136,14 +136,14 @@ type OneOrMany<T> = T | readonly T[]
 type KeysReq<K> = K extends readonly (infer E)[] ? ReqOf<E> : ReqOf<K>
 
 /**
- * The rows a window function sees for each row: those with the same `partitionBy` values
- * (every row when omitted), ordered by `orderBy`.
+ * The rows a window function sees for each row: those with the same `groupBy` values
+ * (every row when omitted), ordered by `orderBy`. `groupBy` is SQL's `PARTITION BY`.
  */
 export interface WindowSpec<
-    P extends OneOrMany<PartitionKey> = OneOrMany<PartitionKey>,
+    P extends OneOrMany<GroupKey> = OneOrMany<GroupKey>,
     O extends OneOrMany<OrderKey> = OneOrMany<OrderKey>,
 > {
-    partitionBy?: P
+    groupBy?: P
     orderBy?: O
 }
 
@@ -151,12 +151,12 @@ export interface WindowSpec<
 export interface Windowable<DT extends DataType, R extends string> {
     /**
      * Evaluate this aggregate over each row's window instead of reducing the rows: one value
-     * per row. Without `orderBy` it is the aggregate of the whole partition; with `orderBy` it
+     * per row. Without `orderBy` it is the aggregate of the whole group; with `orderBy` it
      * is a running aggregate up to and including the row's peers.
-     * @example r.amount.sum().over({ partitionBy: r.customer_id })
-     * @example r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at })
+     * @example r.amount.sum().over({ groupBy: r.customer_id })
+     * @example r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at })
      */
-    over<P extends OneOrMany<PartitionKey> = never, O extends OneOrMany<OrderKey> = never>(
+    over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<OrderKey> = never>(
         spec?: WindowSpec<P, O>,
     ): VExpr<DT, 'columnar', R | 'window' | KeysReq<P> | KeysReq<O>>
 }
@@ -173,7 +173,7 @@ function windowOp(func: IVOp, spec: WindowSpec = {}): ops.WindowOp {
         x === undefined ? [] : Array.isArray(x) ? (x as readonly T[]) : [x as T]
     return ops.Window.make({
         func,
-        partitionBy: list(spec.partitionBy).map(e => e.toOp()),
+        groupBy: list(spec.groupBy).map(e => e.toOp()),
         orderBy: list(spec.orderBy).map(k =>
             k instanceof SortExpr
                 ? k.toOp()
@@ -193,7 +193,7 @@ type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
 
 /** A ranking function. It has a value only over a window, which must have an `orderBy`. */
 export interface RankingFunction<K extends string> {
-    over<P extends OneOrMany<PartitionKey> = never, O extends OneOrMany<OrderKey> = never>(
+    over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<OrderKey> = never>(
         spec: WindowSpec<P, O> & { orderBy: O },
     ): NumericExpr<NonNullInt64, 'columnar', K | 'window' | 'dtype:int' | KeysReq<P> | KeysReq<O>>
 }
@@ -204,7 +204,7 @@ function rankingFunction<K extends string>(def: { make(args: {}): IVOp }): Ranki
 
 /**
  * The row's position in its window, from 1. Ties are numbered in an unspecified order.
- * @example ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at.desc() })
+ * @example ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.placed_at.desc() })
  */
 export function rowNumber(): RankingFunction<'row_number'> {
     return rankingFunction(ops.RowNumber)

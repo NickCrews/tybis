@@ -194,13 +194,13 @@ describe('window functions, run on SQLite', () => {
         ],
     })
 
-    it('ranks and aggregates per partition', () => {
+    it('ranks and aggregates per group', () => {
         const q = events
             .derive(r => ({
-                rk: ty.rank().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+                rk: ty.rank().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
                 dr: ty.denseRank().over({ orderBy: r.amount.desc() }),
-                total: r.amount.sum().over({ partitionBy: r.customer_id }),
-                running: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.id }),
+                total: r.amount.sum().over({ groupBy: r.customer_id }),
+                running: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.id }),
             }))
             .sort({ id: 'asc' })
         expect(db.run(q).map(r => [r.id, r.rk, r.dr, r.total, r.running])).toEqual([
@@ -216,7 +216,7 @@ describe('window functions, run on SQLite', () => {
             .derive(r => ({
                 rn: ty
                     .rowNumber()
-                    .over({ partitionBy: r.customer_id, orderBy: [r.amount.desc(), r.id] }),
+                    .over({ groupBy: r.customer_id, orderBy: [r.amount.desc(), r.id] }),
             }))
             .filter(r => r.rn.le(1))
             .sort({ id: 'asc' })

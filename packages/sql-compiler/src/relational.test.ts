@@ -186,13 +186,13 @@ describe('window functions', () => {
 
     it('ranking and windowed aggregates in derive', () => {
         const q = events.derive(r => ({
-            rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
             rk: ty.rank().over({ orderBy: r.amount.desc() }),
             dr: ty
                 .denseRank()
                 .over({ orderBy: [r.amount.desc(), r.placed_at.asc({ nulls: 'last' })] }),
-            total: r.amount.sum().over({ partitionBy: r.customer_id }),
-            running: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.placed_at }),
+            total: r.amount.sum().over({ groupBy: r.customer_id }),
+            running: r.amount.sum().over({ groupBy: r.customer_id, orderBy: r.placed_at }),
             n: ty.count().over(),
         }))
         expect(both(q)).toMatchInlineSnapshot(`
@@ -205,7 +205,7 @@ describe('window functions', () => {
 
     it('a window inside an expression in select', () => {
         const q = events.select(r => ({
-            share: r.amount.div(r.amount.sum().over({ partitionBy: r.customer_id })),
+            share: r.amount.div(r.amount.sum().over({ groupBy: r.customer_id })),
         }))
         expect(both(q).duckdb).toMatchInlineSnapshot(
             `"SELECT ("amount" / SUM("amount") OVER (PARTITION BY "customer_id")) AS "share" FROM "events""`,
@@ -215,7 +215,7 @@ describe('window functions', () => {
     it('filtering on a window value reads it from a CTE (top N per group)', () => {
         const q = events
             .derive(r => ({
-                rn: ty.rowNumber().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+                rn: ty.rowNumber().over({ groupBy: r.customer_id, orderBy: r.amount.desc() }),
             }))
             .filter(r => r.rn.le(2))
         expect(both(q).duckdb).toMatchInlineSnapshot(
