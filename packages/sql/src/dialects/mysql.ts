@@ -1,4 +1,4 @@
-import { ops } from 'tybis'
+import { ops } from '@tybis/core'
 import { sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 

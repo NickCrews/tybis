@@ -57,11 +57,11 @@ the cases that are expected to fail at type level (`@ts-expect-error`) or at run
 ## Commands
 
 ```bash
-pnpm --filter tybis-experiments test        # run every implementation's use cases
-pnpm --filter tybis-experiments typecheck   # each implementation under its own tsconfig
-pnpm --filter tybis-experiments measure     # m1–m4 (m1 takes a few minutes)
-pnpm --filter tybis-experiments results     # tests + measurements + annotated code → site/public/generated
-pnpm --filter tybis-experiments dev         # results (reusing measurements) and the site
+pnpm --filter @tybis/experiments test        # run every implementation's use cases
+pnpm --filter @tybis/experiments typecheck   # each implementation under its own tsconfig
+pnpm --filter @tybis/experiments measure     # m1–m4 (m1 takes a few minutes)
+pnpm --filter @tybis/experiments results     # tests + measurements + annotated code → site/public/generated
+pnpm --filter @tybis/experiments dev         # results (reusing measurements) and the site
 ```
 
 The workspace packages resolve to source (see `tsconfig.base.json` and

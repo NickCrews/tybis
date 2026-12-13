@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import type * as ty from 'tybis'
+import type * as ty from '@tybis/core'
 import { toSql } from '../index.js'
 
 type SqlValue = null | number | string

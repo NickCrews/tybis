@@ -8,7 +8,7 @@ import {
     type IVOp,
     type KindsOf,
     type Rule,
-} from 'tybis'
+} from '@tybis/core'
 import { RawSql } from './ops.js'
 import { SqlSelect, planSql, sqlPlanner, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'

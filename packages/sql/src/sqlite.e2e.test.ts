@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 import { sqliteDb } from './test-utils/sqlite.js'
 
 const t = ty.table('t', { x: 'int64' })

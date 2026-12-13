@@ -1,5 +1,5 @@
 {
-  "name": "tybis-experiments",
+  "name": "@tybis/experiments",
   "version": "0.0.1",
   "private": true,
   "description": "Side-by-side comparison of candidate op-compilation architectures for tybis",
@@ -14,9 +14,9 @@
     "site:build": "vite build site"
   },
   "dependencies": {
-    "tybis": "workspace:*",
-    "tybis-prql-compiler": "workspace:*",
-    "tybis-sql-compiler": "workspace:*"
+    "@tybis/core": "workspace:*",
+    "@tybis/prql": "workspace:*",
+    "@tybis/sql": "workspace:*"
   },
   "devDependencies": {
     "@duckdb/node-api": "2.0.1-r.1",

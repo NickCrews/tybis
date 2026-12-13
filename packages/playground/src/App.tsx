@@ -11,7 +11,7 @@ import {
     SelectValue,
 } from '@/components/ui/select'
 import { examples, defaultExample } from '@/examples'
-import type { CompileResult } from 'tybis-examples'
+import type { CompileResult } from '@tybis/examples'
 import { runCode } from '@/lib/runner'
 
 export default function App() {

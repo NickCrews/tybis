@@ -10,8 +10,8 @@ import {
     type NodeOf,
     type SupportedOf,
     someVOp,
-} from 'tybis'
-import { RawSql } from 'tybis-sql-compiler/ops'
+} from '@tybis/core'
+import { RawSql } from '@tybis/sql/ops'
 
 /** The names a join gives its inputs, which side-tagged column references use. */
 const JOIN_ALIASES = { left: 'l', right: 'r' } as const

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 import { toPrql } from './index.js'
 
 const orders = ty.table('orders', {

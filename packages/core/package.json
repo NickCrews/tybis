@@ -1,11 +1,11 @@
 {
-  "name": "tybis-prql-compiler",
+  "name": "@tybis/core",
   "version": "0.1.0",
-  "description": "Pure-TypeScript PRQL compiler for tybis",
+  "description": "Typesafe, portable dataframe library for TypeScript",
   "keywords": [
-    "prql",
-    "sql",
-    "tybis"
+    "dataframe",
+    "ibis",
+    "typescript"
   ],
   "license": "MIT",
   "author": "",
@@ -25,12 +25,9 @@
     "test": "vitest --run",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "tybis": "workspace:*",
-    "tybis-sql-compiler": "workspace:*"
-  },
   "devDependencies": {
     "@types/node": "^20.19.39",
+    "expect-type": "^0.19.0",
     "tsup": "^8.0.2",
     "typescript": "^5.3.3",
     "vitest": "^1.2.2"

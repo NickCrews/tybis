@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as ty from 'tybis'
-import { duckdbSql, sqliteSql } from 'tybis-sql-compiler'
+import * as ty from '@tybis/core'
+import { duckdbSql, sqliteSql } from '@tybis/sql'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import { CUTOFF, events, expected } from '../../use-cases/u2-dialect-gating/fixtures.js'
 import { tybisSchema } from './lib/schema.js'

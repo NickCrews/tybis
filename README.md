@@ -45,7 +45,7 @@ Tybis provides:
   Each op definition's `make` builds a node:
 
     ```typescript
-    import * as ty from 'tybis'
+    import * as ty from '@tybis/core'
     const { From, Filter, Gt, ColRef, FloatLiteral } = ty.ops
 
     const float64 = ty.dtype('float64')
@@ -121,7 +121,7 @@ Tybis provides:
     The same query with the built-in SQLite compiler:
 
     ```typescript
-    import { toSql } from 'tybis-sql-compiler'
+    import { toSql } from '@tybis/sql'
 
     toSql(query, 'sqlite')
     // { sql: 'SELECT * FROM "penguins" WHERE "bill_length_mm" > 40', params: [] }
@@ -148,8 +148,8 @@ Try it in the [playground](https://nickcrews.github.io/tybis/).
 ## Example
 
 ```typescript
-import * as ty from 'tybis'
-import { toSql } from 'tybis-sql-compiler'
+import * as ty from '@tybis/core'
+import { toSql } from '@tybis/sql'
 
 const penguins = ty.table('penguins', {
     species: 'string',
@@ -183,8 +183,8 @@ console.log(toSql(result).sql)
 ## Compiling
 
 ```typescript
-import { toSql } from 'tybis-sql-compiler'
-import { toPrql } from 'tybis-prql-compiler'
+import { toSql } from '@tybis/sql'
+import { toPrql } from '@tybis/prql'
 
 toSql(result) // DuckDB: { sql, params }
 toSql(result, 'sqlite') // or 'postgres', 'mysql'
@@ -199,7 +199,7 @@ toPrql(customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)))
 // error: ... '{ error: "cannot compile: semi_join"; }'
 ```
 
-Lower level, `compile(tree, compiler)` and `canCompile(tree, compiler)` from `tybis` work with any compiler,
+Lower level, `compile(tree, compiler)` and `canCompile(tree, compiler)` from `@tybis/core` work with any compiler,
 and `extend(compiler, { name, rules })` derives a compiler with more or different rules.
 See [docs/architecture.md](docs/architecture.md).
 
@@ -210,14 +210,14 @@ The full reference, from `table()` through joins, subqueries and window function
 
 ## Repository layout
 
-| Package                                            | npm name              | Contents                                                    |
-| -------------------------------------------------- | --------------------- | ----------------------------------------------------------- |
-| [`packages/tybis`](packages/tybis)                 | `tybis`               | ops, expressions, relations, data types, compiler machinery |
-| [`packages/sql-compiler`](packages/sql-compiler)   | `tybis-sql-compiler`  | SQL dialect compilers and `toSql`                           |
-| [`packages/prql-compiler`](packages/prql-compiler) | `tybis-prql-compiler` | the PRQL compiler and `toPrql`                              |
-| [`packages/examples`](packages/examples)           | (private)             | runnable examples with their expected PRQL and SQL          |
-| [`packages/playground`](packages/playground)       | (private)             | the web playground                                          |
-| [`packages/experiments`](packages/experiments)     | (private)             | side-by-side prototypes of op-compilation designs           |
+| Package                                        | npm name      | Contents                                                    |
+| ---------------------------------------------- | ------------- | ----------------------------------------------------------- |
+| [`packages/core`](packages/core)               | `@tybis/core` | ops, expressions, relations, data types, compiler machinery |
+| [`packages/sql`](packages/sql)                 | `@tybis/sql`  | SQL dialect compilers and `toSql`                           |
+| [`packages/prql`](packages/prql)               | `@tybis/prql` | the PRQL compiler and `toPrql`                              |
+| [`packages/examples`](packages/examples)       | (private)     | runnable examples with their expected PRQL and SQL          |
+| [`packages/playground`](packages/playground)   | (private)     | the web playground                                          |
+| [`packages/experiments`](packages/experiments) | (private)     | side-by-side prototypes of op-compilation designs           |
 
 To build, test, and add examples, see [`docs/development.md`](docs/development.md).
 

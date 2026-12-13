@@ -1,8 +1,9 @@
 {
-  "name": "tybis-sql-compiler",
+  "name": "@tybis/prql",
   "version": "0.1.0",
-  "description": "Pure-TypeScript SQL compiler for tybis (DuckDB, Postgres, MySQL, SQLite)",
+  "description": "Pure-TypeScript PRQL compiler for tybis",
   "keywords": [
+    "prql",
     "sql",
     "tybis"
   ],
@@ -17,11 +18,6 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
-    },
-    "./ops": {
-      "types": "./dist/ops.d.ts",
-      "import": "./dist/ops.js",
-      "require": "./dist/ops.cjs"
     }
   },
   "scripts": {
@@ -30,7 +26,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "tybis": "workspace:*"
+    "@tybis/core": "workspace:*",
+    "@tybis/sql": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.19.39",

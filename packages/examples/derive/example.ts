@@ -1,4 +1,4 @@
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 
 const products = ty.table('products', {
     name: 'string',

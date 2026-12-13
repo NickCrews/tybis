@@ -1,4 +1,4 @@
-import { compile, type CompileCheck, type Relation, type Schema } from 'tybis'
+import { compile, type CompileCheck, type Relation, type Schema } from '@tybis/core'
 import { prqlCompiler } from './prql-compiler.js'
 export { PRQL_RULES, prqlCompiler, prqlKit, type PrqlSupported } from './prql-compiler.js'
 

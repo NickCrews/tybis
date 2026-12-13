@@ -1,12 +1,12 @@
 import * as Babel from '@babel/standalone'
-import * as ty from 'tybis'
-import * as tysql from 'tybis-sql-compiler'
-import { compileRelation, type CompileResult } from 'tybis-examples'
+import * as ty from '@tybis/core'
+import * as tysql from '@tybis/sql'
+import { compileRelation, type CompileResult } from '@tybis/examples'
 
 /** The modules that user code can import. */
 const MODULES: Record<string, unknown> = {
-    tybis: ty,
-    'tybis-sql-compiler': tysql,
+    '@tybis/core': ty,
+    '@tybis/sql': tysql,
 }
 
 function requireModule(name: string): unknown {
