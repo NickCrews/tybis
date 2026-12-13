@@ -100,6 +100,11 @@ export const duckdbSql = sqlDialect(
         sqlKit.on(ops.ParquetFile, op => [
             `(${duckdbReadParquet(op.args.path, op.args.schema, op.args.options)})`,
         ]),
+        // DuckDB's `/` divides ints to a DOUBLE.
+        sqlKit.on(
+            ops.Div,
+            (op, c) => f`(${c.compile(op.args.left)} / ${c.compile(op.args.right)})`,
+        ),
         sqlKit.on(
             ops.Contains,
             (op, c) => f`contains(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)})`,

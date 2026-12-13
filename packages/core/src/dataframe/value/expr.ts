@@ -402,7 +402,14 @@ export class NumericExpr<
     mul<O extends NumArg>(other: O): Arith<DT, DS, R, 'mul', O> {
         return wrap(ops.Mul.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    div<O extends NumArg>(other: O): Arith<DT, DS, R, 'div', O> {
+    /** `this / other`. Ints divide to a float64, never truncating. */
+    div<O extends NumArg>(
+        other: O,
+    ): NumericExpr<
+        dt.QuotientDataType<[DT, ValueDtype<O>]>,
+        HighestDataShape<[DS, InferDataShape<O>]>,
+        R | 'div' | ArgReq<O, ValueDtype<O>> | DtReq<dt.QuotientDataType<[DT, ValueDtype<O>]>>
+    > {
         return wrap(ops.Div.make({ left: this.toOp(), right: toOpValue(other) }))
     }
     sum(): AggregateExpr<DT, R | 'sum'> {

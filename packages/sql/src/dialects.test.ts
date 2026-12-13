@@ -59,6 +59,27 @@ describe('Placeholder style', () => {
     })
 })
 
+describe('div() of two ints divides as floats', () => {
+    const q = t.select(r => ({ ratio: r.id.div(r.id) }))
+    it('casts the left operand on every dialect but DuckDB', () => {
+        const dialects = {
+            duckdb: duckdbSql,
+            postgres: postgresSql,
+            mysql: mysqlSql,
+            sqlite: sqliteSql,
+        }
+        expect(Object.fromEntries(Object.entries(dialects).map(([n, d]) => [n, q.compile(d).sql])))
+            .toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT ("id" / "id") AS "ratio" FROM "users"",
+            "mysql": "SELECT (CAST(\`id\` AS DOUBLE) / \`id\`) AS \`ratio\` FROM \`users\`",
+            "postgres": "SELECT (CAST("id" AS DOUBLE PRECISION) / "id") AS "ratio" FROM "users"",
+            "sqlite": "SELECT (CAST("id" AS REAL) / "id") AS "ratio" FROM "users"",
+          }
+        `)
+    })
+})
+
 describe('contains() — per-dialect functions', () => {
     const q = t.filter(r => r.bio.contains('hello'))
     it('DuckDB → contains()', () => {

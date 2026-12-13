@@ -131,6 +131,18 @@ describe('Numeric Operations', () => {
             expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
             expectTypeOf(op.dshape()).toEqualTypeOf<'columnar'>()
         })
+
+        it('divides two ints to a float64', () => {
+            const op = ty.col('x', 'int32').div(ty.col('y', 'int64'))
+            expect(op.dtype()).toEqual({ typecode: 'float', size: 64, nullable: true })
+            expectTypeOf(op.dtype()).toEqualTypeOf<ty.DTFloat<64>>()
+        })
+
+        it('keeps the float size when either side is a float', () => {
+            const op = ty.col('x', 'int32').div(ty.col('y', 'float32'))
+            expect(op.dtype()).toEqual({ typecode: 'float', size: 32, nullable: true })
+            expectTypeOf(op.dtype()).toEqualTypeOf<ty.DTFloat<32>>()
+        })
     })
 })
 

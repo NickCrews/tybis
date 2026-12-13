@@ -31,6 +31,14 @@ describe('level boundaries, run on SQLite', () => {
     })
 })
 
+describe('div(), run on SQLite', () => {
+    it('divides two ints without truncating', () => {
+        const ab = ty.table('ab', { a: 'int64', b: 'int64' })
+        const db = sqliteDb({ ab: [{ a: 7, b: 2 }] })
+        expect(db.run(ab.select(r => ({ q: r.a.div(r.b) })))).toEqual([{ q: 3.5 }])
+    })
+})
+
 describe('sort, run on SQLite', () => {
     const n = ty.table('n', { x: 'int64' })
     const db = sqliteDb({ n: [{ x: 2 }, { x: null }, { x: 1 }] })

@@ -1,5 +1,6 @@
 import {
     ALL_TYPECODES,
+    dtype,
     ops,
     ruleKit,
     type AnyOpDef,
@@ -411,7 +412,15 @@ export const ANSI_RULES = [
     sqlKit.on(ops.Add, (op, c) => paren(infix(c, op, '+'))),
     sqlKit.on(ops.Sub, (op, c) => paren(infix(c, op, '-'))),
     sqlKit.on(ops.Mul, (op, c) => paren(infix(c, op, '*'))),
-    sqlKit.on(ops.Div, (op, c) => paren(infix(c, op, '/'))),
+    // Most dialects truncate int / int, so the left operand is cast to a float first.
+    sqlKit.on(ops.Div, (op, c) => {
+        const { left, right } = op.args
+        if (left.dtype.typecode !== 'int' || right.dtype.typecode !== 'int') {
+            return paren(infix(c, op, '/'))
+        }
+        const float = c.options.compileDtype(dtype('float64'))
+        return f`(CAST(${c.compile(left)} AS ${[float]}) / ${c.compile(right)})`
+    }),
     sqlKit.on(ops.Sum, (op, c) => f`SUM(${c.compile(op.args.operand)})`),
     sqlKit.on(ops.Mean, (op, c) => f`AVG(${c.compile(op.args.operand)})`),
 
