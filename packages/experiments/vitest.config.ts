@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config'
-import { sourceAliases } from '../examples/source-aliases.js'
+import { sourceAliases } from '../../source-aliases.js'
 
 export default defineConfig({
     // Resolve the workspace packages to source, as tsconfig.base.json does.
