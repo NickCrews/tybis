@@ -136,7 +136,8 @@ describe('vOpToVExpr()', () => {
     it('wraps a node of a user-defined op, given its static type', () => {
         const Upper = ty.defineVOp({
             kind: '@test/upper',
-            type: (args: { operand: ty.IVOp<ty.DTString> }) => ({
+            args: ty.arg.object({ operand: ty.arg.vop('string') }),
+            type: args => ({
                 dtype: ty.dtype('string'),
                 dshape: args.operand.dshape,
             }),

@@ -18,7 +18,8 @@ export const meta: UseCaseMeta = {
 type NumOp = ty.IVOp<ty.DTFloat<64> | ty.DTInt<64>>
 const Cov = ty.defineVOp({
     kind: '@stats/cov',
-    type: (_args: { x: ty.IVOp<ty.DTFloat<64>>; y: ty.IVOp<ty.DTFloat<64>> }) => ({
+    args: ty.arg.object({ x: ty.arg.vop('float'), y: ty.arg.vop('float') }),
+    type: () => ({
         dtype: ty.dtype('float64'),
         dshape: 'scalar',
     }),

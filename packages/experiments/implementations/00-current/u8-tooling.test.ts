@@ -12,6 +12,7 @@ export const meta: UseCaseMeta = {
 
 const Cov = ty.defineVOp({
     kind: '@stats/cov',
+    args: ty.arg.object({}),
     type: () => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
     meta: { description: 'Population covariance' },
 })

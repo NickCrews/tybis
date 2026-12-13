@@ -2,6 +2,7 @@ import { isValidDataType, type DataType } from './datatype.js'
 import { isValidDataShape, type DataShape } from './datashape.js'
 import type { Schema } from './schema.js'
 import { defaultOps, registerDefaultOp, type OpSet } from './opset.js'
+import { formatIssues, type StandardSchemaV1 } from './args.js'
 
 /** A value that survives `JSON.stringify` and `JSON.parse` unchanged. */
 export type Json =
@@ -136,14 +137,17 @@ export interface OpMeta {
 export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
     readonly meta: OpMeta & M
+    /** The shape of the args, which `make` checks before {@link VOpDef.type} runs. */
+    readonly args: StandardSchemaV1<unknown, A>
     /**
      * Compute the type of a node from its args. Throws if they are invalid. `ops` is the op set
      * to look up the definitions of the children in, eg to read their `meta`.
      */
     type(args: A, ops: OpSet): { dtype: DataType; dshape: DataShape }
     /**
-     * Build a frozen node. Checks that need the definitions of the children look them up in
-     * `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     * Build a frozen node. Throws if `args` does not match {@link VOpDef.args} or
+     * {@link VOpDef.type} throws. Checks that need the definitions of the children look them up
+     * in `ops`, or in the {@link defaultOps | default op set} if it is not given.
      */
     make(args: A, ops?: OpSet): VOpNode<K, A>
 }
@@ -152,14 +156,17 @@ export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpM
 export interface ROpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
     readonly meta: OpMeta & M
+    /** The shape of the args, which `make` checks before {@link ROpDef.schema} runs. */
+    readonly args: StandardSchemaV1<unknown, A>
     /**
      * Compute the schema of a node from its args. Throws if they are invalid. `ops` is the op
      * set to look up the definitions of the children in.
      */
     schema(args: A, ops: OpSet): Schema
     /**
-     * Build a frozen node. Checks that need the definitions of the children look them up in
-     * `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     * Build a frozen node. Throws if `args` does not match {@link ROpDef.args} or
+     * {@link ROpDef.schema} throws. Checks that need the definitions of the children look them
+     * up in `ops`, or in the {@link defaultOps | default op set} if it is not given.
      */
     make(args: A, ops?: OpSet): ROpNode<K, A>
 }
@@ -176,24 +183,43 @@ export type NodeOf<D> =
           : never
 
 /**
+ * Check `args` against `schema` and return the validated value. Throws an error that names the
+ * op and lists every issue. Schemas that validate asynchronously are rejected, since `make` is
+ * synchronous.
+ */
+function checkArgs<A>(kind: string, schema: StandardSchemaV1<unknown, A>, args: unknown): A {
+    const result = schema['~standard'].validate(args)
+    if (result instanceof Promise) {
+        throw new Error(`Op '${kind}' has an args schema that validates asynchronously`)
+    }
+    if (result.issues) {
+        throw new Error(`Invalid args for '${kind}':\n${formatIssues(result.issues)}`)
+    }
+    return result.value
+}
+
+/**
  * Declare a value op, and add it to the {@link defaultOps | default op set}, replacing any op
- * of the same kind there.
+ * of the same kind there. `args` is a Standard Schema for its args, eg from the kit in
+ * `args.ts` or from zod; `type` gets args of the type it validates to.
  *
  * @example
  * ```ts
  * const Upper = defineVOp({
  *     kind: 'upper',
- *     type: (args: { operand: IVOp<DTString> }) => ({ dtype: DTString(), dshape: args.operand.dshape }),
+ *     args: object({ operand: vop('string') }),
+ *     type: a => ({ dtype: DTString(), dshape: a.operand.dshape }),
  * })
  * Upper.make({ operand: name.toOp() })
  * ```
  */
 export function defineVOp<
     const K extends string,
-    A extends Args = {},
+    A extends Args,
     const M extends OpMeta = {},
 >(spec: {
     kind: K
+    args: StandardSchemaV1<unknown, A>
     type: (args: A, ops: OpSet) => { dtype: DataType; dshape: DataShape }
     meta?: M
 }): VOpDef<K, A, M> {
@@ -204,14 +230,16 @@ export function defineVOp<
     const def: VOpDef<K, A, M> = {
         kind: spec.kind,
         meta,
+        args: spec.args,
         type: spec.type,
         make(args: A, ops?: OpSet) {
-            const { dtype, dshape } = spec.type(args, ops ?? defaultOps())
+            const checked = checkArgs(spec.kind, spec.args, args)
+            const { dtype, dshape } = spec.type(checked, ops ?? defaultOps())
             return Object.freeze({
                 kind: spec.kind,
                 dtype,
                 dshape,
-                args: Object.freeze({ ...args }),
+                args: Object.freeze({ ...checked }),
             }) as unknown as VOpNode<K, A>
         },
     }
@@ -221,31 +249,39 @@ export function defineVOp<
 
 /**
  * Declare a relational op, and add it to the {@link defaultOps | default op set}, replacing any
- * op of the same kind there.
+ * op of the same kind there. `args` is a Standard Schema for its args, as for {@link defineVOp}.
  *
  * @example
  * ```ts
  * const Sample = defineROp({
  *     kind: 'sample',
- *     schema: (args: { source: IROp; n: number }) => args.source.schema,
+ *     args: object({ source: rop(), n: int() }),
+ *     schema: a => a.source.schema,
  * })
  * ```
  */
 export function defineROp<
     const K extends string,
-    A extends Args = {},
+    A extends Args,
     const M extends OpMeta = {},
->(spec: { kind: K; schema: (args: A, ops: OpSet) => Schema; meta?: M }): ROpDef<K, A, M> {
+>(spec: {
+    kind: K
+    args: StandardSchemaV1<unknown, A>
+    schema: (args: A, ops: OpSet) => Schema
+    meta?: M
+}): ROpDef<K, A, M> {
     const meta = (spec.meta ?? {}) as M
     const def: ROpDef<K, A, M> = {
         kind: spec.kind,
         meta,
+        args: spec.args,
         schema: spec.schema,
         make(args: A, ops?: OpSet) {
+            const checked = checkArgs(spec.kind, spec.args, args)
             return Object.freeze({
                 kind: spec.kind,
-                schema: spec.schema(args, ops ?? defaultOps()),
-                args: Object.freeze({ ...args }),
+                schema: spec.schema(checked, ops ?? defaultOps()),
+                args: Object.freeze({ ...checked }),
             }) as unknown as ROpNode<K, A>
         },
     }
