@@ -1,7 +1,8 @@
 import { type DataType } from '../datatype.js'
 import * as dt from '../datatype.js'
 import { highestDataShape } from '../datashape.js'
-import { defineVOp, opMeta, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { defineVOp, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { getOp, opSet, type NodesOf } from '../opset.js'
 import { childVOps, someVOp } from '../walk.js'
 
 import * as litOps from './lit.js'
@@ -227,8 +228,8 @@ export type DenseRankOp = NodeOf<typeof DenseRank>
  */
 export const Window = defineVOp({
     kind: 'window',
-    type: (a: { func: IVOp; groupBy: readonly IVOp[]; sortBy: readonly IVOp[] }) => {
-        const meta = opMeta(a.func.kind)
+    type: (a: { func: IVOp; groupBy: readonly IVOp[]; sortBy: readonly IVOp[] }, ops) => {
+        const meta = getOp(ops, a.func.kind)?.meta
         if (!meta?.aggregate && !meta?.ranking) {
             throw new Error(
                 `A window function must be an aggregate or a ranking function, got: ${a.func.kind}`,
@@ -244,7 +245,7 @@ export const Window = defineVOp({
             }
         }
         for (const op of spec) {
-            if (someVOp(op, o => Boolean(opMeta(o.kind)?.aggregate))) {
+            if (someVOp(op, o => Boolean(getOp(ops, o.kind)?.meta.aggregate))) {
                 throw new Error('groupBy and sortBy cannot contain an aggregate')
             }
         }
@@ -281,60 +282,57 @@ export const InSubquery = defineVOp({
 export type InSubqueryOp = NodeOf<typeof InSubquery>
 
 // ---------------------------------------------------------------------------
-// BuiltinVOp — discriminated union for exhaustive compiler type-checking
+// The core value ops
 // ---------------------------------------------------------------------------
 
-export type BuiltinVOp =
-    | litOps.IntLiteralOp
-    | litOps.FloatLiteralOp
-    | litOps.StringLiteralOp
-    | litOps.BooleanLiteralOp
-    | litOps.NullLiteralOp
-    | litOps.TimestampLiteralOp
-    | litOps.DateLiteralOp
-    | litOps.TimeLiteralOp
-    | litOps.IntervalLiteralOp
-    | litOps.UuidLiteralOp
-    // column reference
-    | ColRefOp
-    // generic
-    | IsNotNullOp
-    | IsNullOp
-    | CountStarOp
-    | CountOp
-    // comparison ops
-    | EqOp
-    | GtOp
-    | GeOp
-    | LtOp
-    | LeOp
-    | MinOp
-    | MaxOp
-    // boolean logic ops
-    | LogicalNotOp
-    | LogicalAndOp
-    | LogicalOrOp
-    // arithmetic ops
-    | AddOp
-    | SubOp
-    | MulOp
-    | DivOp
-    | SumOp
-    | MeanOp
-    // string ops
-    | UpperOp
-    | LowerOp
-    | ContainsOp
-    | StartsWithOp
-    | EndsWithOp
-    // temporal ops
-    | TemporalToStringOp
-    // sort keys
-    | SortKeyOp
-    | CoalesceOp
-    | WindowOp
-    | RowNumberOp
-    | RankOp
-    | DenseRankOp
-    | ScalarSubqueryOp
-    | InSubqueryOp
+/** The value ops defined by the core. */
+export const CORE_VOPS = opSet(
+    litOps.IntLiteral,
+    litOps.FloatLiteral,
+    litOps.StringLiteral,
+    litOps.BooleanLiteral,
+    litOps.NullLiteral,
+    litOps.TimestampLiteral,
+    litOps.DateLiteral,
+    litOps.TimeLiteral,
+    litOps.IntervalLiteral,
+    litOps.UuidLiteral,
+    ColRef,
+    IsNotNull,
+    IsNull,
+    CountStar,
+    Count,
+    Eq,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Min,
+    Max,
+    LogicalNot,
+    LogicalAnd,
+    LogicalOr,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Sum,
+    Mean,
+    Upper,
+    Lower,
+    Contains,
+    StartsWith,
+    EndsWith,
+    TemporalToString,
+    SortKey,
+    Coalesce,
+    Window,
+    RowNumber,
+    Rank,
+    DenseRank,
+    ScalarSubquery,
+    InSubquery,
+)
+
+/** A node of a core value op: a union to `switch` on by `kind`. */
+export type BuiltinVOp = NodesOf<typeof CORE_VOPS>

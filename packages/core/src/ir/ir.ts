@@ -1,6 +1,7 @@
 import { isValidDataType, type DataType } from './datatype.js'
 import { isValidDataShape, type DataShape } from './datashape.js'
 import type { Schema } from './schema.js'
+import { defaultOps, registerDefaultOp, type OpSet } from './opset.js'
 
 /** A value that survives `JSON.stringify` and `JSON.parse` unchanged. */
 export type Json =
@@ -114,52 +115,69 @@ export type VOpNode<K extends string, A extends Args> = IVOp<DataType, DataShape
 /** A relational op node of kind `K` whose args are `A`. */
 export type ROpNode<K extends string, A extends Args> = IROp<Schema, K> & { readonly args: A }
 
-/** Metadata for documentation, tooling and validation. */
+/**
+ * Metadata for documentation, tooling and validation. A definition keeps the literal type of its
+ * `meta`, so `KindsWithMeta` can find, eg, the aggregate kinds of an op set in the type.
+ */
 export interface OpMeta {
     readonly description?: string
-    /** The op reduces rows to one value, like `sum`: it is valid in `agg()` or as the function of a window. */
+    /**
+     * The op reduces rows to one value, like `sum`: it is valid in `agg()` or as the function of
+     * a window.
+     */
     readonly aggregate?: boolean
-    /** The op ranks rows, like `row_number`: it is valid only as the function of a window. */
+    /**
+     * The op ranks rows, like `row_number`: it is valid only as the function of a window.
+     */
     readonly ranking?: boolean
 }
 
-const META = new Map<string, OpMeta>()
-
-/** The metadata of the op definition of `kind`, if one has been made. */
-export function opMeta(kind: string): OpMeta | undefined {
-    return META.get(kind)
-}
-
 /** The definition of a value op: its kind, how to compute its type, and a constructor. */
-export interface VOpDef<K extends string, A extends Args> {
+export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
-    readonly meta: OpMeta
-    /** Compute the type of a node from its args. Throws if they are invalid. */
-    type(args: A): { dtype: DataType; dshape: DataShape }
-    /** Build a frozen node. */
-    make(args: A): VOpNode<K, A>
+    readonly meta: OpMeta & M
+    /**
+     * Compute the type of a node from its args. Throws if they are invalid. `ops` is the op set
+     * to look up the definitions of the children in, eg to read their `meta`.
+     */
+    type(args: A, ops: OpSet): { dtype: DataType; dshape: DataShape }
+    /**
+     * Build a frozen node. Checks that need the definitions of the children look them up in
+     * `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     */
+    make(args: A, ops?: OpSet): VOpNode<K, A>
 }
 
 /** The definition of a relational op: its kind, how to compute its schema, and a constructor. */
-export interface ROpDef<K extends string, A extends Args> {
+export interface ROpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
-    readonly meta: OpMeta
-    /** Compute the schema of a node from its args. Throws if they are invalid. */
-    schema(args: A): Schema
-    /** Build a frozen node. */
-    make(args: A): ROpNode<K, A>
+    readonly meta: OpMeta & M
+    /**
+     * Compute the schema of a node from its args. Throws if they are invalid. `ops` is the op
+     * set to look up the definitions of the children in.
+     */
+    schema(args: A, ops: OpSet): Schema
+    /**
+     * Build a frozen node. Checks that need the definitions of the children look them up in
+     * `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     */
+    make(args: A, ops?: OpSet): ROpNode<K, A>
 }
+
+/** Any op definition, value or relational. */
+export type AnyOpDef = VOpDef<string, any, OpMeta> | ROpDef<string, any, OpMeta>
 
 /** The node type built by an op definition. */
 export type NodeOf<D> =
-    D extends VOpDef<infer K, infer A>
+    D extends VOpDef<infer K, infer A, OpMeta>
         ? VOpNode<K, A>
-        : D extends ROpDef<infer K, infer A>
+        : D extends ROpDef<infer K, infer A, OpMeta>
           ? ROpNode<K, A>
           : never
 
 /**
- * Declare a value op.
+ * Declare a value op, and add it to the {@link defaultOps | default op set}, replacing any op
+ * of the same kind there.
  *
  * @example
  * ```ts
@@ -170,19 +188,25 @@ export type NodeOf<D> =
  * Upper.make({ operand: name.toOp() })
  * ```
  */
-export function defineVOp<const K extends string, A extends Args = {}>(spec: {
+export function defineVOp<
+    const K extends string,
+    A extends Args = {},
+    const M extends OpMeta = {},
+>(spec: {
     kind: K
-    type: (args: A) => { dtype: DataType; dshape: DataShape }
-    meta?: OpMeta
-}): VOpDef<K, A> {
-    const meta = spec.meta ?? {}
-    META.set(spec.kind, meta)
-    return {
+    type: (args: A, ops: OpSet) => { dtype: DataType; dshape: DataShape }
+    meta?: M
+}): VOpDef<K, A, M> {
+    const meta = (spec.meta ?? {}) as M
+    if (meta.aggregate && meta.ranking) {
+        throw new Error(`Op '${spec.kind}' cannot be both an aggregate and a ranking op`)
+    }
+    const def: VOpDef<K, A, M> = {
         kind: spec.kind,
         meta,
         type: spec.type,
-        make(args) {
-            const { dtype, dshape } = spec.type(args)
+        make(args: A, ops?: OpSet) {
+            const { dtype, dshape } = spec.type(args, ops ?? defaultOps())
             return Object.freeze({
                 kind: spec.kind,
                 dtype,
@@ -191,10 +215,13 @@ export function defineVOp<const K extends string, A extends Args = {}>(spec: {
             }) as unknown as VOpNode<K, A>
         },
     }
+    registerDefaultOp(def)
+    return def
 }
 
 /**
- * Declare a relational op.
+ * Declare a relational op, and add it to the {@link defaultOps | default op set}, replacing any
+ * op of the same kind there.
  *
  * @example
  * ```ts
@@ -204,23 +231,24 @@ export function defineVOp<const K extends string, A extends Args = {}>(spec: {
  * })
  * ```
  */
-export function defineROp<const K extends string, A extends Args = {}>(spec: {
-    kind: K
-    schema: (args: A) => Schema
-    meta?: OpMeta
-}): ROpDef<K, A> {
-    const meta = spec.meta ?? {}
-    META.set(spec.kind, meta)
-    return {
+export function defineROp<
+    const K extends string,
+    A extends Args = {},
+    const M extends OpMeta = {},
+>(spec: { kind: K; schema: (args: A, ops: OpSet) => Schema; meta?: M }): ROpDef<K, A, M> {
+    const meta = (spec.meta ?? {}) as M
+    const def: ROpDef<K, A, M> = {
         kind: spec.kind,
         meta,
         schema: spec.schema,
-        make(args) {
+        make(args: A, ops?: OpSet) {
             return Object.freeze({
                 kind: spec.kind,
-                schema: spec.schema(args),
+                schema: spec.schema(args, ops ?? defaultOps()),
                 args: Object.freeze({ ...args }),
             }) as unknown as ROpNode<K, A>
         },
     }
+    registerDefaultOp(def)
+    return def
 }

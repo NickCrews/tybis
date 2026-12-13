@@ -6,6 +6,7 @@ import {
     type JSTypeFromDtype,
 } from '../datatype.js'
 import { defineROp, type IVOp, type ROpDef, type ROpNode } from '../ir.js'
+import { registerDefaultOp, type OpSet } from '../opset.js'
 import { schema, type IntoSchema, type Schema, type SchemaToJS } from '../schema.js'
 import { litOp, NullLiteral } from './lit.js'
 
@@ -93,16 +94,20 @@ const MemTableDef = defineROp({
  * and a column that mixes JS types.
  */
 export interface MemTableDefinition extends ROpDef<'mem_table', MemTableArgs> {
-    make(input: MemTableData): MemTableOp
-    make(args: MemTableArgs): MemTableOp
+    make(input: MemTableData, ops?: OpSet): MemTableOp
+    make(args: MemTableArgs, ops?: OpSet): MemTableOp
 }
 
 export const MemTable: MemTableDefinition = {
     ...MemTableDef,
-    make(input: MemTableData | MemTableArgs): MemTableOp {
-        return MemTableDef.make('data' in input ? argsFromJs(input.data, input.schema) : input)
+    make(input: MemTableData | MemTableArgs, ops?: OpSet): MemTableOp {
+        const args = 'data' in input ? argsFromJs(input.data, input.schema) : input
+        return MemTableDef.make(args, ops)
     },
 }
+// The default op set holds the definition that `defineROp` made; replace it with this one,
+// whose `make` also accepts JS values.
+registerDefaultOp(MemTable)
 
 function argsFromJs(data: MemTableData['data'], sch: IntoSchema | undefined): MemTableArgs {
     const columnArrays = Array.isArray(data)

@@ -1,8 +1,9 @@
 import { schema, type InferSchema, type IntoSchema, type Schema } from '../schema.js'
 import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { opSet, type NodesOf } from '../opset.js'
 import type { DTBoolean } from '../datatype.js'
 import type { SortKeyOp } from './value.js'
-import type { MemTableOp } from './memtable.js'
+import { MemTable } from './memtable.js'
 
 /**
  * The location of a table: zero or more namespace parts (eg catalog, schema)
@@ -248,21 +249,25 @@ export const AntiJoin = defineROp({
 })
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 
-/** The leaves of a query: ops that produce rows without reading another relation. */
-export type SourceROp = FromOp | UnboundRelationOp | MemTableOp | CsvFileOp | ParquetFileOp
+/** The leaves of a query: the core ops that produce rows without reading another relation. */
+export const CORE_SOURCE_ROPS = opSet(From, UnboundRelation, MemTable, CsvFile, ParquetFile)
 
-export type BuiltinROp =
-    | FromOp
-    | UnboundRelationOp
-    | MemTableOp
-    | CsvFileOp
-    | ParquetFileOp
-    | FilterOp
-    | DeriveOp
-    | SelectOp
-    | GroupOp
-    | SortOp
-    | TakeOp
-    | JoinOp
-    | SemiJoinOp
-    | AntiJoinOp
+/** A node of a core leaf op. */
+export type SourceROp = NodesOf<typeof CORE_SOURCE_ROPS>
+
+/** The relational ops defined by the core. */
+export const CORE_ROPS = opSet(
+    CORE_SOURCE_ROPS,
+    Filter,
+    Derive,
+    Select,
+    Group,
+    Sort,
+    Take,
+    Join,
+    SemiJoin,
+    AntiJoin,
+)
+
+/** A node of a core relational op: a union to `switch` on by `kind`. */
+export type BuiltinROp = NodesOf<typeof CORE_ROPS>
