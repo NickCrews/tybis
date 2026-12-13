@@ -90,25 +90,31 @@ export function duckdbReadParquet(
 }
 
 /** Compiles to DuckDB SQL. */
-export const duckdbSql = sqlDialect('duckdb', { ...ANSI_SYNTAX, compileDtype: duckdbTypeName }, [
-    sqlKit.on(ops.CsvFile, op => [duckdbReadCsv(op.args.path, op.args.schema, op.args.options)]),
-    sqlKit.on(ops.ParquetFile, op => [
-        `(${duckdbReadParquet(op.args.path, op.args.schema, op.args.options)})`,
-    ]),
-    sqlKit.on(
-        ops.Contains,
-        (op, c) => f`contains(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)})`,
-    ),
-    sqlKit.on(
-        ops.StartsWith,
-        (op, c) => f`starts_with(${c.compile(op.args.operand)}, ${c.compile(op.args.prefix)})`,
-    ),
-    sqlKit.on(
-        ops.EndsWith,
-        (op, c) => f`ends_with(${c.compile(op.args.operand)}, ${c.compile(op.args.suffix)})`,
-    ),
-    sqlKit.on(
-        ops.TemporalToString,
-        (op, c) => f`strftime(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
-    ),
-])
+export const duckdbSql = sqlDialect(
+    'duckdb',
+    { ...ANSI_SYNTAX, compileDtype: duckdbTypeName, nullsOrder: () => 'last' },
+    [
+        sqlKit.on(ops.CsvFile, op => [
+            duckdbReadCsv(op.args.path, op.args.schema, op.args.options),
+        ]),
+        sqlKit.on(ops.ParquetFile, op => [
+            `(${duckdbReadParquet(op.args.path, op.args.schema, op.args.options)})`,
+        ]),
+        sqlKit.on(
+            ops.Contains,
+            (op, c) => f`contains(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)})`,
+        ),
+        sqlKit.on(
+            ops.StartsWith,
+            (op, c) => f`starts_with(${c.compile(op.args.operand)}, ${c.compile(op.args.prefix)})`,
+        ),
+        sqlKit.on(
+            ops.EndsWith,
+            (op, c) => f`ends_with(${c.compile(op.args.operand)}, ${c.compile(op.args.suffix)})`,
+        ),
+        sqlKit.on(
+            ops.TemporalToString,
+            (op, c) => f`strftime(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
+        ),
+    ],
+)
