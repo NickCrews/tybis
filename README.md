@@ -2,6 +2,11 @@
 
 Tybis is experimental and changes often. Don't depend on it yet.
 
+An IR (intermediate representation) is a description of a program as plain data, which tools can inspect, transform,
+and translate into other languages. A relational IR describes queries on tables: a tree of steps like
+"read the `penguins` table", "keep the rows where `bill_length_mm > 40`", "group by `species`", "sum `body_mass_g`".
+It says what result you want, not how any particular database should compute it.
+
 Tybis is a typed relational IR, plus compilers that turn it into SQL, PRQL, or other targets.
 On top of that, we provide a typesafe dataframe API that exposes schema errors at compile time.
 See [docs/architecture.md](docs/architecture.md) for how the layers fit together.
