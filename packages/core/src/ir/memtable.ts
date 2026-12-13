@@ -1,8 +1,38 @@
-import { inferDtypeFromJs, type DataType } from './datatype.js'
+import {
+    inferDtypeFromJs,
+    type DataType,
+    type InferDtypeFromJs,
+    type InferrableJsType,
+    type JSTypeFromDtype,
+} from './datatype.js'
 import type { IVOp } from './ir.js'
 import { litOp, NullLiteral } from './ops/lit.js'
 import { MemTable, type MemTableOp } from './ops/relation.js'
-import type { Schema } from './schema.js'
+import { schema, type IntoSchema, type Schema, type SchemaToJS } from './schema.js'
+
+// Forces TS to display a computed type as a flat object literal in IDE hovers.
+type Prettify<T> = { [K in keyof T]: T[K] } & {}
+
+/** Rows of JS values matching schema `S`, eg `[{ a: 1, b: 'x' }]`. */
+export type MemTableRows<S extends Schema> = readonly SchemaToJS<S>[]
+/** Columns of JS values matching schema `S`, eg `{ a: [1, 2], b: ['x', 'y'] }`. */
+export type MemTableColumns<S extends Schema> = {
+    readonly [K in keyof S]: readonly JSTypeFromDtype<S[K]>[]
+}
+
+/**
+ * The schema `memTable()` infers from a record of JS values.
+ * `keyof R & string` keeps the mapped type from distributing when `R` is a union
+ * of row types, so `{ a: 'x' } | { a: null }` gives one schema `{ a: DTString }`.
+ */
+export type InferSchemaFromJs<R extends Record<string, InferrableJsType>> = Prettify<{
+    [K in keyof R & string]: InferDtypeFromJs<Exclude<R[K], null>>
+}>
+
+/** The row type of an object of column arrays `C`. */
+export type ColumnsRow<C extends Record<string, readonly InferrableJsType[]>> = {
+    [K in keyof C]: C[K][number]
+}
 
 /**
  * A `mem_table` op from JS values: an array of row objects, or an object of column arrays.
@@ -13,7 +43,7 @@ import type { Schema } from './schema.js'
  */
 export function memTableFromJs(
     data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>,
-    sch?: Schema,
+    sch?: IntoSchema,
 ): MemTableOp {
     const columnArrays = Array.isArray(data)
         ? rowsToColumns(
@@ -21,7 +51,7 @@ export function memTableFromJs(
               sch === undefined ? undefined : Object.keys(sch),
           )
         : checkColumns(data as Record<string, readonly unknown[]>)
-    const finalSchema: Schema = sch === undefined ? inferSchema(columnArrays) : sch
+    const finalSchema: Schema = sch === undefined ? inferSchema(columnArrays) : schema(sch)
 
     const names = Object.keys(finalSchema)
     if (names.length === 0) {

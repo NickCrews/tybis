@@ -1,11 +1,17 @@
-import type { InferDtypeFromJs, InferrableJsType, JSTypeFromDtype } from '../../ir/datatype.js'
-import { memTableFromJs } from '../../ir/memtable.js'
+import type { InferrableJsType } from '../../ir/datatype.js'
+import {
+    memTableFromJs,
+    type ColumnsRow,
+    type InferSchemaFromJs,
+    type MemTableColumns,
+    type MemTableRows,
+} from '../../ir/memtable.js'
 import type { ReqOf } from '../../ir/req.js'
 import { canonicalizeIds, replaceROps } from '../../ir/replace.js'
 import {
     CsvFile,
     ParquetFile,
-    UnboundRelation,
+    unboundRelation,
     type CsvOptions,
     type ParquetOptions,
 } from '../../ir/ops/relation.js'
@@ -17,9 +23,6 @@ import {
     type SchemaToJS,
 } from '../../ir/schema.js'
 import { Relation, type SchemaReq } from './relation.js'
-
-// Forces TS to display a computed type as a flat object literal in IDE hovers.
-type Prettify<T> = { [K in keyof T]: T[K] } & {}
 
 // ---------------------------------------------------------------------------
 // relation()
@@ -45,9 +48,7 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 export function relation<S extends IntoSchema>(
     sch: S,
 ): Relation<InferSchema<S>, 'unbound_relation' | SchemaReq<InferSchema<S>>> {
-    return new Relation(
-        UnboundRelation.make({ id: globalThis.crypto.randomUUID(), schema: schema(sch) }),
-    )
+    return new Relation(unboundRelation(sch))
 }
 
 // ---------------------------------------------------------------------------
@@ -123,27 +124,7 @@ export function canonicalIds<S extends Schema, R extends string>(
 // memTable()
 // ---------------------------------------------------------------------------
 
-/** Rows of JS values matching schema `S`, eg `[{ a: 1, b: 'x' }]`. */
-export type MemTableRows<S extends Schema> = readonly SchemaToJS<S>[]
-/** Columns of JS values matching schema `S`, eg `{ a: [1, 2], b: ['x', 'y'] }`. */
-export type MemTableColumns<S extends Schema> = {
-    readonly [K in keyof S]: readonly JSTypeFromDtype<S[K]>[]
-}
-
-/**
- * The schema {@link memTable} infers from a record of JS values.
- * `keyof R & string` keeps the mapped type from distributing when `R` is a union
- * of row types, so `{ a: 'x' } | { a: null }` gives one schema `{ a: DTString }`.
- */
-export type InferSchemaFromJs<R extends Record<string, InferrableJsType>> = Prettify<{
-    [K in keyof R & string]: InferDtypeFromJs<Exclude<R[K], null>>
-}>
-
 type MemTableReq<S extends Schema> = 'mem_table' | SchemaReq<S>
-type ColumnsRow<C extends Record<string, readonly InferrableJsType[]>> = {
-    [K in keyof C]: C[K][number]
-}
-
 /**
  * Define a relation whose rows are JS values held in memory.
  *
@@ -177,7 +158,7 @@ export function memTable(
     data: readonly Record<string, unknown>[] | Record<string, readonly unknown[]>,
     sch?: IntoSchema,
 ): Relation<any, any> {
-    return new Relation(memTableFromJs(data, sch === undefined ? undefined : schema(sch)))
+    return new Relation(memTableFromJs(data, sch))
 }
 
 // ---------------------------------------------------------------------------

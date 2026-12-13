@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { From, Filter, UnboundRelation } from './ops/relation.js'
+import { From, Filter, UnboundRelation, unboundRelation } from './ops/relation.js'
 import { canonicalizeIds, replaceROps } from './replace.js'
 import { litOp } from './ops/lit.js'
 import { schema } from './schema.js'
@@ -21,5 +21,18 @@ describe('canonicalizeIds()', () => {
     it('renumbers placeholder ids from $0', () => {
         const root = UnboundRelation.make({ id: 'random', schema: sch })
         expect(canonicalizeIds(root).args['id']).toBe('$0')
+    })
+})
+
+describe('unboundRelation()', () => {
+    it('normalizes the schema and gives each call a distinct random id', () => {
+        const a = unboundRelation({ x: 'int32' })
+        const b = unboundRelation({ x: 'int32' })
+        expect(a.schema).toEqual(schema({ x: 'int32' }))
+        expect(a.args.id).not.toBe(b.args.id)
+    })
+
+    it('takes an explicit id', () => {
+        expect(unboundRelation({ x: 'int32' }, 'people').args.id).toBe('people')
     })
 })

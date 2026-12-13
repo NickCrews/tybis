@@ -7,7 +7,4 @@ export {
     csvFile,
     parquetFile,
     type Replacement,
-    type MemTableRows,
-    type MemTableColumns,
-    type InferSchemaFromJs,
 } from './sources.js'

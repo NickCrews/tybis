@@ -53,6 +53,7 @@ export {
 export {
     From,
     UnboundRelation,
+    unboundRelation,
     MemTable,
     CsvFile,
     ParquetFile,

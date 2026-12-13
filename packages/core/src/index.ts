@@ -9,9 +9,6 @@ export {
     csvFile,
     parquetFile,
     type Replacement,
-    type MemTableRows,
-    type MemTableColumns,
-    type InferSchemaFromJs,
 } from './dataframe/relation/index.js'
 export type {
     JoinKey,
@@ -31,10 +28,16 @@ export {
     type ParquetOptions,
     type BackendOptions,
     type BackendOptionValue,
+    unboundRelation,
 } from './ir/ops/relation.js'
 export { schema, schemaEquals, describeSchema, type Schema, type InferSchema } from './ir/schema.js'
 export { replaceROps, canonicalizeIds, rewrite } from './ir/replace.js'
-export { memTableFromJs } from './ir/memtable.js'
+export {
+    memTableFromJs,
+    type MemTableRows,
+    type MemTableColumns,
+    type InferSchemaFromJs,
+} from './ir/memtable.js'
 export {
     supports,
     compile,

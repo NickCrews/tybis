@@ -1,4 +1,4 @@
-import { type Schema } from '../schema.js'
+import { schema, type InferSchema, type IntoSchema, type Schema } from '../schema.js'
 import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import type { DTBoolean } from '../datatype.js'
 import type { SortKeyOp } from './value.js'
@@ -55,6 +55,19 @@ export const UnboundRelation = defineROp({
     },
 })
 export type UnboundRelationOp = NodeOf<typeof UnboundRelation>
+
+/**
+ * An `unbound_relation` op with schema `sch`. `id` defaults to a random UUID, so each call makes
+ * a distinct placeholder.
+ */
+export function unboundRelation<S extends IntoSchema>(
+    sch: S,
+    id: string = globalThis.crypto.randomUUID(),
+): UnboundRelationOp & { readonly schema: InferSchema<S> } {
+    return UnboundRelation.make({ id, schema: schema(sch) }) as UnboundRelationOp & {
+        readonly schema: InferSchema<S>
+    }
+}
 
 /**
  * Rows held in the IR: each row is one literal op per column of `schema`, in its order.
