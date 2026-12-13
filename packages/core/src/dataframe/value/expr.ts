@@ -652,7 +652,9 @@ type IntervalArith<
 
 /**
  * An interval: months, days and micros, each kept apart. Two intervals are equal when each
- * part is equal, so 1 month is not 30 days. Intervals have no order.
+ * part is equal, so 1 month is not 30 days. Intervals have no order, since how long one is
+ * depends on the date it is added to: from Jan 1, 1 month is longer than 30 days; from Feb 1,
+ * shorter.
  */
 export class IntervalExpr<
     DT extends dt.DTInterval = dt.DTInterval,

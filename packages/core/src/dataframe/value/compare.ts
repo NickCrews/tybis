@@ -40,7 +40,11 @@ export function isComparable<DT1 extends dt.DataType, DT2 extends dt.DataType>(
     return false as IsComparable<DT1, DT2>
 }
 
-/** The datatypes that have an order, eg for `.gt()`, `.min()` and sorting. Intervals have none. */
+/**
+ * The datatypes that have an order, eg for `.gt()`, `.min()` and sorting. Intervals have none,
+ * since how long one is depends on the date it is added to: 1 month may be longer or shorter
+ * than 30 days.
+ */
 export type OrderableDataType = Exclude<dt.DataType, dt.DTInterval>
 
 /** What `.gt()` and the like accept: what `.eq()` does, or `never` for a type with no order. */

@@ -53,5 +53,8 @@ time without carrying hours into days. tybis's `eq` compiles to these, so `'1 mo
   the SQL standard's qualifiers, Postgres's column field limits, Ibis's unit, and MySQL's choice of `DATE` or
   `DATETIME` by unit. A date plus months and days is a date; a date plus a time part is a type error until tybis
   has a wall-clock datetime dtype.
-- **Equality part by part, no order.** Postgres and DuckDB compare with a 30-day month; Temporal refuses to compare
-  calendar durations without a reference date.
+- **Equality part by part, no order.** An interval's length depends on the date it is added to (1 month is 28 to 31
+  days, 1 day 23 to 25 hours), so no order agrees with what intervals do. Postgres and DuckDB order by a length
+  with 30-day months and 24-hour days, which makes 1 month equal to 30 days; a tuple order on (months, days, micros)
+  agrees with part-by-part equality but puts 1 month after 1000 days. Temporal refuses to compare calendar
+  durations without a reference date.

@@ -83,8 +83,16 @@ export type CountOp = NodeOf<typeof Count>
 // ---------------------------------------------------------------------------
 
 /**
- * Throw if `dtype` has no order. Intervals have none: whether 1 month is longer than 30 days
- * depends on the month.
+ * Throw if `dtype` has no order, as for `gt`, `min` and sort keys.
+ *
+ * Intervals have none. An interval's length depends on the date it is added to: from Jan 1,
+ * 1 month is 31 days, longer than 30 days; from Feb 1, 2023 it is 28 days, shorter. Likewise
+ * 1 day is 23 or 25 hours across a daylight saving change. So no order agrees with what
+ * intervals do:
+ * - Postgres and DuckDB order by a length with 30-day months and 24-hour days. That order
+ *   finds 1 month equal to 30 days, while `eq` compares each part and finds them different.
+ * - Comparing (months, days, micros) as a tuple agrees with `eq` but has no meaning: it
+ *   would put 1 month after 1000 days.
  */
 function assertOrderable(dtype: DataType, what: string): void {
     if (dtype.typecode === 'interval') {

@@ -83,8 +83,12 @@ Adding months keeps the day of the month, clamped to the month's last day: Jan 3
 On a timestamp, months and days keep the wall-clock time in the backend's session time zone, and microseconds add
 exact time; SQLite works in UTC.
 
-Intervals have no order, since whether 1 month is longer than 30 days depends on the month.
-So `gt`, `min`, sorting and the like are type errors on intervals.
+Intervals have no order, because how long an interval is depends on the date it is added to.
+From Jan 1, 1 month is 31 days, longer than 30 days; from Feb 1, 2023 it is 28 days, shorter.
+Likewise 1 day is 23 or 25 hours across a daylight saving change.
+No order agrees with that: ordering by a length with 30-day months, as Postgres and DuckDB do, makes 1 month equal
+to 30 days, which `eq` says it is not; ordering by (months, days, micros) agrees with `eq` but puts 1 month after
+1000 days. So `gt`, `min`, sorting and the like are type errors on intervals.
 Postgres's and DuckDB's `=` finds 1 month equal to 30 days; `eq` compiles to a comparison of each part instead.
 Grouping by an interval still uses the backend's equality, so on Postgres and DuckDB one group holds both 1 month
 and 30 days. `isIn` would too, so it rejects intervals.
