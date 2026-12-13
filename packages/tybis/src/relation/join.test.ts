@@ -34,7 +34,7 @@ describe('Relation.join() with a predicate', () => {
         }>()
         expect(Object.keys(q.schema)).toEqual(['order_id', 'customer_id', 'amount', 'id', 'name'])
         expect(q._op.kind).toBe('join')
-        expect(q._op.params['how']).toBe('inner')
+        expect(q._op.args['how']).toBe('inner')
     })
 
     it('tags the columns of each side in the predicate', () => {
@@ -42,8 +42,8 @@ describe('Relation.join() with a predicate', () => {
         expect(q._op.args['on']).toMatchObject({
             kind: 'eq',
             args: {
-                left: { kind: 'col_ref', params: { name: 'customer_id', side: 'left' } },
-                right: { kind: 'col_ref', params: { name: 'id', side: 'right' } },
+                left: { kind: 'col_ref', args: { name: 'customer_id', side: 'left' } },
+                right: { kind: 'col_ref', args: { name: 'id', side: 'right' } },
             },
         })
     })
@@ -176,8 +176,8 @@ describe('Relation.join() with shared key names', () => {
         expect(q._op.args['on']).toMatchObject({
             kind: 'eq',
             args: {
-                left: { params: { name: 'order_id', side: 'left' } },
-                right: { params: { name: 'order_id', side: 'right' } },
+                left: { args: { name: 'order_id', side: 'left' } },
+                right: { args: { name: 'order_id', side: 'right' } },
             },
         })
     })
@@ -192,7 +192,7 @@ describe('Relation.join() with shared key names', () => {
         const q = orders.join(shipments, 'order_id', { how: 'right' })
         expect(Object.entries(q._op.args['outputs']!)[0]).toMatchObject([
             'order_id',
-            { kind: 'col_ref', params: { side: 'right' } },
+            { kind: 'col_ref', args: { side: 'right' } },
         ])
         expectTypeOf(q.schema.order_id).toEqualTypeOf<NonNullInt64>()
         expectTypeOf(q.schema.customer_id).toEqualTypeOf<NullInt64>()
@@ -255,7 +255,7 @@ describe('Relation.crossJoin()', () => {
         const colors = ty.table('colors', { color: 'string' })
         const q = sizes.crossJoin(colors)
         expectTypeOf(q.schema).toEqualTypeOf<{ size: dt.DTString; color: dt.DTString }>()
-        expect(q._op.params['how']).toBe('cross')
+        expect(q._op.args['how']).toBe('cross')
         expect(q._op.args['on']).toBeUndefined()
     })
 })

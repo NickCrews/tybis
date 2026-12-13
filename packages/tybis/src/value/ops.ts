@@ -71,8 +71,8 @@ export type JoinSide = 'left' | 'right'
  */
 export const ColRef = defineVOp({
     kind: 'col_ref',
-    type: (_args: {}, params: { name: string; dtype: DataType; side?: JoinSide }) => ({
-        dtype: params.dtype,
+    type: (a: { name: string; dtype: DataType; side?: JoinSide }) => ({
+        dtype: a.dtype,
         dshape: 'columnar',
     }),
 })
@@ -182,7 +182,7 @@ type TemporalDataType = dt.DTDate | dt.DTTime | dt.DTTimestamp
 
 export const TemporalToString = defineVOp({
     kind: 'temporal_to_string',
-    type: (a: Unary<TemporalDataType>, _params: { format: string }) => ({
+    type: (a: Unary<TemporalDataType> & { format: string }) => ({
         dtype: dt.DTString(),
         dshape: sameShape(a),
     }),
@@ -198,7 +198,7 @@ export type NullsOrder = 'first' | 'last'
 /** A sort key: `operand` in a direction. Only valid as a key of a sort. */
 export const SortKey = defineVOp({
     kind: 'sort_key',
-    type: (a: Unary, _params: { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => ({
+    type: (a: Unary & { direction: 'asc' | 'desc'; nulls?: NullsOrder }) => ({
         dtype: a.operand.dtype,
         dshape: sameShape(a),
     }),
@@ -212,10 +212,10 @@ export type SortKeyOp = NodeOf<typeof SortKey>
 /** The first non-null of `operands`, which share a data type. */
 export const Coalesce = defineVOp({
     kind: 'coalesce',
-    type: (a: { operands: readonly IVOp[] }, params: { dtype: DataType }) => {
+    type: (a: { operands: readonly IVOp[]; dtype: DataType }) => {
         if (a.operands.length === 0) throw new Error('coalesce needs at least one operand')
         return {
-            dtype: params.dtype,
+            dtype: a.dtype,
             dshape: a.operands.map(o => o.dshape).reduce((x, y) => highestDataShape(x, y)),
         }
     },

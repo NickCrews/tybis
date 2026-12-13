@@ -7,9 +7,9 @@ import { defineVOp, type DataType, type DataShape, type NodeOf } from 'tybis'
  */
 export const RawSql = defineVOp({
     kind: 'raw_sql',
-    type: (_args: {}, params: { rawSql: string; dtype: DataType; dshape: DataShape }) => ({
-        dtype: params.dtype,
-        dshape: params.dshape,
+    type: (a: { rawSql: string; dtype: DataType; dshape: DataShape }) => ({
+        dtype: a.dtype,
+        dshape: a.dshape,
     }),
 })
 export type RawSqlOp = NodeOf<typeof RawSql>

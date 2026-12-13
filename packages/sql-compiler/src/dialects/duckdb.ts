@@ -18,6 +18,6 @@ export const duckdbSql = sqlDialect('duckdb', ANSI_TARGET, [
     ),
     sqlKit.on(
         ops.TemporalToString,
-        (op, c) => f`strftime(${c.compile(op.args.operand)}, ${[param(op.params.format)]})`,
+        (op, c) => f`strftime(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
     ),
 ])

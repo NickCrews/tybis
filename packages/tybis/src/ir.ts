@@ -11,19 +11,14 @@ export type Json =
     | readonly Json[]
     | { readonly [k: string]: Json }
 
-/** A child slot: one node, a list of nodes, or nodes by name. */
-export type Arg = Node | readonly Node[] | { readonly [name: string]: Node }
-
 /**
- * A node of the IR: a plain, frozen object. Every child node is in `args`, and every
- * other input is JSON in `params`, so generic code can walk and rebuild any tree without
- * knowing its ops.
+ * A node of the IR: a plain, frozen object. `args` holds the op's inputs: child nodes and
+ * JSON values. A child node may sit directly in `args` or inside arrays and plain objects
+ * there, so generic code can find the children of any node without knowing its op.
  */
 export interface NodeBase<K extends string = string> {
     readonly kind: K
-    readonly args: { readonly [slot: string]: Arg }
-    /** JSON-compatible inputs that are not nodes. */
-    readonly params: { readonly [name: string]: unknown }
+    readonly args: Args
 }
 
 /**
@@ -57,19 +52,23 @@ export type Node = IVOp | IROp
 
 /** Whether `obj` is an IR node: a value op or a relational op. */
 export function isNode(obj: unknown): obj is Node {
+    return isVOp(obj) || isROp(obj)
+}
+
+function hasNodeBase(obj: unknown): obj is NodeBase {
     return (
         typeof obj === 'object' &&
         obj !== null &&
         typeof (obj as { kind?: unknown }).kind === 'string' &&
         typeof (obj as { args?: unknown }).args === 'object' &&
-        typeof (obj as { params?: unknown }).params === 'object'
+        (obj as { args?: unknown }).args !== null
     )
 }
 
 /** Whether `obj` is a value op: a node with a valid `dtype` and `dshape`. */
 export function isVOp(obj: unknown): obj is IVOp {
     return (
-        isNode(obj) &&
+        hasNodeBase(obj) &&
         isValidDataType((obj as IVOp).dtype) &&
         isValidDataShape((obj as IVOp).dshape)
     )
@@ -78,42 +77,42 @@ export function isVOp(obj: unknown): obj is IVOp {
 /** Whether `obj` is a relational op: a node with a `schema`. */
 export function isROp(obj: unknown): obj is IROp {
     return (
-        isNode(obj) &&
+        hasNodeBase(obj) &&
         typeof (obj as IROp).schema === 'object' &&
         (obj as IROp).schema !== null &&
         !('dtype' in obj)
     )
 }
 
-/** The nodes held in one slot, in order. */
-export function argNodes(arg: Arg): readonly Node[] {
-    if (Array.isArray(arg)) return arg
-    if (isNode(arg)) return [arg]
-    return Object.values(arg)
+function collectNodes(value: unknown, out: Node[]): void {
+    if (isNode(value)) {
+        out.push(value)
+    } else if (Array.isArray(value)) {
+        for (const v of value) collectNodes(v, out)
+    } else if (typeof value === 'object' && value !== null) {
+        for (const v of Object.values(value)) collectNodes(v, out)
+    }
 }
 
-/** Every node held in `node.args`, in slot order. */
+/**
+ * Every node held in `node.args`, directly or inside arrays and plain objects, in the order
+ * the args list them. The children's own children are not included.
+ */
 export function childNodes(node: Node): Node[] {
     const out: Node[] = []
-    for (const arg of Object.values(node.args)) out.push(...argNodes(arg))
+    collectNodes(node.args, out)
     return out
 }
 
-type Args = { readonly [slot: string]: Arg }
-type Params = { readonly [name: string]: unknown }
+type Args = { readonly [name: string]: unknown }
 
-/** A value op node of kind `K` whose slots are `A` and whose params are `P`. */
-export type VOpNode<K extends string, A extends Args, P extends Params> = IVOp<
-    DataType,
-    DataShape,
-    K
-> & { readonly args: A; readonly params: P }
-
-/** A relational op node of kind `K` whose slots are `A` and whose params are `P`. */
-export type ROpNode<K extends string, A extends Args, P extends Params> = IROp<Schema, K> & {
+/** A value op node of kind `K` whose args are `A`. */
+export type VOpNode<K extends string, A extends Args> = IVOp<DataType, DataShape, K> & {
     readonly args: A
-    readonly params: P
 }
+
+/** A relational op node of kind `K` whose args are `A`. */
+export type ROpNode<K extends string, A extends Args> = IROp<Schema, K> & { readonly args: A }
 
 /** Metadata for documentation, tooling and validation. */
 export interface OpMeta {
@@ -132,31 +131,31 @@ export function opMeta(kind: string): OpMeta | undefined {
 }
 
 /** The definition of a value op: its kind, how to compute its type, and a constructor. */
-export interface VOpDef<K extends string, A extends Args, P extends Params> {
+export interface VOpDef<K extends string, A extends Args> {
     readonly kind: K
     readonly meta: OpMeta
-    /** Compute the type of a node from its children and params. Throws if they are invalid. */
-    type(args: A, params: P): { dtype: DataType; dshape: DataShape }
+    /** Compute the type of a node from its args. Throws if they are invalid. */
+    type(args: A): { dtype: DataType; dshape: DataShape }
     /** Build a frozen node. */
-    make(args: A, params: P): VOpNode<K, A, P>
+    make(args: A): VOpNode<K, A>
 }
 
 /** The definition of a relational op: its kind, how to compute its schema, and a constructor. */
-export interface ROpDef<K extends string, A extends Args, P extends Params> {
+export interface ROpDef<K extends string, A extends Args> {
     readonly kind: K
     readonly meta: OpMeta
-    /** Compute the schema of a node from its children and params. Throws if they are invalid. */
-    schema(args: A, params: P): Schema
+    /** Compute the schema of a node from its args. Throws if they are invalid. */
+    schema(args: A): Schema
     /** Build a frozen node. */
-    make(args: A, params: P): ROpNode<K, A, P>
+    make(args: A): ROpNode<K, A>
 }
 
 /** The node type built by an op definition. */
 export type NodeOf<D> =
-    D extends VOpDef<infer K, infer A, infer P>
-        ? VOpNode<K, A, P>
-        : D extends ROpDef<infer K, infer A, infer P>
-          ? ROpNode<K, A, P>
+    D extends VOpDef<infer K, infer A>
+        ? VOpNode<K, A>
+        : D extends ROpDef<infer K, infer A>
+          ? ROpNode<K, A>
           : never
 
 /**
@@ -168,29 +167,28 @@ export type NodeOf<D> =
  *     kind: 'upper',
  *     type: (args: { operand: IVOp<DTString> }) => ({ dtype: DTString(), dshape: args.operand.dshape }),
  * })
- * Upper.make({ operand: name.toOp() }, {})
+ * Upper.make({ operand: name.toOp() })
  * ```
  */
-export function defineVOp<const K extends string, A extends Args, P extends Params = {}>(spec: {
+export function defineVOp<const K extends string, A extends Args = {}>(spec: {
     kind: K
-    type: (args: A, params: P) => { dtype: DataType; dshape: DataShape }
+    type: (args: A) => { dtype: DataType; dshape: DataShape }
     meta?: OpMeta
-}): VOpDef<K, A, P> {
+}): VOpDef<K, A> {
     const meta = spec.meta ?? {}
     META.set(spec.kind, meta)
     return {
         kind: spec.kind,
         meta,
         type: spec.type,
-        make(args, params) {
-            const { dtype, dshape } = spec.type(args, params)
+        make(args) {
+            const { dtype, dshape } = spec.type(args)
             return Object.freeze({
                 kind: spec.kind,
                 dtype,
                 dshape,
                 args: Object.freeze({ ...args }),
-                params: Object.freeze({ ...params }),
-            }) as unknown as VOpNode<K, A, P>
+            }) as unknown as VOpNode<K, A>
         },
     }
 }
@@ -202,28 +200,27 @@ export function defineVOp<const K extends string, A extends Args, P extends Para
  * ```ts
  * const Sample = defineROp({
  *     kind: 'sample',
- *     schema: (args: { source: IROp }, _params: { n: number }) => args.source.schema,
+ *     schema: (args: { source: IROp; n: number }) => args.source.schema,
  * })
  * ```
  */
-export function defineROp<const K extends string, A extends Args, P extends Params = {}>(spec: {
+export function defineROp<const K extends string, A extends Args = {}>(spec: {
     kind: K
-    schema: (args: A, params: P) => Schema
+    schema: (args: A) => Schema
     meta?: OpMeta
-}): ROpDef<K, A, P> {
+}): ROpDef<K, A> {
     const meta = spec.meta ?? {}
     META.set(spec.kind, meta)
     return {
         kind: spec.kind,
         meta,
         schema: spec.schema,
-        make(args, params) {
+        make(args) {
             return Object.freeze({
                 kind: spec.kind,
-                schema: spec.schema(args, params),
+                schema: spec.schema(args),
                 args: Object.freeze({ ...args }),
-                params: Object.freeze({ ...params }),
-            }) as unknown as ROpNode<K, A, P>
+            }) as unknown as ROpNode<K, A>
         },
     }
 }

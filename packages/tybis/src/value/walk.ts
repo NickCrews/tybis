@@ -1,17 +1,13 @@
-import { argNodes, isVOp, type IVOp } from '../ir.js'
+import { childNodes, isVOp, type IVOp } from '../ir.js'
 
 /**
- * The value ops directly held by `op`, in slot order.
+ * The value ops directly held by `op`, in the order its args list them.
  *
  * Relations held by an op (for example the relation of a scalar subquery) are not
  * descended into: their column references belong to a different scope.
  */
 export function childVOps(op: IVOp): IVOp[] {
-    const out: IVOp[] = []
-    for (const arg of Object.values(op.args)) {
-        for (const node of argNodes(arg)) if (isVOp(node)) out.push(node)
-    }
-    return out
+    return childNodes(op).filter(isVOp)
 }
 
 /**

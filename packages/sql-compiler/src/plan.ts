@@ -16,7 +16,7 @@ import {
 
 type Exprs = { readonly [name: string]: IVOp }
 
-/** The child slots of a {@link SqlSelect}. */
+/** The args of a {@link SqlSelect}. */
 export type SqlSelectArgs = {
     /** The previous level, which the emitter writes as a CTE. Absent when reading a table. */
     readonly source?: IROp
@@ -27,17 +27,13 @@ export type SqlSelectArgs = {
     readonly aggs?: Exprs
     /** `sort_key` ops. */
     readonly sort: readonly IVOp[]
-    /** The inputs of a join, aliased `l` and `r`; with `params.join`. */
+    /** The inputs of a join, aliased `l` and `r`; with `join`. */
     readonly joinLeft?: IROp
     readonly joinRight?: IROp
     readonly joinOn?: IVOp
     /** The other relation of a semi or anti join, aliased `r`; the level's input is aliased `l`. */
     readonly existsRight?: IROp
     readonly existsOn?: IVOp
-}
-
-/** The params of a {@link SqlSelect}. */
-export type SqlSelectParams = {
     /** The table read, when there is no `source`. */
     readonly table?: TablePath
     readonly limit?: number
@@ -52,7 +48,7 @@ export type SqlSelectParams = {
 /** One SELECT statement. The planner produces these from relational ops. */
 export const SqlSelect = defineROp({
     kind: 'sql_select',
-    schema: (_args: SqlSelectArgs, params: SqlSelectParams) => params.schema,
+    schema: (args: SqlSelectArgs) => args.schema,
     meta: { description: 'A SELECT statement; produced by the SQL planner' },
 })
 export type SqlSelectOp = NodeOf<typeof SqlSelect>
@@ -80,6 +76,8 @@ function toNode(lvl: Level): SqlSelectOp {
         filters: lvl.filters,
         derives: Object.fromEntries(lvl.derives),
         sort: lvl.sort ?? [],
+        sourceColumns: lvl.sourceColumns,
+        schema: lvl.schema,
     }
     if (lvl.source) args.source = lvl.source
     if (lvl.join) {
@@ -96,15 +94,11 @@ function toNode(lvl: Level): SqlSelectOp {
         args.keys = Object.fromEntries(lvl.group.keys)
         args.aggs = Object.fromEntries(lvl.group.aggs)
     }
-    const params: { -readonly [K in keyof SqlSelectParams]: SqlSelectParams[K] } = {
-        sourceColumns: lvl.sourceColumns,
-        schema: lvl.schema,
-    }
-    if (lvl.table) params.table = lvl.table
-    if (lvl.limit !== undefined) params.limit = lvl.limit
-    if (lvl.join) params.join = lvl.join.how
-    if (lvl.exists) params.exists = lvl.exists.kind
-    return SqlSelect.make(args, params)
+    if (lvl.table) args.table = lvl.table
+    if (lvl.limit !== undefined) args.limit = lvl.limit
+    if (lvl.join) args.join = lvl.join.how
+    if (lvl.exists) args.exists = lvl.exists.kind
+    return SqlSelect.make(args)
 }
 
 /** Names of the columns that `ops` read. */
@@ -112,7 +106,7 @@ function referencedNames(ops: IVOp[]): Set<string> {
     const names = new Set<string>()
     for (const op of ops) {
         walkVOp(op, o => {
-            if (o.kind === 'col_ref') names.add(o.params['name'] as string)
+            if (o.kind === 'col_ref') names.add(o.args['name'] as string)
         })
     }
     return names
@@ -148,10 +142,10 @@ function headLevel(head: BuiltinROp): Level {
     const base = { filters: [], derives: [], schema: head.schema }
     switch (head.kind) {
         case 'from':
-            return { ...base, table: head.params.path, sourceColumns: Object.keys(head.schema) }
+            return { ...base, table: head.args.path, sourceColumns: Object.keys(head.schema) }
         case 'join': {
             const join: NonNullable<Level['join']> = {
-                how: head.params.how,
+                how: head.args.how,
                 left: planSql(head.args.left),
                 right: planSql(head.args.right),
             }
@@ -270,7 +264,7 @@ export function planSql(root: IROp): SqlSelectOp {
             }
             case 'take': {
                 if (cur.limit !== undefined) close(op.args.source.schema)
-                cur.limit = op.params.n
+                cur.limit = op.args.n
                 break
             }
             default:

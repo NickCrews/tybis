@@ -10,21 +10,21 @@ PRQL output is snapshot-tested; the snapshots were checked against `prqlc` 0.13,
 
 ## Op representation
 
-Every op is a plain-data node ([architecture.md](./architecture.md#ir)): child nodes in `args`, other
-inputs in `params`.
+Every op is a plain-data node ([architecture.md](./architecture.md#ir)) whose inputs, child nodes and
+JSON values alike, are in `args`.
 
-| Op                               | Kind                               | `args`                                                                 | `params` |
-| -------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- | -------- |
-| `Join` (relational)              | `join`                             | `left`, `right`, `on?` (absent for `cross`), `outputs: { name: expr }` | `how`    |
-| `SemiJoin`, `AntiJoin`           | `semi_join`, `anti_join`           | `left`, `right`, `on`                                                  |          |
-| `Group` with no keys             | `group`                            | `keys` is `{}`                                                         |          |
-| `ScalarSubquery` (value)         | `scalar_subquery`                  | `relation`                                                             |          |
-| `InSubquery` (value)             | `in_subquery`                      | `operand`, `relation`                                                  |          |
-| `Window` (value)                 | `window`                           | `func`, `partitionBy: expr[]`, `orderBy: sort_key[]`                   |          |
-| `RowNumber`, `Rank`, `DenseRank` | `row_number`, `rank`, `dense_rank` | none; valid only as a window's `func`                                  |          |
-| `Coalesce`                       | `coalesce`                         | `operands: expr[]`; used for the key of a full join                    | `dtype`  |
+| Op                               | Kind                               | `args`                                                                        |
+| -------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
+| `Join` (relational)              | `join`                             | `left`, `right`, `on?` (absent for `cross`), `outputs: { name: expr }`, `how` |
+| `SemiJoin`, `AntiJoin`           | `semi_join`, `anti_join`           | `left`, `right`, `on`                                                         |
+| `Group` with no keys             | `group`                            | `keys` is `{}`                                                                |
+| `ScalarSubquery` (value)         | `scalar_subquery`                  | `relation`                                                                    |
+| `InSubquery` (value)             | `in_subquery`                      | `operand`, `relation`                                                         |
+| `Window` (value)                 | `window`                           | `func`, `partitionBy: expr[]`, `orderBy: sort_key[]`                          |
+| `RowNumber`, `Rank`, `DenseRank` | `row_number`, `rank`, `dense_rank` | none; valid only as a window's `func`                                         |
+| `Coalesce`                       | `coalesce`                         | `operands: expr[]`, `dtype`; used for the key of a full join                  |
 
-`col_ref` has an optional `params.side: 'left' | 'right'`. It is set only on references inside a join
+`col_ref` has an optional `args.side: 'left' | 'right'`. It is set only on references inside a join
 (`on` and `outputs`); everywhere else a column reference reads the single input of the op that holds it.
 
 `walkVOp()`, `childVOps()` and `someVOp()` visit the value ops in a node's `args`. They do not descend into

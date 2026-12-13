@@ -221,7 +221,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
     ): Relation<S, R | 'filter' | ReqOf<C>> {
         const condition = cb(this.cols).toOp()
         checkRowExprs('filter', [condition], false)
-        return new Relation(Filter.make({ source: this._op, condition }, {}))
+        return new Relation(Filter.make({ source: this._op, condition }))
     }
 
     /**
@@ -297,7 +297,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         const exprs: Record<string, IVOp> = {}
         for (const [k, v] of Object.entries(derivations)) exprs[k] = v.toOp()
         checkRowExprs('derive', Object.values(exprs), true)
-        return new Relation(Derive.make({ source: this._op, exprs }, {})) as any
+        return new Relation(Derive.make({ source: this._op, exprs })) as any
     }
 
     /**
@@ -343,7 +343,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         }
         checkRowExprs('select', Object.values(exprs), true)
 
-        return new Relation(Select.make({ source: this._op, exprs }, {})) as any
+        return new Relation(Select.make({ source: this._op, exprs })) as any
     }
 
     /**
@@ -405,7 +405,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
             throw new Error('sort() requires at least one key')
         }
         checkRowExprs('sort', sortKeys, false)
-        return new Relation(Sort.make({ source: this._op, keys: sortKeys }, {}))
+        return new Relation(Sort.make({ source: this._op, keys: sortKeys }))
     }
 
     private _sortKeysFromCallback(cb: (r: Cols<S>) => SortKeyInput | SortKeyInput[]): SortKeyOp[] {
@@ -414,7 +414,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         return keysList.map(k =>
             k instanceof SortExpr
                 ? k.toOp()
-                : SortKey.make({ operand: k.toOp() }, { direction: 'asc' }),
+                : SortKey.make({ operand: k.toOp(), direction: 'asc' }),
         )
     }
 
@@ -429,11 +429,11 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
             }
             const operand = (this.cols as any)[name].toOp() as IVOp
             if (typeof value === 'string') {
-                out.push(SortKey.make({ operand }, { direction: value }))
+                out.push(SortKey.make({ operand, direction: value }))
             } else if (value.nulls === undefined) {
-                out.push(SortKey.make({ operand }, { direction: value.dir }))
+                out.push(SortKey.make({ operand, direction: value.dir }))
             } else {
-                out.push(SortKey.make({ operand }, { direction: value.dir, nulls: value.nulls }))
+                out.push(SortKey.make({ operand, direction: value.dir, nulls: value.nulls }))
             }
         }
         return out
@@ -444,7 +444,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * @example penguins.take(10)
      */
     take(n: number): Relation<S, R | 'take'> {
-        return new Relation(Take.make({ source: this._op }, { n }))
+        return new Relation(Take.make({ source: this._op, n }))
     }
 
     /**
@@ -503,7 +503,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         right: Relation<RS, RR>,
         on: On,
     ): Relation<S, R | RR | 'semi_join' | OnReq<On>> {
-        return new Relation(SemiJoin.make(this._exists(right, on), {}))
+        return new Relation(SemiJoin.make(this._exists(right, on)))
     }
 
     /**
@@ -515,7 +515,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
         right: Relation<RS, RR>,
         on: On,
     ): Relation<S, R | RR | 'anti_join' | OnReq<On>> {
-        return new Relation(AntiJoin.make(this._exists(right, on), {}))
+        return new Relation(AntiJoin.make(this._exists(right, on)))
     }
 
     /** The predicate of a join, and the shorthand keys if `on` names them. */
@@ -537,12 +537,12 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
     private _join(right: Relation<any, any>, how: JoinHow, on: unknown, suffix: string) {
         if (how === 'cross') {
             const outputs = joinOutputs(this.schema, right.schema, how, [], suffix)
-            return new Relation(Join.make({ left: this._op, right: right._op, outputs }, { how }))
+            return new Relation(Join.make({ left: this._op, right: right._op, outputs, how }))
         }
         const { predicate, keys } = this._predicate(right, on)
         const outputs = joinOutputs(this.schema, right.schema, how, keys, suffix)
         return new Relation(
-            Join.make({ left: this._op, right: right._op, on: predicate, outputs }, { how }),
+            Join.make({ left: this._op, right: right._op, on: predicate, outputs, how }),
         )
     }
 
@@ -579,7 +579,7 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
                 'asScalar() needs a relation with at most one row: end it with agg() or take(1)',
             )
         }
-        return vOpToVExpr(ScalarSubquery.make({ relation: this._op }, {})) as any
+        return vOpToVExpr(ScalarSubquery.make({ relation: this._op })) as any
     }
 
     /**
@@ -654,9 +654,7 @@ export class GroupedRelation<S extends Schema, KS extends Schema, R extends stri
 
         const aggs: Record<string, IVOp> = {}
         for (const [k, v] of Object.entries(aggregations)) aggs[k] = v.toOp()
-        return new Relation(
-            Group.make({ source: this._source._op, keys: this._keys, aggs }, {}),
-        ) as any
+        return new Relation(Group.make({ source: this._source._op, keys: this._keys, aggs })) as any
     }
 }
 
@@ -700,7 +698,7 @@ function atMostOneRow(op: IROp): boolean {
         case 'group':
             return Object.keys(node.args.keys).length === 0 || atMostOneRow(node.args.source)
         case 'take':
-            return node.params.n <= 1 || atMostOneRow(node.args.source)
+            return node.args.n <= 1 || atMostOneRow(node.args.source)
         case 'filter':
         case 'sort':
         case 'derive':
@@ -739,7 +737,7 @@ export function table<S extends IntoSchema>(
     name: string | TablePath,
     sch: S,
 ): Relation<InferSchema<S>, 'from' | SchemaReq<InferSchema<S>>> {
-    return new Relation(From.make({}, { path: toTablePath(name), schema: schema(sch) }))
+    return new Relation(From.make({ path: toTablePath(name), schema: schema(sch) }))
 }
 
 function toTablePath(name: string | TablePath): TablePath {

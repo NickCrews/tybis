@@ -22,7 +22,7 @@ const VarPop = ty.defineVOp({
 type VarPopOp = ty.NodeOf<typeof VarPop>
 const varPop = <X extends ty.IVExpr<F64>>(x: X) =>
     ty.vOpToVExpr<F64, 'scalar', '@stats/var_pop' | 'dtype:float' | ty.ReqOf<X>>(
-        VarPop.make({ x: x.toOp() }, {}) as ty.IVOp<F64, 'scalar'>,
+        VarPop.make({ x: x.toOp() }) as ty.IVOp<F64, 'scalar'>,
     )
 /** var_pop(x) = mean(x*x) - mean(x)*mean(x), as core ops. */
 const lowerVarPop = (op: VarPopOp) => {

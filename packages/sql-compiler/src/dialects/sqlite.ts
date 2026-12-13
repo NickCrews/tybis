@@ -20,6 +20,6 @@ export const sqliteSql = sqlDialect('sqlite', { ...ANSI_TARGET, placeholder: () 
     }),
     sqlKit.on(
         ops.TemporalToString,
-        (op, c) => f`strftime(${[param(op.params.format)]}, ${c.compile(op.args.operand)})`,
+        (op, c) => f`strftime(${[param(op.args.format)]}, ${c.compile(op.args.operand)})`,
     ),
 ])

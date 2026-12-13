@@ -33,23 +33,19 @@ describe('ty.table()', () => {
         const sch = { id: 'int32' } as const
 
         it('treats a string as a single identifier', () => {
-            expect(ty.table('penguins', sch)._op.params.path).toEqual(['penguins'])
+            expect(ty.table('penguins', sch)._op.args.path).toEqual(['penguins'])
         })
 
         it('accepts an array of identifiers', () => {
-            expect(ty.table(['myschema', 'mytable'], sch)._op.params.path).toEqual([
+            expect(ty.table(['myschema', 'mytable'], sch)._op.args.path).toEqual([
                 'myschema',
                 'mytable',
             ])
-            expect(ty.table(['cat', 'db', 'tbl'], sch)._op.params.path).toEqual([
-                'cat',
-                'db',
-                'tbl',
-            ])
+            expect(ty.table(['cat', 'db', 'tbl'], sch)._op.args.path).toEqual(['cat', 'db', 'tbl'])
         })
 
         it('keeps dots inside array parts', () => {
-            expect(ty.table(['my.table'], sch)._op.params.path).toEqual(['my.table'])
+            expect(ty.table(['my.table'], sch)._op.args.path).toEqual(['my.table'])
         })
 
         it('rejects a string containing a dot', () => {

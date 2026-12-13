@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { isVOp, isVExpr } from './core.js'
 import * as ty from '../index.js'
 
-const node = (extra: object) => ({ kind: 'fake_op', args: {}, params: {}, ...extra })
+const node = (extra: object) => ({ kind: 'fake_op', args: {}, ...extra })
 
 describe('isVOp()', () => {
-    it('returns true for a node with kind, args, params, a valid dtype and a valid dshape', () => {
+    it('returns true for a node with kind, args, a valid dtype and a valid dshape', () => {
         expect(
             isVOp(node({ dtype: { typecode: 'string', nullable: true }, dshape: 'scalar' })),
         ).toBe(true)
@@ -19,17 +19,12 @@ describe('isVOp()', () => {
         expect(isVOp(obj)).toBe(false)
     })
 
-    it('returns false when args or params is missing', () => {
+    it('returns false when args is missing', () => {
         const { args: _, ...noArgs } = node({
             dtype: { typecode: 'string', nullable: true },
             dshape: 'scalar',
         })
         expect(isVOp(noArgs)).toBe(false)
-        const { params: __, ...noParams } = node({
-            dtype: { typecode: 'string', nullable: true },
-            dshape: 'scalar',
-        })
-        expect(isVOp(noParams)).toBe(false)
     })
 
     it('returns false when dtype is an invalid datatype', () => {

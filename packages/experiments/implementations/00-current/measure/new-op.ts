@@ -11,7 +11,7 @@ export const Abs = ty.defineVOp({
     }),
 })
 export const abs = <DT extends Num, DS extends ty.DataShape>(x: ty.IVExpr<DT, DS>) =>
-    ty.vOpToVExpr(Abs.make({ operand: x.toOp() }, {}) as unknown as ty.IVOp<DT, DS>)
+    ty.vOpToVExpr(Abs.make({ operand: x.toOp() }) as unknown as ty.IVOp<DT, DS>)
 
 export const myDuckdb = ty.extend(duckdbSql, {
     name: 'duckdb+abs',

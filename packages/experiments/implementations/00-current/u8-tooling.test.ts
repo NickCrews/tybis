@@ -41,7 +41,7 @@ describe('u8: tooling', () => {
     it('checks a tree against a compiler at runtime', () => {
         const t = ty.table('t', { x: 'float64' })
         expect(ty.canCompile(t, sqliteSql)).toBe(true)
-        const covTree = Cov.make({}, {})
+        const covTree = Cov.make({})
         expect(ty.canCompile(covTree, sqliteSql)).toBe(false)
         expect(ty.canCompile(covTree, myDuckdb)).toBe(true)
     })

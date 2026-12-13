@@ -14,7 +14,7 @@ See [docs/architecture.md](docs/architecture.md) for how the layers fit together
 Tybis provides:
 
 - **A plain-data IR for relational queries.**
-  Every query is a tree of frozen objects (`{ kind, args, params }` plus a dtype or schema)
+  Every query is a tree of frozen objects (`{ kind, args }` plus a dtype or schema)
   that you can inspect, rewrite, or store with `JSON.stringify`.
   Ops are declared with `defineVOp` and `defineROp`, so third-party packages can add their own.
   Each op definition's `make` builds a node:
@@ -24,40 +24,33 @@ Tybis provides:
     const { From, Filter, Gt, ColRef, FloatLiteral } = ty.ops
 
     const float64 = ty.dtype('float64')
-    const penguinsTable = From.make(
-        {},
-        { path: ['penguins'], schema: { species: ty.dtype('string'), bill_length_mm: float64 } },
-    )
-    const longBills = Filter.make(
-        {
-            source: penguinsTable,
-            // Nodes don't track dtypes statically, so the boolean condition needs a cast.
-            condition: Gt.make(
-                {
-                    left: ColRef.make({}, { name: 'bill_length_mm', dtype: float64 }),
-                    right: FloatLiteral.make({}, { value: 40, dtype: float64 }),
-                },
-                {},
-            ) as ty.IVOp<ty.DTBoolean>,
-        },
-        {},
-    )
+    const penguinsTable = From.make({
+        path: ['penguins'],
+        schema: { species: ty.dtype('string'), bill_length_mm: float64 },
+    })
+    const longBills = Filter.make({
+        source: penguinsTable,
+        // Nodes don't track dtypes statically, so the boolean condition needs a cast.
+        condition: Gt.make({
+            left: ColRef.make({ name: 'bill_length_mm', dtype: float64 }),
+            right: FloatLiteral.make({ value: 40, dtype: float64 }),
+        }) as ty.IVOp<ty.DTBoolean>,
+    })
     // {
     //   kind: 'filter',
     //   schema: { species: { typecode: 'string', ... }, bill_length_mm: { typecode: 'float', size: 64, ... } },
     //   args: {
-    //     source: { kind: 'from', params: { path: ['penguins'], ... }, ... },
+    //     source: { kind: 'from', args: { path: ['penguins'], ... }, ... },
     //     condition: {
     //       kind: 'gt',
     //       dtype: { typecode: 'boolean', nullable: true },
     //       args: {
-    //         left: { kind: 'col_ref', params: { name: 'bill_length_mm', ... }, ... },
-    //         right: { kind: 'float_literal', params: { value: 40, ... }, ... },
+    //         left: { kind: 'col_ref', args: { name: 'bill_length_mm', ... }, ... },
+    //         right: { kind: 'float_literal', args: { value: 40, ... }, ... },
     //       },
     //       ...
     //     },
     //   },
-    //   params: {},
     // }
     ```
 
@@ -83,7 +76,7 @@ Tybis provides:
         target: {},
         dtypes: ty.ALL_TYPECODES,
         rules: [
-            repr.on(ty.ops.From, op => op.params.path.join('.')),
+            repr.on(ty.ops.From, op => op.args.path.join('.')),
             repr.on(
                 ty.ops.Filter,
                 (op, c) => `${c.compile(op.args.source)} | filter ${c.compile(op.args.condition)}`,
@@ -92,8 +85,8 @@ Tybis provides:
                 ty.ops.Gt,
                 (op, c) => `${c.compile(op.args.left)} > ${c.compile(op.args.right)}`,
             ),
-            repr.on(ty.ops.ColRef, op => op.params.name),
-            repr.on(ty.ops.FloatLiteral, op => String(op.params.value)),
+            repr.on(ty.ops.ColRef, op => op.args.name),
+            repr.on(ty.ops.FloatLiteral, op => String(op.args.value)),
         ],
     })
     ty.compile(query, reprCompiler)
