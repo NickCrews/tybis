@@ -1,0 +1,40 @@
+{
+  "name": "@tybis/sqlite",
+  "version": "0.1.0",
+  "description": "Run tybis queries on SQLite, with the client you bring",
+  "keywords": [
+    "sqlite",
+    "tybis"
+  ],
+  "license": "MIT",
+  "author": "",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest --run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tybis/core": "workspace:*",
+    "@tybis/sql": "workspace:*"
+  },
+  "devDependencies": {
+    "@libsql/client": "^0.18.0",
+    "@tybis/conformance": "workspace:*",
+    "@types/node": "catalog:",
+    "expect-type": "catalog:",
+    "tsup": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

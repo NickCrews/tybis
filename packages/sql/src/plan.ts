@@ -4,6 +4,9 @@ import {
     defineROp,
     withoutOps,
     isROp,
+    isVOp,
+    rewrite,
+    childNodes,
     someVOp,
     walkVOp,
     type BuiltinROp,
@@ -304,8 +307,53 @@ function planRun(root: IROp, plan: (node: IROp) => SqlSelectOp): SqlSelectOp {
  */
 const PLANNED_ROPS = withoutOps(CORE_ROPS, ...CORE_SOURCE_ROPS.kinds)
 
-/** The lowering that turns the relational ops of a tree into {@link SqlSelect} nodes. */
+/** The value ops whose `relation` arg is a whole query, which SQL writes as its own statement. */
+const SUBQUERY_KINDS: ReadonlySet<string> = new Set(['scalar_subquery', 'in_subquery'])
+
+/** Plan a relation as its own statement, and every subquery inside it. */
+function lowerTree(node: Node): Node {
+    return planSubqueries(isROp(node) ? planSql(node) : node)
+}
+
+/**
+ * `node` with the relation of each subquery in it planned. `rewrite` recurses, so a tree with
+ * no subquery, which may be nested too deeply for that, is first checked with an explicit stack.
+ */
+function planSubqueries(node: Node): Node {
+    if (!hasSubquery(node)) return node
+    return rewrite(node, n => {
+        if (!SUBQUERY_KINDS.has(n.kind)) return undefined
+        const args: Record<string, unknown> = {}
+        for (const [name, value] of Object.entries(n.args)) {
+            if (name === 'relation') {
+                const relation = value as IROp
+                args[name] = relation.kind === SqlSelect.kind ? relation : lowerTree(relation)
+            } else {
+                args[name] = isVOp(value) ? planSubqueries(value) : value
+            }
+        }
+        return Object.freeze({ ...n, args }) as Node
+    })
+}
+
+function hasSubquery(root: Node): boolean {
+    const seen = new Set<Node>()
+    const stack = [root]
+    while (stack.length > 0) {
+        const n = stack.pop()!
+        if (SUBQUERY_KINDS.has(n.kind)) return true
+        if (seen.has(n)) continue
+        seen.add(n)
+        stack.push(...childNodes(n))
+    }
+    return false
+}
+
+/**
+ * The lowering that turns the relational ops of a tree into {@link SqlSelect} nodes,
+ * including those of the relations that subqueries hold.
+ */
 export const sqlPlanner: Lowering<OpKindsOf<typeof PLANNED_ROPS>> = {
     kinds: PLANNED_ROPS.kinds,
-    lower: (node: Node) => (isROp(node) ? planSql(node) : node),
+    lower: lowerTree,
 }

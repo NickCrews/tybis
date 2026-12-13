@@ -1,5 +1,5 @@
 {
-  // Compiler options shared by core, sql, prql, examples and experiments.
+  // Compiler options shared by every package but the playground.
   // playground keeps its own, since it targets the browser with JSX.
   "compilerOptions": {
     "target": "ES2022",
@@ -20,7 +20,12 @@
       "@tybis/core": ["./packages/core/src/index.ts"],
       "@tybis/sql": ["./packages/sql/src/index.ts"],
       "@tybis/sql/ops": ["./packages/sql/src/ops.ts"],
-      "@tybis/prql": ["./packages/prql/src/index.ts"]
+      "@tybis/prql": ["./packages/prql/src/index.ts"],
+      "@tybis/sqlite": ["./packages/sqlite/src/index.ts"],
+      "@tybis/duckdb": ["./packages/duckdb/src/index.ts"],
+      "@tybis/postgres": ["./packages/postgres/src/index.ts"],
+      "@tybis/conformance": ["./packages/conformance/src/index.ts"],
+      "@tybis/conformance/vitest": ["./packages/conformance/src/vitest.ts"]
     }
   }
 }

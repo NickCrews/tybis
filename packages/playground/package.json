@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "pnpm --filter ../core --filter ../sql --filter ../prql build && tsc -b && vite build",
+    "build": "tsc -b && vite build",
     "preview": "vite preview",
     "deploy": "pnpm build && gh-pages -d dist",
     "test": "vitest --run",

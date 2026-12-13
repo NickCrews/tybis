@@ -36,6 +36,8 @@ export {
     type SqlSelectOp,
 } from './plan.js'
 export { RawSql, type RawSqlOp } from './ops.js'
+export { sqlEngine, type Driver, type SqlCompiler, type SqlEngine } from './engine.js'
+export { decodeRows, decodeCommon, type DecodeValue, type DateMidnight } from './decode.js'
 export { duckdbSql, duckdbReadCsv, duckdbReadParquet, duckdbTypeName } from './dialects/duckdb.js'
 export { postgresSql } from './dialects/postgres.js'
 export { mysqlSql } from './dialects/mysql.js'

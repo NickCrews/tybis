@@ -191,7 +191,8 @@ export function extend<
 /** Something {@link compile} accepts: a node, or an object with the node behind `toOp()` or `_op`. */
 export type Compilable = Node | { toOp(): Node } | { readonly _op: Node }
 
-function rootNode(tree: Compilable): Node {
+/** The node behind `tree`: the tree itself, or what `toOp()` or `_op` returns. */
+export function rootNode(tree: Compilable): Node {
     if ('_op' in tree) return tree._op
     if ('toOp' in tree && typeof tree.toOp === 'function') return tree.toOp()
     return tree as Node

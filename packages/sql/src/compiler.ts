@@ -15,7 +15,7 @@ import {
 } from '@tybis/core'
 import { intervalEqSql, intervalLiteralSql, isIntervalEq } from './interval.js'
 import { RawSql } from './ops.js'
-import { SqlSelect, planSql, sqlPlanner, type LevelInput, type SqlSelectOp } from './plan.js'
+import { SqlSelect, sqlPlanner, type LevelInput, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'
 
 /** What SQL rules may depend on besides the op: placeholders, identifier quoting and type names. */
@@ -62,7 +62,6 @@ export function finalize(sql: Sql, syntax: SqlSyntax): CompiledQuery {
  */
 export const sqlKit = ruleKit<Sql, SqlSyntax, CompiledQuery>(finalize)
 
-/** ANSI quoting with `$n` placeholders. */
 /** The standard SQL type for a dtype. */
 export function ansiCompileDtype(dtype: DataType): string {
     switch (dtype.typecode) {
@@ -80,7 +79,9 @@ export function ansiCompileDtype(dtype: DataType): string {
         case 'time':
             return 'TIME'
         case 'timestamp':
-            return 'TIMESTAMP'
+            // The timestamp dtype is an instant, so a value such as '2024-03-10T10:30:00Z'
+            // keeps its offset instead of being read as a wall-clock time.
+            return 'TIMESTAMP WITH TIME ZONE'
         case 'interval':
             return 'INTERVAL'
         case 'uuid':
@@ -91,6 +92,7 @@ export function ansiCompileDtype(dtype: DataType): string {
     }
 }
 
+/** ANSI quoting with `$n` placeholders. */
 export const ANSI_SYNTAX: SqlSyntax = {
     placeholder: n => `$${n}`,
     quoteIdent: name => `"${name.replace(/"/g, '""')}"`,
@@ -383,10 +385,11 @@ export const ANSI_RULES = [
         }
         return f`${c.compile(op.args.func)} OVER (${joinSql(spec, ' ')})`
     }),
-    sqlKit.on(ops.ScalarSubquery, (op, c) => f`(${c.compile(planSql(op.args.relation))})`),
+    // The planner has already turned a subquery's relation into a SELECT.
+    sqlKit.on(ops.ScalarSubquery, (op, c) => f`(${c.compile(op.args.relation)})`),
     sqlKit.on(
         ops.InSubquery,
-        (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(planSql(op.args.relation))})`,
+        (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(op.args.relation)})`,
     ),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),

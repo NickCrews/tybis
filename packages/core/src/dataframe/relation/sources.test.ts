@@ -78,6 +78,23 @@ describe('ty.memTable()', () => {
     })
 })
 
+describe('ty.memTable() with an interval column', () => {
+    it('stores each { months, days, micros } as an interval literal', () => {
+        const m = ty.memTable([{ span: { months: 1, days: 2, micros: 3 } }], { span: 'interval' })
+        const cell = (m._op.args as { rows: ty.IVOp[][] }).rows[0]![0]!
+        expect(cell).toMatchObject({
+            kind: 'interval_literal',
+            args: { months: 1, days: 2, micros: 3 },
+        })
+    })
+
+    it('rejects an interval that is not { months, days, micros }', () => {
+        expect(() => ty.memTable([{ span: '1 day' as never }], { span: 'interval' })).toThrow(
+            /must be \{ months, days, micros \} of integers/,
+        )
+    })
+})
+
 describe('ty.csvFile()', () => {
     it('passes the path, schema and options to the op, and types the Relation', () => {
         const options = { header: true, backend: { duckdb: { sample_size: -1 } } }
