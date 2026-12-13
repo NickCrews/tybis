@@ -11,14 +11,16 @@ import {
     type NodeOf,
     type Schema,
     type JoinHow,
-    type TablePath,
 } from 'tybis'
 
 type Exprs = { readonly [name: string]: IVOp }
 
-/** The args of a {@link SqlSelect}. */
+/**
+ * The args of a {@link SqlSelect}. A level reads exactly one of: a `leaf`, a previous level
+ * (`source`), or the inputs of a join (`joinLeft` and `joinRight`).
+ */
 export type SqlSelectArgs = {
-    /** The previous level, which the emitter writes as a CTE. Absent when reading a table. */
+    /** The previous level, read as a table name or a CTE. */
     readonly source?: IROp
     readonly filters: readonly IVOp[]
     readonly derives: Exprs
@@ -34,11 +36,10 @@ export type SqlSelectArgs = {
     /** The other relation of a semi or anti join, aliased `r`; the level's input is aliased `l`. */
     readonly existsRight?: IROp
     readonly existsOn?: IVOp
-    /** The table read, when there is no `source`. */
-    readonly table?: TablePath
     /**
-     * A relational op with no input relation that the planner does not handle itself,
-     * eg a `mem_table` or `parquet_file`. The dialect's rule for it emits the FROM item.
+     * A relational op with no relational input, such as a `from`, `mem_table` or `parquet_file`.
+     * The dialect's rule for its kind emits it as the level's FROM item, so a dialect without
+     * one cannot compile it.
      */
     readonly leaf?: IROp
     readonly limit?: number
@@ -61,7 +62,6 @@ export type SqlSelectOp = NodeOf<typeof SqlSelect>
 /** A level under construction. */
 interface Level {
     source?: SqlSelectOp
-    table?: TablePath
     leaf?: IROp
     join?: { how: JoinHow; left: SqlSelectOp; right: SqlSelectOp; on?: IVOp }
     exists?: { kind: 'semi' | 'anti'; right: SqlSelectOp; on: IVOp }
@@ -100,7 +100,6 @@ function toNode(lvl: Level): SqlSelectOp {
         args.keys = Object.fromEntries(lvl.group.keys)
         args.aggs = Object.fromEntries(lvl.group.aggs)
     }
-    if (lvl.table) args.table = lvl.table
     if (lvl.leaf) args.leaf = lvl.leaf
     if (lvl.limit !== undefined) args.limit = lvl.limit
     if (lvl.join) args.join = lvl.join.how
@@ -130,55 +129,49 @@ function hasWindow(ops: IVOp[]): boolean {
     return ops.some(op => someVOp(op, o => o.kind === 'window'))
 }
 
-const HEADS = new Set(['from', 'join', 'semi_join', 'anti_join'])
-
-/**
- * Relational ops from the head of the chain to `root`. The head is a table, a join, or a
- * leaf: an op with no `source` relation, eg a `mem_table`.
- */
-function flattenChain(root: BuiltinROp): BuiltinROp[] {
-    const out: BuiltinROp[] = []
-    let cur: BuiltinROp | undefined = root
-    while (cur) {
-        out.push(cur)
-        if (HEADS.has(cur.kind)) break
-        const source: unknown = (cur.args as { source?: unknown }).source
-        cur = isROp(source) ? (source as BuiltinROp) : undefined
-    }
-    return out.reverse()
+/** The single relational input of `op`, or `undefined` for a leaf or a join. */
+function singleInput(op: IROp): IROp | undefined {
+    const source = op.args['source']
+    return isROp(source) ? source : undefined
 }
 
-/** The first level of a chain, from its head. */
-function headLevel(head: BuiltinROp): Level {
-    const base = { filters: [], derives: [], schema: head.schema }
-    switch (head.kind) {
-        case 'from':
-            return { ...base, table: head.args.path, sourceColumns: Object.keys(head.schema) }
+/**
+ * `root` and the ops before it that each read a single input, oldest first. The first op reads
+ * no single input: it is a leaf, or a join whose inputs are planned on their own.
+ */
+function linearRun(root: IROp): BuiltinROp[] {
+    const out: IROp[] = [root]
+    for (let input = singleInput(root); input; input = singleInput(input)) out.push(input)
+    return out.reverse() as BuiltinROp[]
+}
+
+/** The first level of a run, from its first op. `plan` plans the inputs of a join. */
+function firstLevel(first: BuiltinROp, plan: (node: IROp) => SqlSelectOp): Level {
+    const base = { filters: [], derives: [], schema: first.schema }
+    switch (first.kind) {
         case 'join': {
             const join: NonNullable<Level['join']> = {
-                how: head.args.how,
-                left: planSql(head.args.left),
-                right: planSql(head.args.right),
+                how: first.args.how,
+                left: plan(first.args.left),
+                right: plan(first.args.right),
             }
-            if (head.args.on) join.on = head.args.on
-            return { ...base, join, select: Object.entries(head.args.outputs), sourceColumns: [] }
+            if (first.args.on) join.on = first.args.on
+            return { ...base, join, select: Object.entries(first.args.outputs), sourceColumns: [] }
         }
         case 'semi_join':
         case 'anti_join':
             return {
                 ...base,
-                source: planSql(head.args.left),
+                source: plan(first.args.left),
                 exists: {
-                    kind: head.kind === 'semi_join' ? 'semi' : 'anti',
-                    right: planSql(head.args.right),
-                    on: head.args.on,
+                    kind: first.kind === 'semi_join' ? 'semi' : 'anti',
+                    right: plan(first.args.right),
+                    on: first.args.on,
                 },
-                sourceColumns: Object.keys(head.schema),
+                sourceColumns: Object.keys(first.schema),
             }
         default:
-            // A leaf the planner knows nothing about: the dialect's rule for it emits the
-            // FROM item, and a dialect without one cannot compile it.
-            return { ...base, leaf: head, sourceColumns: Object.keys(head.schema) }
+            return { ...base, leaf: first, sourceColumns: Object.keys(first.schema) }
     }
 }
 
@@ -191,12 +184,31 @@ function computesWindow(level: Level): boolean {
 }
 
 /**
- * Merge a chain of relational ops into SELECT levels. An op starts a new level when SQL
- * cannot express it in the current one, eg a filter after a group or a limit.
+ * Plan the relational ops under `root` into SELECT levels.
+ *
+ * The ops form a DAG: a leaf reads no relation, most ops read one (`source`), and a join reads two.
+ * Each run of single-input ops is merged into as few levels as SQL allows; an op starts a new level
+ * when SQL cannot express it in the current one, eg a filter after a group or a limit. The inputs of
+ * a join are planned the same way. A node reached twice, as in a self-join, is planned once, so the
+ * emitter writes it as one CTE.
  */
 export function planSql(root: IROp): SqlSelectOp {
-    const chain = flattenChain(root as BuiltinROp)
-    let cur: Level = headLevel(chain[0]!)
+    const planned = new Map<IROp, SqlSelectOp>()
+    const plan = (node: IROp): SqlSelectOp => {
+        let out = planned.get(node)
+        if (out === undefined) {
+            out = planRun(node, plan)
+            planned.set(node, out)
+        }
+        return out
+    }
+    return plan(root)
+}
+
+/** Plan the run of single-input ops that ends at `root`. */
+function planRun(root: IROp, plan: (node: IROp) => SqlSelectOp): SqlSelectOp {
+    const run = linearRun(root)
+    let cur: Level = firstLevel(run[0]!, plan)
     /** Close the current level and start one that reads it. */
     const close = (sourceSchema: Schema): void => {
         cur = {
@@ -207,17 +219,8 @@ export function planSql(root: IROp): SqlSelectOp {
             schema: sourceSchema,
         }
     }
-    for (const op of chain.slice(1)) {
+    for (const op of run.slice(1)) {
         switch (op.kind) {
-            case 'from':
-            case 'unbound':
-            case 'mem_table':
-            case 'csv_file':
-            case 'parquet_file':
-            case 'join':
-            case 'semi_join':
-            case 'anti_join':
-                throw new Error(`${op.kind} must begin a chain`)
             case 'filter': {
                 // WHERE runs before the SELECT list and before LIMIT, so it cannot follow
                 // a group, an explicit select, a limit, or read a column derived at this level.
@@ -290,8 +293,8 @@ export function planSql(root: IROp): SqlSelectOp {
     return toNode(cur)
 }
 
+// `from` and the other leaves are not here: each dialect has a rule for the leaves it can read.
 const RELATIONAL_KINDS = [
-    'from',
     'join',
     'semi_join',
     'anti_join',

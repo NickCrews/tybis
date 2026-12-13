@@ -87,6 +87,14 @@ describe('ty.replace()', () => {
         expect(half.args.right).toBe(b._op)
     })
 
+    it('replaces a placeholder that both sides of a self-join read with one shared node', () => {
+        const a = ty.relation({ id: 'int32' })
+        const filtered = a.filter(r => r.id.gt(0))
+        const j = filtered.join(filtered, (l, r) => l.id.eq(r.id))
+        const replaced = ty.replace(j, [[a, ty.memTable([{ id: 1 }], a.schema)]])._op as JoinOp
+        expect(replaced.args.left).toBe(replaced.args.right)
+    })
+
     it('replaces a placeholder inside a scalar subquery', () => {
         const limits = ty.relation({ max_age: 'int32' })
         const q = people.filter(r => r.age.le(limits.agg(r => ({ m: r.max_age.max() })).asScalar()))

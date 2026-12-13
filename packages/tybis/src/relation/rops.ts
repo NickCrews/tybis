@@ -212,7 +212,7 @@ export const AntiJoin = defineROp({
 })
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 
-/** Ops that start a chain: they produce rows without reading another relation. */
+/** The leaves of a query: ops that produce rows without reading another relation. */
 export type SourceROp = FromOp | UnboundOp | MemTableOp | CsvFileOp | ParquetFileOp
 
 export type BuiltinROp =

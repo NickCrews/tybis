@@ -7,6 +7,7 @@ import {
     type Ctx,
     type DataType,
     type Schema,
+    type TablePath,
     type IVOp,
     type KindsOf,
     type NodeOf,
@@ -94,18 +95,23 @@ const JOIN_KEYWORD = {
 /** The aliases of the two inputs of a join, which side-tagged column references use. */
 const JOIN_ALIAS = { left: 'l', right: 'r' } as const
 
-/** Whether `level` only reads a table, so it can be referenced by the table's name. */
-function isBareTable(level: SqlSelectOp): boolean {
+/** A table path as a quoted, dot-separated name. */
+function tableName(path: TablePath, c: SqlCtx): string {
+    return path.map(part => c.target.quoteIdent(part)).join('.')
+}
+
+/** The table that `level` reads and does nothing else to, which can be referenced by its name. */
+function bareTable(level: SqlSelectOp): TablePath | undefined {
     const { args } = level
-    return (
-        args.table !== undefined &&
+    const isBare =
+        args.leaf?.kind === 'from' &&
         args.filters.length === 0 &&
         Object.keys(args.derives).length === 0 &&
         !args.select &&
         !args.keys &&
         args.sort.length === 0 &&
         args.limit === undefined
-    )
+    return isBare ? (args.leaf!.args['path'] as TablePath) : undefined
 }
 
 /** The inputs of `level` that are SELECTs of their own. */
@@ -130,10 +136,10 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
         from = `${ref(args.source as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
     } else if (args.source) {
         from = ref(args.source as SqlSelectOp)
-    } else if (args.leaf) {
-        from = f`${c.compile(args.leaf)} AS ${[SOURCE_ALIAS]}`
     } else {
-        from = args.table!.map(part => c.target.quoteIdent(part)).join('.')
+        // A table is read by its name; any other leaf, such as a subquery, needs an alias.
+        const leaf = args.leaf!
+        from = leaf.kind === 'from' ? c.compile(leaf) : f`${c.compile(leaf)} AS ${[SOURCE_ALIAS]}`
     }
     const aliased = (exprs: { readonly [name: string]: IVOp }): Sql[] =>
         Object.entries(exprs).map(([name, op]) => aliasIfNeeded(c.compile(op), name, c))
@@ -189,23 +195,22 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
 }
 
 /**
- * A tree of SELECTs as one statement: every input that is not a bare table becomes a CTE,
- * named in the order it is emitted.
+ * A DAG of SELECTs as one statement: every input that is not a bare table becomes a CTE,
+ * named in the order it is emitted. An input read twice is emitted once.
  */
 function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
     const names = new Map<SqlSelectOp, string>()
     const ctes: Sql[] = []
     const ref = (input: SqlSelectOp): string => {
-        if (isBareTable(input)) {
-            return input.args.table!.map(part => c.target.quoteIdent(part)).join('.')
-        }
+        const table = bareTable(input)
+        if (table) return tableName(table, c)
         const name = names.get(input)
         if (name === undefined) throw new Error('An input was referenced before it was emitted')
         return name
     }
     const visit = (level: SqlSelectOp): void => {
         for (const input of inputsOf(level)) {
-            if (names.has(input) || isBareTable(input)) continue
+            if (names.has(input) || bareTable(input)) continue
             visit(input)
             const name = `_cte_${names.size}`
             names.set(input, name)
@@ -217,7 +222,7 @@ function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
     return ctes.length === 0 ? tail : f`WITH ${joinSql(ctes, ', ')} ${tail}`
 }
 
-/** The alias of a FROM item that a leaf rule emits, such as a `mem_table`'s subquery. */
+/** The alias of a leaf that is not a table, such as a `mem_table`'s subquery, in a FROM clause. */
 export const SOURCE_ALIAS = '_src'
 
 /**
@@ -316,6 +321,7 @@ export function duckdbReadParquet(path: string, schema: Schema): string {
 /** Rules shared by every SQL dialect. */
 export const ANSI_RULES = [
     sqlKit.on(SqlSelect, emitSelect),
+    sqlKit.on(ops.From, (op, c) => [tableName(op.args.path, c)]),
     sqlKit.on(ops.MemTable, emitMemTable),
     sqlKit.on(ops.ColRef, (op, c) => {
         const col = c.target.quoteIdent(op.args.name)

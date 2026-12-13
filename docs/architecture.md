@@ -68,6 +68,23 @@ and flags that the relation methods read, such as `aggregate` (valid in `agg()` 
 The core ops are exported as `ops` from `tybis`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
 
+### The shape of a query
+
+The nodes of a query form a directed acyclic graph. Relational ops come in three shapes:
+
+- **Leaves** read no relation. They are the sources of [dataframe-api.md](./dataframe-api.md#sources):
+  `from` (a table), `unbound` (a `relation()` placeholder), `mem_table`, `csv_file` and `parquet_file`.
+- **Single-input ops** read one relation, in `args.source`: `filter`, `derive`, `select`, `group`,
+  `sort` and `take`. A method chain builds a run of these.
+- **Joins** read two, in `args.left` and `args.right`: `join`, `semi_join` and `anti_join`.
+
+Value ops can hold a relation too: `scalar_subquery` and `in_subquery` hold one in `args.relation`.
+
+A node can be reached along more than one path. In `t.join(t, ...)`, both sides are the same node.
+Code that rewrites or plans a query keys on node identity, so sharing survives it: `replace()` rebuilds
+each node once, and the SQL planner writes a shared input as one CTE. `JSON.stringify` writes a shared node
+once per path, so a query read back from JSON is a tree with the sharing lost.
+
 ## Dataframe API
 
 Sources: [`packages/tybis/src/value`](../packages/tybis/src/value) and
@@ -153,14 +170,21 @@ Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
 - `sqlKit` is the rule kit for SQL. Rules return `Sql`, an array of string fragments and `Param`s, so
   parameters travel with their fragment; `finish` (`finalize`) numbers them for the target's placeholder style.
 - `ANSI_RULES` cover every core value op; a type-level assertion next to the list fails if a core op has no rule.
-- `sqlPlanner` is a lowering that merges chains of relational ops into `sql_select` nodes, one per
-  SELECT level, starting a new level when SQL cannot express an op in the current one (a filter after
-  a group, a window after a limit, and so on). Non-table inputs become CTEs in one `WITH`.
-  A chain may start at a source op other than `from`, such as `mem_table` or `parquet_file`: the planner
-  keeps it as the level's `leaf` arg, and the dialect's rule for it emits the FROM item. Only `duckdbSql`
-  has rules for `csv_file` and `parquet_file`, so the other dialects reject them by their tokens.
-- `SqlTarget.castType` names the type a `mem_table` column is cast to, since its literals only say a
-  value is a string, a number or NULL. SQLite has none: its literals already have the right storage class.
+- `sqlPlanner` is a lowering that turns the relational DAG into `sql_select` nodes, one per SELECT level.
+  From the root, it follows `source` back through single-input ops to a leaf or a join, and merges that
+  run into as few levels as SQL allows. An op starts a new level when SQL cannot express it in the current
+  one: a filter after a group, a window after a limit, and so on. A join's inputs are planned the same
+  way, and a node reached twice is planned once.
+- A level reads a leaf, a previous level, or the two inputs of a join; a semi or anti join reads its left
+  input as the previous level and its right one in `EXISTS`. The emitter writes every
+  input level that is not a bare table as a CTE, all in one `WITH`, and reads a shared one from both places.
+- A leaf stays a node in the level's `leaf` arg, and the dialect's rule for its kind emits it as the FROM
+  item. `ANSI_RULES` cover `from` (a quoted table name) and `mem_table`; only `duckdbSql` adds `csv_file`
+  and `parquet_file`; no dialect has `unbound`. So a dialect rejects a leaf it cannot read by its token,
+  like any other op.
+- `SqlTarget.castType` names the type each `mem_table` column is cast to, since a literal only says
+  whether a value is a string, a number or NULL. SQLite's target has no `castType`: its literals already
+  have the right storage class, and it has no date or time types to cast to.
 - `sqlDialect(name, target, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
   `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql` are built this way.
 - `RawSql` (`sql(text, dtype, dshape)`) is an op only the SQL compilers handle.
@@ -169,9 +193,14 @@ Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
 
 Source: [`packages/prql-compiler/src`](../packages/prql-compiler/src).
 
-`prqlCompiler` is built from `PRQL_RULES` with `prqlKit`. It has no rules for semi and anti joins or
-subqueries, so `toPrql` of a relation that uses one is a type error. It reads `csv_file` and `parquet_file` through
-DuckDB's `read_csv` and `read_parquet` in an s-string, so the PRQL it emits for those runs only on DuckDB.
+`prqlCompiler` is built from `PRQL_RULES` with `prqlKit`, with no lowering: a PRQL pipeline is
+already a run of single-input steps. A join's inputs are written inline as parenthesized pipelines, so a
+shared input is written once per side.
+
+It has no rules for semi and anti joins, subqueries or `unbound`, so `toPrql` of a relation that uses one
+is a type error. A `mem_table` becomes a relation literal, `from [{...}, ...]`. `csv_file` and
+`parquet_file` call DuckDB's `read_csv` and `read_parquet` in an s-string, since PRQL's own functions take
+no schema, so the PRQL emitted for them runs only on DuckDB.
 
 ## Extending
 

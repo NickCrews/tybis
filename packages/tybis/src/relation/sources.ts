@@ -67,8 +67,8 @@ type CheckedReplacements<P extends readonly Replacement[]> = {
  *
  * Typically `old` is a placeholder made by {@link relation}, and `new` says where its rows
  * come from. Any relation can be replaced, eg a table can be swapped for a {@link memTable}
- * in tests. Relations are matched by identity, not by structure, anywhere in `rel`:
- * both sides of a join and inside subqueries.
+ * in tests. Relations are matched by identity, not by structure, wherever they appear in `rel`:
+ * on either side of a join, inside a subquery, or in several places at once.
  *
  * Each `new` must have the same column names and dtypes as its `old`.
  * Throws if an `old` is not used in `rel`, or is given twice. `rel` is unchanged.
@@ -112,8 +112,9 @@ export function replace<S extends Schema, R extends string, const P extends read
 }
 
 /**
- * Rebuild `node` with every node below it that `swap` returns a replacement for replaced.
- * A node whose args are unchanged is returned as is, so unchanged subtrees keep their identity.
+ * Rebuild `node`, replacing each node reachable from it that `swap` returns a replacement for.
+ * Each node is visited once, so a node reached along several paths stays one shared node, and a
+ * node with nothing replaced below it is returned as is.
  */
 function rewrite(node: Node, swap: (node: Node) => Node | undefined): Node {
     const memo = new Map<Node, Node>()
