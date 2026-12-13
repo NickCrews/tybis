@@ -1,11 +1,43 @@
-import { ops } from '@tybis/core'
+import { ops, type DataType } from '@tybis/core'
 import { sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
+
+/**
+ * The MySQL type for a dtype in `CAST`, which takes fewer type names than a column declaration:
+ * eg `SIGNED`, not `BIGINT`.
+ */
+function mysqlCompileDtype(dtype: DataType): string {
+    switch (dtype.typecode) {
+        case 'string':
+        case 'uuid':
+            return 'CHAR'
+        case 'int':
+        // TRUE and FALSE are the integers 1 and 0.
+        case 'boolean':
+            return 'SIGNED'
+        case 'float':
+            return dtype.size === 64 ? 'DOUBLE' : 'FLOAT'
+        case 'date':
+            return 'DATE'
+        case 'time':
+            return 'TIME(6)'
+        case 'timestamp':
+            return 'DATETIME(6)'
+        case 'interval':
+        case 'null':
+        case 'custom':
+            throw new Error(`MySQL has no type for the ${dtype.typecode} dtype`)
+    }
+}
 
 /** Compiles to MySQL: backtick-quoted identifiers and `?` placeholders. */
 export const mysqlSql = sqlDialect(
     'mysql',
-    { placeholder: () => '?', quoteIdent: name => `\`${name.replace(/`/g, '``')}\`` },
+    {
+        placeholder: () => '?',
+        quoteIdent: name => `\`${name.replace(/`/g, '``')}\``,
+        compileDtype: mysqlCompileDtype,
+    },
     [
         sqlKit.on(
             ops.Contains,

@@ -1,5 +1,15 @@
 // The dataframe API: typed builders over the IR.
-export { Relation, table } from './dataframe/relation/index.js'
+export {
+    Relation,
+    table,
+    relation,
+    replace,
+    canonicalIds,
+    memTable,
+    csvFile,
+    parquetFile,
+    type Replacement,
+} from './dataframe/relation/index.js'
 export type {
     JoinKey,
     JoinSchema,
@@ -9,8 +19,27 @@ export type {
     SuffixClash,
 } from './dataframe/relation/join.js'
 // The IR, data types and compilers (src/ir). Nothing in it depends on the dataframe API.
-export { type TablePath, type BuiltinROp, type JoinHow } from './ir/ops/relation.js'
-export { schema, type Schema, type InferSchema } from './ir/schema.js'
+export {
+    type TablePath,
+    type BuiltinROp,
+    type JoinHow,
+    type SourceROp,
+    type CsvOptions,
+    type ParquetOptions,
+    type BackendOptions,
+    type BackendOptionValue,
+    unboundRelation,
+} from './ir/ops/relation.js'
+export { schema, schemaEquals, describeSchema, type Schema, type InferSchema } from './ir/schema.js'
+export { replaceROps, canonicalizeIds, rewrite } from './ir/replace.js'
+export {
+    type MemTableArgs,
+    type MemTableDefinition,
+    type MemTableData,
+    type MemTableRows,
+    type MemTableColumns,
+    type InferSchemaFromJs,
+} from './ir/ops/memtable.js'
 export {
     supports,
     compile,

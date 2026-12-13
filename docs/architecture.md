@@ -17,7 +17,8 @@ machinery are in `ir/`, and the user API is in `dataframe/`. The dataframe API i
 
 The IR and the compilers are the core of the library. They are what let a query be stored,
 inspected and rewritten, a new op ship with its own rules, and a new target be a list of rules.
-The dataframe API is a typed front end that builds the IR.
+The dataframe API is a typed front end that builds the IR: its functions check and convert
+their arguments' types, and leave validation and query rewriting to `ir/`.
 
 That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
 same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
@@ -72,6 +73,31 @@ and flags that the relation methods read, such as `aggregate` (valid in `agg()` 
 
 The core ops are defined in `ir/ops/` and exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
+
+### The shape of a query
+
+The nodes of a query form a directed acyclic graph. Relational ops come in three shapes:
+
+- **Leaves** read no relation. They are the sources of [dataframe-api.md](./dataframe-api.md#sources):
+  `from` (a table), `unbound_relation` (a `relation()` placeholder), `mem_table`, `csv_file` and `parquet_file`.
+- **Single-input ops** read one relation, in `args.source`: `filter`, `derive`, `select`, `group`,
+  `sort` and `take`. A method chain builds a run of these.
+- **Joins** read two, in `args.left` and `args.right`: `join`, `semi_join` and `anti_join`.
+
+Value ops can hold a relation too: `scalar_subquery` and `in_subquery` hold one in `args.relation`.
+
+A node can be reached along more than one path. In `t.join(t, ...)`, both sides are the same node.
+Code that rewrites or plans a query visits each node once, so sharing survives it: `rewrite()` in
+`ir/replace.ts`, which `replace()` and `canonicalIds()` use, rebuilds each node once, and the SQL planner writes a shared input as one CTE. `JSON.stringify` writes a shared node
+once per path, so a query read back from JSON is a tree with the sharing lost.
+
+Identity that must survive JSON is stored in args instead. A placeholder's `id` is a random UUID, and a
+table's `path` names it, so `replace()` finds both in a copy of a query. `canonicalIds()` renumbers
+placeholder ids `$0`, `$1`, ... so that two queries built the same way have the same JSON. Both are thin
+wrappers over IR functions, `replaceROps()` and `canonicalizeIds()`, which take and return ops.
+Likewise `relation()` calls `unboundRelation()`, which makes the random id, and `memTable()` calls
+`MemTable.make()` (in `ir/ops/memtable.ts`). `MemTable.make()` takes either its stored args, one literal
+op per cell, or `{ data, schema? }` with rows or columns of JS values, which it checks and converts.
 
 ## Dataframe API
 
@@ -154,12 +180,33 @@ compile(expr, reprCompiler)
 
 Source: [`packages/sql/src`](../packages/sql/src).
 
-- `sqlKit` is the rule kit for SQL. Its options are a `SqlSyntax`: identifier quoting and the placeholder style. Rules return `Sql`, an array of string fragments and `Param`s, so
-  parameters travel with their fragment; `finish` (`finalize`) numbers them for the dialect's placeholder style.
+- `sqlKit` is the rule kit for SQL. Its options are a `SqlSyntax`: the placeholder style, identifier
+  quoting, and `compileDtype`, the dialect's type for a dtype as written in `CAST(x AS <type>)`. Rules
+  return `Sql`, an array of string fragments and `Param`s, so parameters travel with their fragment;
+  `finish` (`finalize`) numbers them for the dialect's placeholder style.
 - `ANSI_RULES` cover every core value op; a type-level assertion next to the list fails if a core op has no rule.
-- `sqlPlanner` is a lowering that merges chains of relational ops into `sql_select` nodes, one per
-  SELECT level, starting a new level when SQL cannot express an op in the current one (a filter after
-  a group, a window after a limit, and so on). Non-table inputs become CTEs in one `WITH`.
+- `sqlPlanner` is a lowering that turns the relational DAG into `sql_select` nodes, one per SELECT level.
+  From the root, it follows `source` back through single-input ops to a leaf or a join, and merges that
+  run into as few levels as SQL allows. An op starts a new level when SQL cannot express it in the current
+  one: a filter after a group, a window after a limit, and so on. A join's inputs are planned the same
+  way, and a node reached twice is planned once.
+- A level's `input` arg says where it reads its rows from, as one of four kinds, and the emitter has one
+  implementation of the same interface for each: the levels it reads, and its FROM clause.
+    - `leaf`: a source op, which the dialect's rule for its kind emits. `ANSI_RULES` cover `from` (a quoted
+      table name) and `mem_table`; only `duckdbSql` adds `csv_file` and `parquet_file`; no dialect has
+      `unbound_relation`. So a dialect rejects a leaf it cannot read by its token, like any other op.
+    - `level`: the previous level.
+    - `join`: two levels, aliased `l` and `r`, joined `ON` a predicate.
+    - `exists`: a semi or anti join, which reads its left level and adds `[NOT] EXISTS (...)` on its right
+      one to the WHERE clause.
+
+    The emitter writes every level that another reads as a CTE, all in one `WITH`, unless it is a bare
+    table, and reads a shared one from both places.
+
+- A `mem_table` is a `UNION ALL` of literal rows, with each column cast to `compileDtype` of its dtype,
+  since a literal only says whether a value is a string, a number or NULL. `ANSI_SYNTAX` has the standard
+  types, which Postgres uses; DuckDB, MySQL (whose `CAST` takes fewer names, eg `SIGNED`) and SQLite (its
+  storage classes, eg `TEXT` for dates) have their own.
 - `sqlDialect(name, syntax, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
   `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql` are built this way.
 - `RawSql` (`sql(text, dtype, dshape)`) is an op only the SQL compilers handle.
@@ -168,8 +215,14 @@ Source: [`packages/sql/src`](../packages/sql/src).
 
 Source: [`packages/prql/src`](../packages/prql/src).
 
-`prqlCompiler` is built from `PRQL_RULES` with `prqlKit`. It has no rules for semi and anti joins or
-subqueries, so `toPrql` of a relation that uses one is a type error.
+`prqlCompiler` is built from `PRQL_RULES` with `prqlKit`, with no lowering: a PRQL pipeline is
+already a run of single-input steps. A join's inputs are written inline as parenthesized pipelines, so a
+shared input is written once per side.
+
+It has no rules for semi and anti joins, subqueries or `unbound_relation`, so `toPrql` of a relation that uses one
+is a type error. A `mem_table` becomes a relation literal, `from [{...}, ...]`. `csv_file` and
+`parquet_file` call DuckDB's `read_csv` and `read_parquet` in an s-string, since PRQL's own functions take
+no schema, so the PRQL emitted for them runs only on DuckDB.
 
 ## Extending
 

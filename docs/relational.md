@@ -109,7 +109,8 @@ this out.
 
 **SQL.** The planner (a lowering in the SQL compilers) turns relational ops into `sql_select` nodes.
 A join starts a new query level. Each input that is a bare table is referenced by name; any
-other input is planned into its own CTE. The inputs are aliased `"l"` and `"r"`, side-tagged references
+other input is planned into its own CTE. An input that both sides read, as in `paid.join(paid, ...)`,
+is one CTE read twice. The inputs are aliased `"l"` and `"r"`, side-tagged references
 compile to `"l"."col"` / `"r"."col"`, and the level's SELECT list is the join's `outputs`:
 
 ```sql
@@ -143,8 +144,8 @@ A relation used as a value must be **provably one column and at most one row**:
     method's 'this' of type 'Relation<{ 'asScalar() needs a relation with exactly one column': DataType; }, any>'.
     ```
 
-- _At most one row_ is checked when `asScalar()` is called, by walking the op chain: the relation must
-  reach a whole-relation `agg()` (a `group` with no keys) or a `take(n)` with `n <= 1`, through ops that
+- _At most one row_ is checked when `asScalar()` is called, by walking back from the relation through its
+  inputs (the left input of a semi or anti join): it must reach a whole-relation `agg()` (a `group` with no keys) or a `take(n)` with `n <= 1`, through ops that
   do not add rows (filter, sort, derive, select, group, semi/anti join). Otherwise:
   `asScalar() needs a relation with at most one row: end it with agg() or take(1)`.
 
@@ -305,9 +306,10 @@ final result by that key; an earlier `sort()` in the pipeline is lost.
 
 ## How it fits the op-compilation architecture
 
-- **Relational ops with two relational children.** `join` has `left` and `right`. The SQL planner plans
-  each input recursively into a `sql_select`; the emitter names every input that is not a bare table as a
-  CTE, in one `WITH` shared across the whole statement.
+- **Relational ops with two relational children.** `join` has `left` and `right`, so a query is a DAG
+  of relational ops, not a chain. The SQL planner plans each input recursively into a `sql_select`, once
+  per node; the emitter names every input that is not a bare table as a CTE, in one `WITH` shared across
+  the whole statement.
 - **Value ops that hold relations.** `scalar_subquery` and `in_subquery` hold a relational node. Their SQL
   rules plan and compile it with the same compiler. Tree walkers do not treat the held relation as part of
   the enclosing scope.

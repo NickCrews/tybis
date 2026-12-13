@@ -5,20 +5,28 @@ import {
     type AnyOpDef,
     type BuiltinVOp,
     type Ctx,
+    type DataType,
+    type TablePath,
     type IVOp,
     type KindsOf,
+    type NodeOf,
     type Rule,
 } from '@tybis/core'
 import { RawSql } from './ops.js'
-import { SqlSelect, planSql, sqlPlanner, type SqlSelectOp } from './plan.js'
+import { SqlSelect, planSql, sqlPlanner, type LevelInput, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'
 
-/** What SQL rules may depend on besides the op: identifier quoting and parameter placeholders. */
+/** What SQL rules may depend on besides the op: placeholders, identifier quoting and type names. */
 export interface SqlSyntax {
     /** The placeholder for the `n`th parameter, counting from 1: `$1` or `?`. */
     readonly placeholder: (n: number) => string
     /** Quote an identifier: `"name"` or `` `name` ``. */
     readonly quoteIdent: (name: string) => string
+    /**
+     * The dialect's type for `dtype`, as written in `CAST(x AS <type>)`, eg `DOUBLE PRECISION`.
+     * Throws for a dtype the dialect has no type for.
+     */
+    readonly compileDtype: (dtype: DataType) => string
 }
 
 /** Resolve the parameters of `sql` into the syntax's placeholders. */
@@ -51,9 +59,38 @@ export function finalize(sql: Sql, syntax: SqlSyntax): CompiledQuery {
 export const sqlKit = ruleKit<Sql, SqlSyntax, CompiledQuery>(finalize)
 
 /** ANSI quoting with `$n` placeholders. */
+/** The standard SQL type for a dtype. */
+export function ansiCompileDtype(dtype: DataType): string {
+    switch (dtype.typecode) {
+        case 'string':
+            return 'VARCHAR'
+        case 'boolean':
+            return 'BOOLEAN'
+        case 'int':
+            // Standard SQL has no 1-byte integer, so int8 widens to SMALLINT.
+            return { 8: 'SMALLINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
+        case 'float':
+            return dtype.size === 64 ? 'DOUBLE PRECISION' : 'REAL'
+        case 'date':
+            return 'DATE'
+        case 'time':
+            return 'TIME'
+        case 'timestamp':
+            return 'TIMESTAMP'
+        case 'interval':
+            return 'INTERVAL'
+        case 'uuid':
+            return 'UUID'
+        case 'null':
+        case 'custom':
+            throw new Error(`SQL has no type for the ${dtype.typecode} dtype`)
+    }
+}
+
 export const ANSI_SYNTAX: SqlSyntax = {
     placeholder: n => `$${n}`,
     quoteIdent: name => `"${name.replace(/"/g, '""')}"`,
+    compileDtype: ansiCompileDtype,
 }
 
 type SqlCtx = Ctx<Sql, SqlSyntax>
@@ -86,45 +123,81 @@ const JOIN_KEYWORD = {
 /** The aliases of the two inputs of a join, which side-tagged column references use. */
 const JOIN_ALIAS = { left: 'l', right: 'r' } as const
 
-/** Whether `level` only reads a table, so it can be referenced by the table's name. */
-function isBareTable(level: SqlSelectOp): boolean {
+/** A table path as a quoted, dot-separated name. */
+function tableName(path: TablePath, c: SqlCtx): string {
+    return path.map(part => c.options.quoteIdent(part)).join('.')
+}
+
+/** The table that `level` reads and does nothing else to, which can be referenced by its name. */
+function bareTable(level: SqlSelectOp): TablePath | undefined {
     const { args } = level
-    return (
-        args.table !== undefined &&
+    if (args.input.kind !== 'leaf' || args.input.op.kind !== 'from') return undefined
+    const isBare =
         args.filters.length === 0 &&
         Object.keys(args.derives).length === 0 &&
         !args.select &&
         !args.keys &&
         args.sort.length === 0 &&
         args.limit === undefined
-    )
+    return isBare ? (args.input.op.args['path'] as TablePath) : undefined
 }
 
-/** The inputs of `level` that are SELECTs of their own. */
-function inputsOf(level: SqlSelectOp): SqlSelectOp[] {
-    const { args } = level
-    return [args.source, args.joinLeft, args.joinRight, args.existsRight].filter(
-        (x): x is SqlSelectOp => x !== undefined,
-    )
+/** Names a level that another level reads: a table, or the CTE it was emitted as. */
+type Ref = (level: SqlSelectOp) => string
+
+/** How the SQL emitter handles one kind of {@link LevelInput}. */
+interface InputEmitter<I extends LevelInput> {
+    /** The levels it reads, which the statement emits first. */
+    readonly levels: (input: I) => SqlSelectOp[]
+    /** Its FROM clause, and a condition the level's WHERE must include. */
+    readonly emit: (input: I, ref: Ref, c: SqlCtx) => { from: Sql; where?: Sql }
+}
+
+type InputOf<K extends LevelInput['kind']> = Extract<LevelInput, { kind: K }>
+
+const INPUT_EMITTERS: { [K in LevelInput['kind']]: InputEmitter<InputOf<K>> } = {
+    leaf: {
+        levels: () => [],
+        // A table is read by its name; any other leaf, such as a subquery, needs an alias.
+        emit: ({ op }, _ref, c) => ({
+            from: op.kind === 'from' ? c.compile(op) : f`${c.compile(op)} AS ${[SOURCE_ALIAS]}`,
+        }),
+    },
+    level: {
+        levels: ({ level }) => [level as SqlSelectOp],
+        emit: ({ level }, ref) => ({ from: [ref(level as SqlSelectOp)] }),
+    },
+    join: {
+        levels: ({ left, right }) => [left as SqlSelectOp, right as SqlSelectOp],
+        emit: ({ how, left, right, on }, ref, c) => {
+            const alias = c.options.quoteIdent
+            const l = `${ref(left as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
+            const r = `${ref(right as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
+            const joined = `${l} ${JOIN_KEYWORD[how]} ${r}`
+            return { from: on ? f`${[joined]} ON ${c.compile(on)}` : [joined] }
+        },
+    },
+    exists: {
+        levels: ({ left, right }) => [left as SqlSelectOp, right as SqlSelectOp],
+        emit: ({ anti, left, right, on }, ref, c) => {
+            const alias = c.options.quoteIdent
+            const r = `${ref(right as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
+            return {
+                from: [`${ref(left as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`],
+                where: f`${[anti ? 'NOT ' : '']}EXISTS (SELECT 1 FROM ${[r]} WHERE ${c.compile(on)})`,
+            }
+        },
+    },
+}
+
+function inputEmitter(input: LevelInput): InputEmitter<LevelInput> {
+    return INPUT_EMITTERS[input.kind] as InputEmitter<LevelInput>
 }
 
 /** One SELECT statement; `ref` names an input: a table, or the CTE it was emitted as. */
-function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: SqlCtx): Sql {
+function emitLevel(level: SqlSelectOp, ref: Ref, c: SqlCtx): Sql {
     const { args } = level
-    const alias = (a: string) => c.options.quoteIdent(a)
-    let from: string | Sql
-    if (args.join) {
-        const l = `${ref(args.joinLeft as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
-        const r = `${ref(args.joinRight as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
-        const joined = `${l} ${JOIN_KEYWORD[args.join]} ${r}`
-        from = args.joinOn ? f`${[joined]} ON ${c.compile(args.joinOn)}` : [joined]
-    } else if (args.exists) {
-        from = `${ref(args.source as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
-    } else if (args.source) {
-        from = ref(args.source as SqlSelectOp)
-    } else {
-        from = args.table!.map(part => c.options.quoteIdent(part)).join('.')
-    }
+    const input = inputEmitter(args.input).emit(args.input, ref, c)
     const aliased = (exprs: { readonly [name: string]: IVOp }): Sql[] =>
         Object.entries(exprs).map(([name, op]) => aliasIfNeeded(c.compile(op), name, c))
 
@@ -145,15 +218,9 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
         projection = ['*']
     }
 
-    const parts: Sql[] = [f`SELECT ${projection} FROM ${typeof from === 'string' ? [from] : from}`]
+    const parts: Sql[] = [f`SELECT ${projection} FROM ${input.from}`]
     const conds = args.filters.map(cond => c.compile(cond))
-    if (args.exists) {
-        const right = `${ref(args.existsRight as SqlSelectOp)} AS ${alias(JOIN_ALIAS.right)}`
-        const not = args.exists === 'anti' ? 'NOT ' : ''
-        conds.unshift(
-            f`${[not]}EXISTS (SELECT 1 FROM ${[right]} WHERE ${c.compile(args.existsOn as IVOp)})`,
-        )
-    }
+    if (input.where) conds.unshift(input.where)
     if (conds.length > 0) {
         const wrapped = conds.length === 1 ? conds : conds.map(paren)
         parts.push(f` WHERE ${joinSql(wrapped, ' AND ')}`)
@@ -179,23 +246,22 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
 }
 
 /**
- * A tree of SELECTs as one statement: every input that is not a bare table becomes a CTE,
- * named in the order it is emitted.
+ * A DAG of SELECTs as one statement: every input that is not a bare table becomes a CTE,
+ * named in the order it is emitted. An input read twice is emitted once.
  */
 function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
     const names = new Map<SqlSelectOp, string>()
     const ctes: Sql[] = []
     const ref = (input: SqlSelectOp): string => {
-        if (isBareTable(input)) {
-            return input.args.table!.map(part => c.options.quoteIdent(part)).join('.')
-        }
+        const table = bareTable(input)
+        if (table) return tableName(table, c)
         const name = names.get(input)
         if (name === undefined) throw new Error('An input was referenced before it was emitted')
         return name
     }
     const visit = (level: SqlSelectOp): void => {
-        for (const input of inputsOf(level)) {
-            if (names.has(input) || isBareTable(input)) continue
+        for (const input of inputEmitter(level.args.input).levels(level.args.input)) {
+            if (names.has(input) || bareTable(input)) continue
             visit(input)
             const name = `_cte_${names.size}`
             names.set(input, name)
@@ -207,9 +273,54 @@ function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
     return ctes.length === 0 ? tail : f`WITH ${joinSql(ctes, ', ')} ${tail}`
 }
 
+/** The alias of a leaf that is not a table, such as a `mem_table`'s subquery, in a FROM clause. */
+export const SOURCE_ALIAS = '_src'
+
+/**
+ * A `mem_table` as `(SELECT ... UNION ALL SELECT ...)`, wrapped in a SELECT that casts each
+ * column to the dialect's type for its dtype, since a literal only says whether a value is a
+ * string, a number or NULL. A column of the null dtype is not cast: it has no type.
+ * The cast is outside the UNION ALL because some engines, eg DuckDB, type a UNION ALL of a
+ * DATE and a string as a string.
+ */
+function emitMemTable(op: NodeOf<typeof ops.MemTable>, c: SqlCtx): Sql {
+    const { schema, rows } = op.args
+    const columns = Object.keys(schema)
+    const quote = c.options.quoteIdent
+    let selects: Sql[]
+    if (rows.length === 0) {
+        // Zero rows that still have the right column names.
+        selects = [f`SELECT ${[columns.map(name => `NULL AS ${quote(name)}`).join(', ')]} LIMIT 0`]
+    } else {
+        selects = rows.map((row, i) => {
+            const items = row.map((cell, j) => {
+                const value = c.compile(cell)
+                // A UNION ALL takes its column names from its first SELECT.
+                return i === 0 ? f`${value} AS ${[quote(columns[j]!)]}` : value
+            })
+            return f`SELECT ${joinSql(items, ', ')}`
+        })
+    }
+    const union = f`(${joinSql(selects, ' UNION ALL ')})`
+    const items = columns.map(name => {
+        const dtype = schema[name]!
+        return dtype.typecode === 'null'
+            ? quote(name)
+            : `CAST(${quote(name)} AS ${c.options.compileDtype(dtype)}) AS ${quote(name)}`
+    })
+    return f`(SELECT ${[items.join(', ')]} FROM ${union} AS _rows)`
+}
+
+/** Quote a string as a SQL string literal, doubling single quotes. */
+export function sqlStringLiteral(value: string): string {
+    return `'${value.replace(/'/g, "''")}'`
+}
+
 /** Rules shared by every SQL dialect. */
 export const ANSI_RULES = [
     sqlKit.on(SqlSelect, emitSelect),
+    sqlKit.on(ops.From, (op, c) => [tableName(op.args.path, c)]),
+    sqlKit.on(ops.MemTable, emitMemTable),
     sqlKit.on(ops.ColRef, (op, c) => {
         const col = c.options.quoteIdent(op.args.name)
         const side = op.args.side
