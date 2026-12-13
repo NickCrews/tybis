@@ -1,8 +1,21 @@
 {
-  // Resolve the workspace packages to source so that every package is
-  // type-checked against the current code, with no build step. tsx reads
-  // these too. vitest.base.config.ts maps the same imports for vitest.
+  // Compiler options shared by core, sql, prql, examples and experiments.
+  // playground keeps its own, since it targets the browser with JSX.
   "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "lib": ["ES2022"],
+    "moduleResolution": "bundler",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    // Resolve the workspace packages to source so that every package is
+    // type-checked against the current code, with no build step. tsx reads
+    // these too. vitest.base.config.ts maps the same imports for vitest.
     "paths": {
       "@tybis/core": ["./packages/core/src/index.ts"],
       "@tybis/sql": ["./packages/sql/src/index.ts"],
