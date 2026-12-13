@@ -1,6 +1,7 @@
 import { inferDtypeFromJs, type DataType, type InferrableJsType } from '../datatype.js'
 import * as dt from '../datatype.js'
 import { defineVOp, type IVOp, type NodeOf } from '../ir.js'
+import * as arg from '../args.js'
 
 // ---------------------------------------------------------------------------
 // Literals
@@ -20,10 +21,9 @@ function ensureIntLiteralValue(value: IntoIntLiteralValue): number {
 }
 export const IntLiteral = defineVOp({
     kind: 'int_literal',
-    type: (a: { value: number; dtype: dt.DTInt }) => ({
-        dtype: a.dtype,
-        dshape: 'scalar',
-    }),
+    args: arg.object({ value: arg.int(), dtype: arg.dtype('int') }),
+    dtype: a => a.dtype,
+    dshape: 'scalar',
 })
 export type IntLiteralOp = NodeOf<typeof IntLiteral>
 
@@ -44,12 +44,13 @@ function ensureFloatLiteralValue(value: IntoFloatLiteralValue): number {
     }
     throw new Error(`Cannot convert ${typeof value} '${value}' to float literal`)
 }
+// NaN and the infinities are floats too, so a float literal's value is any number.
+const isNumber = (v: unknown): v is number => typeof v === 'number'
 export const FloatLiteral = defineVOp({
     kind: 'float_literal',
-    type: (a: { value: number; dtype: dt.DTFloat }) => ({
-        dtype: a.dtype,
-        dshape: 'scalar',
-    }),
+    args: arg.object({ value: arg.custom(isNumber, 'a number'), dtype: arg.dtype('float') }),
+    dtype: a => a.dtype,
+    dshape: 'scalar',
 })
 export type FloatLiteralOp = NodeOf<typeof FloatLiteral>
 
@@ -69,7 +70,9 @@ function ensureStringLiteralValue(value: IntoStringLiteralValue): string {
 }
 export const StringLiteral = defineVOp({
     kind: 'string_literal',
-    type: (_a: { value: string }) => ({ dtype: dt.DTString(), dshape: 'scalar' }),
+    args: arg.object({ value: arg.string() }),
+    dtype: dt.DTString(),
+    dshape: 'scalar',
 })
 export type StringLiteralOp = NodeOf<typeof StringLiteral>
 
@@ -91,13 +94,17 @@ function ensureBooleanLiteralValue(value: IntoBooleanLiteralValue): boolean {
 }
 export const BooleanLiteral = defineVOp({
     kind: 'boolean_literal',
-    type: (_a: { value: boolean }) => ({ dtype: dt.DTBoolean(), dshape: 'scalar' }),
+    args: arg.object({ value: arg.boolean() }),
+    dtype: dt.DTBoolean(),
+    dshape: 'scalar',
 })
 export type BooleanLiteralOp = NodeOf<typeof BooleanLiteral>
 
 export const NullLiteral = defineVOp({
     kind: 'null_literal',
-    type: () => ({ dtype: dt.DTNull(), dshape: 'scalar' }),
+    args: arg.object({}),
+    dtype: dt.DTNull(),
+    dshape: 'scalar',
 })
 export type NullLiteralOp = NodeOf<typeof NullLiteral>
 
@@ -118,10 +125,9 @@ function ensureTimestampLiteralValue(value: IntoTimestampLiteralValue): Date {
 /** `value` is an ISO 8601 instant in UTC, as `Date.prototype.toISOString` gives it. */
 export const TimestampLiteral = defineVOp({
     kind: 'timestamp_literal',
-    type: (_a: { value: string }) => ({
-        dtype: dt.DTTimestamp(),
-        dshape: 'scalar',
-    }),
+    args: arg.object({ value: arg.string() }),
+    dtype: dt.DTTimestamp(),
+    dshape: 'scalar',
 })
 export type TimestampLiteralOp = NodeOf<typeof TimestampLiteral>
 
@@ -160,7 +166,9 @@ function ensureDateLiteralValue(value: IntoDateLiteralValue): string {
 /** `value` is an ISO 8601 calendar date, `YYYY-MM-DD`. */
 export const DateLiteral = defineVOp({
     kind: 'date_literal',
-    type: (_a: { value: string }) => ({ dtype: dt.DTDate(), dshape: 'scalar' }),
+    args: arg.object({ value: arg.string() }),
+    dtype: dt.DTDate(),
+    dshape: 'scalar',
 })
 export type DateLiteralOp = NodeOf<typeof DateLiteral>
 
@@ -188,7 +196,9 @@ function ensureTimeLiteralValue(value: IntoTimeLiteralValue): string {
 /** `value` is an ISO 8601 wall-clock time, `HH:MM:SS[.fffffffff]`, with no timezone and no trailing zeros in the fraction. */
 export const TimeLiteral = defineVOp({
     kind: 'time_literal',
-    type: (_a: { value: string }) => ({ dtype: dt.DTTime(), dshape: 'scalar' }),
+    args: arg.object({ value: arg.string() }),
+    dtype: dt.DTTime(),
+    dshape: 'scalar',
 })
 export type TimeLiteralOp = NodeOf<typeof TimeLiteral>
 
@@ -281,15 +291,22 @@ export function intervalFits(value: dt.IntervalValue, fields: dt.IntervalFields)
 /** An interval of `months`, `days` and `micros`; `dtype.fields` must hold every nonzero part. */
 export const IntervalLiteral = defineVOp({
     kind: 'interval_literal',
-    type: (a: dt.IntervalValue & { dtype: dt.DTInterval }) => {
+    args: arg.object({
+        months: arg.int(),
+        days: arg.int(),
+        micros: arg.int(),
+        dtype: arg.dtype('interval'),
+    }),
+    dtype: a => {
         checkIntervalValue(a)
         if (!intervalFits(a, a.dtype.fields)) {
             throw new Error(
                 `Interval {months: ${a.months}, days: ${a.days}, micros: ${a.micros}} does not fit fields '${a.dtype.fields}'`,
             )
         }
-        return { dtype: a.dtype, dshape: 'scalar' }
+        return a.dtype
     },
+    dshape: 'scalar',
 })
 export type IntervalLiteralOp = NodeOf<typeof IntervalLiteral>
 
@@ -308,7 +325,9 @@ function ensureUuidLiteralValue(value: IntoUuidLiteralValue): string {
 }
 export const UuidLiteral = defineVOp({
     kind: 'uuid_literal',
-    type: (_a: { value: string }) => ({ dtype: dt.DTUUID(), dshape: 'scalar' }),
+    args: arg.object({ value: arg.string() }),
+    dtype: dt.DTUUID(),
+    dshape: 'scalar',
 })
 export type UuidLiteralOp = NodeOf<typeof UuidLiteral>
 

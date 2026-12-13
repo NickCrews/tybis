@@ -1,6 +1,7 @@
 import {
     CORE_ROPS,
     CORE_SOURCE_ROPS,
+    arg,
     defineROp,
     withoutOps,
     isROp,
@@ -18,6 +19,7 @@ import {
     type OpKindsOf,
     type Schema,
     type JoinHow,
+    type ArgSchema,
 } from '@tybis/core'
 
 type Exprs = { readonly [name: string]: IVOp }
@@ -68,9 +70,41 @@ export type SqlSelectArgs = {
     readonly schema: Schema
 }
 
+const EXPRS = arg.record(arg.vop())
+const LEVEL_INPUT = arg.union(
+    arg.object({ kind: arg.literal('leaf'), op: arg.rop() }),
+    arg.object({ kind: arg.literal('level'), level: arg.rop() }),
+    arg.object({
+        kind: arg.literal('join'),
+        how: arg.literal('inner', 'left', 'right', 'full', 'cross'),
+        left: arg.rop(),
+        right: arg.rop(),
+        on: arg.optional(arg.vop('boolean')),
+    }),
+    arg.object({
+        kind: arg.literal('exists'),
+        anti: arg.boolean(),
+        left: arg.rop(),
+        right: arg.rop(),
+        on: arg.vop('boolean'),
+    }),
+)
+
 /** One SELECT statement. The planner produces these from relational ops. */
 export const SqlSelect = defineROp({
     kind: 'sql_select',
+    args: arg.object({
+        input: LEVEL_INPUT,
+        filters: arg.array(arg.vop('boolean')),
+        derives: EXPRS,
+        select: arg.optional(EXPRS),
+        keys: arg.optional(EXPRS),
+        aggs: arg.optional(EXPRS),
+        sort: arg.array(arg.vop()),
+        limit: arg.optional(arg.int()),
+        sourceColumns: arg.array(arg.string()),
+        schema: arg.schema(),
+    }) as ArgSchema<SqlSelectArgs>,
     schema: (args: SqlSelectArgs) => args.schema,
     meta: { description: 'A SELECT statement; produced by the SQL planner' },
 })

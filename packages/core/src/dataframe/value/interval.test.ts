@@ -148,11 +148,11 @@ describe('date and timestamp plus an interval', () => {
     it('date ops take a date and timestamp ops a timestamp', () => {
         const i = ty.interval({ days: 1 }).toOp()
         expect(() => ty.ops.DateAdd.make({ operand: r.ts.toOp() as never, interval: i })).toThrow(
-            'date_add: expected a date',
+            "args.operand: expected a value op of dtype 'date'",
         )
         expect(() =>
             ty.ops.TimestampSub.make({ operand: r.d.toOp() as never, interval: i }),
-        ).toThrow('timestamp_sub: expected a timestamp')
+        ).toThrow("args.operand: expected a value op of dtype 'timestamp'")
     })
 
     it('rejects a non-interval', () => {
@@ -191,7 +191,7 @@ describe('interval arithmetic', () => {
     it('does not multiply by a float', () => {
         expect(() => r.im.mul(1.5)).toThrow('int literal')
         // @ts-expect-error the factor must be an int
-        expect(() => r.im.mul(r.x)).toThrow('the factor must be an int')
+        expect(() => r.im.mul(r.x)).toThrow("args.factor: expected a value op of dtype 'int'")
     })
 })
 

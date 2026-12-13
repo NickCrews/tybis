@@ -12,7 +12,9 @@ export const meta: UseCaseMeta = {
 
 const Cov = ty.defineVOp({
     kind: '@stats/cov',
-    type: () => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
+    args: ty.arg.object({}),
+    dtype: ty.dtype('float64'),
+    dshape: 'scalar',
     meta: { description: 'Population covariance' },
 })
 const myDuckdb = ty.extend(duckdbSql, {

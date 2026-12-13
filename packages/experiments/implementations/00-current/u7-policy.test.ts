@@ -16,11 +16,15 @@ export const meta: UseCaseMeta = {
 type F64 = ty.DTFloat<64>
 const Random = ty.defineVOp({
     kind: 'random',
-    type: () => ({ dtype: ty.dtype('float64'), dshape: 'columnar' }),
+    args: ty.arg.object({}),
+    dtype: ty.dtype('float64'),
+    dshape: 'columnar',
 })
 const Uuid = ty.defineVOp({
     kind: '@acme/uuid',
-    type: () => ({ dtype: ty.dtype('string'), dshape: 'columnar' }),
+    args: ty.arg.object({}),
+    dtype: ty.dtype('string'),
+    dshape: 'columnar',
 })
 
 // --- end-user code --------------------------------------------------------

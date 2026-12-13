@@ -10,6 +10,7 @@ import { defineROp, type IVOp, type ROpDef, type ROpNode } from '../ir.js'
 import { registerDefaultOp, type OpSet } from '../opset.js'
 import { schema, type IntoSchema, type Schema, type SchemaToJS } from '../schema.js'
 import { litOp, NullLiteral } from './lit.js'
+import * as arg from '../args.js'
 
 // Forces TS to display a computed type as a flat object literal in IDE hovers.
 type Prettify<T> = { [K in keyof T]: T[K] } & {}
@@ -55,6 +56,10 @@ export type MemTableOp = ROpNode<'mem_table', MemTableArgs>
  */
 const MemTableDef = defineROp({
     kind: 'mem_table',
+    args: arg.object({
+        schema: arg.schema(),
+        rows: arg.array(arg.array(arg.vop())),
+    }) as arg.ArgSchema<MemTableArgs>,
     schema: (a: MemTableArgs) => {
         const columns = Object.keys(a.schema)
         if (columns.length === 0) {

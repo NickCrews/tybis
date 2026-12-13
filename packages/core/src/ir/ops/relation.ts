@@ -1,9 +1,9 @@
 import { schema, type InferSchema, type IntoSchema, type Schema } from '../schema.js'
-import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { defineROp, type IVOp, type NodeOf } from '../ir.js'
 import { opSet, type NodesOf } from '../opset.js'
-import type { DTBoolean } from '../datatype.js'
-import type { SortKeyOp } from './value.js'
 import { MemTable } from './memtable.js'
+import { SortKey } from './value.js'
+import * as arg from '../args.js'
 
 /**
  * The location of a table: zero or more namespace parts (eg catalog, schema)
@@ -12,6 +12,7 @@ import { MemTable } from './memtable.js'
 export type TablePath = readonly [string, ...string[]]
 
 type Exprs = { readonly [name: string]: IVOp }
+const EXPRS = arg.record(arg.vop())
 
 function exprSchema(exprs: Exprs): Schema {
     const s: Schema = {}
@@ -22,12 +23,10 @@ function exprSchema(exprs: Exprs): Schema {
 /** The rows of a table. */
 export const From = defineROp({
     kind: 'from',
-    schema: (a: { path: TablePath; schema: Schema }) => {
-        if (a.path.length === 0) {
-            throw new Error('Table path must have at least one part')
-        }
+    args: arg.object({ path: arg.nonEmptyArray(arg.string()), schema: arg.schema() }),
+    schema: a => {
         for (const part of a.path) {
-            if (typeof part !== 'string' || part === '') {
+            if (part === '') {
                 throw new Error(
                     `Table path parts must be non-empty strings, got ${JSON.stringify(a.path)}`,
                 )
@@ -47,7 +46,8 @@ export type FromOp = NodeOf<typeof From>
  */
 export const UnboundRelation = defineROp({
     kind: 'unbound_relation',
-    schema: (a: { id: string; schema: Schema }) => {
+    args: arg.object({ id: arg.string(), schema: arg.schema() }),
+    schema: a => {
         if (typeof a.id !== 'string' || a.id === '') {
             throw new Error(
                 `A placeholder id must be a non-empty string, got ${JSON.stringify(a.id)}`,
@@ -101,33 +101,33 @@ export interface ParquetOptions {
     readonly backend?: BackendOptions
 }
 
+const isBackendOptionValue = (v: unknown): v is BackendOptionValue =>
+    typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))
+const BACKEND_OPTIONS = arg.optional(
+    arg.record(
+        arg.record(arg.custom(isBackendOptionValue, 'a string, a finite number or a boolean')),
+    ),
+)
+
 // Backend option names are written into the query unquoted, so they must be identifiers.
 const OPTION_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /**
- * Checks shared by every file source: a non-empty path, at least one column, and backend options
- * whose names are identifiers and whose values are strings, finite numbers or booleans.
+ * Checks shared by every file source, beyond its args schema: a non-empty path, at least one
+ * column, and backend options named by identifiers.
  */
 function fileSchema(kind: string, path: string, sch: Schema, backend?: BackendOptions): Schema {
-    if (typeof path !== 'string' || path === '') {
-        throw new Error(`A ${kind} path must be a non-empty string, got ${JSON.stringify(path)}`)
+    if (path === '') {
+        throw new Error(`A ${kind} path must be a non-empty string, got ""`)
     }
     if (Object.keys(sch).length === 0) {
         throw new Error(`A ${kind} needs at least one column`)
     }
     for (const [dialect, opts] of Object.entries(backend ?? {})) {
-        for (const [name, value] of Object.entries(opts)) {
-            const where = `${kind} ${dialect} option ${JSON.stringify(name)}`
+        for (const name of Object.keys(opts)) {
             if (!OPTION_NAME.test(name)) {
-                throw new Error(`The ${where} must be named by an identifier`)
-            }
-            const ok =
-                typeof value === 'string' ||
-                typeof value === 'boolean' ||
-                (typeof value === 'number' && Number.isFinite(value))
-            if (!ok) {
                 throw new Error(
-                    `The ${where} must be a string, a finite number or a boolean, got ${typeof value === 'number' ? value : JSON.stringify(value)}`,
+                    `The ${kind} ${dialect} option ${JSON.stringify(name)} must be named by an identifier`,
                 )
             }
         }
@@ -138,7 +138,19 @@ function fileSchema(kind: string, path: string, sch: Schema, backend?: BackendOp
 /** The rows of a CSV file, read when the query runs, with the columns of `schema`. */
 export const CsvFile = defineROp({
     kind: 'csv_file',
-    schema: (a: { path: string; schema: Schema; options?: CsvOptions }) => {
+    args: arg.object({
+        path: arg.string(),
+        schema: arg.schema(),
+        options: arg.optional(
+            arg.object({
+                delimiter: arg.optional(arg.string()),
+                header: arg.optional(arg.boolean()),
+                nullString: arg.optional(arg.string()),
+                backend: BACKEND_OPTIONS,
+            }),
+        ),
+    }),
+    schema: a => {
         if (a.options?.delimiter === '') {
             throw new Error('A csv_file delimiter must be a non-empty string')
         }
@@ -150,22 +162,28 @@ export type CsvFileOp = NodeOf<typeof CsvFile>
 /** The columns of `schema` from a Parquet file, read when the query runs. */
 export const ParquetFile = defineROp({
     kind: 'parquet_file',
-    schema: (a: { path: string; schema: Schema; options?: ParquetOptions }) =>
-        fileSchema('parquet_file', a.path, a.schema, a.options?.backend),
+    args: arg.object({
+        path: arg.string(),
+        schema: arg.schema(),
+        options: arg.optional(arg.object({ backend: BACKEND_OPTIONS })),
+    }),
+    schema: a => fileSchema('parquet_file', a.path, a.schema, a.options?.backend),
 })
 export type ParquetFileOp = NodeOf<typeof ParquetFile>
 
 /** The rows of `source` where `condition` is true. */
 export const Filter = defineROp({
     kind: 'filter',
-    schema: (args: { source: IROp; condition: IVOp<DTBoolean> }) => args.source.schema,
+    args: arg.object({ source: arg.rop(), condition: arg.vop('boolean') }),
+    schema: args => args.source.schema,
 })
 export type FilterOp = NodeOf<typeof Filter>
 
 /** `source` with the columns of `exprs` added, replacing any of the same name. */
 export const Derive = defineROp({
     kind: 'derive',
-    schema: (args: { source: IROp; exprs: Exprs }) => ({
+    args: arg.object({ source: arg.rop(), exprs: EXPRS }),
+    schema: args => ({
         ...args.source.schema,
         ...exprSchema(args.exprs),
     }),
@@ -175,14 +193,16 @@ export type DeriveOp = NodeOf<typeof Derive>
 /** The columns of `exprs`, computed from `source`. */
 export const Select = defineROp({
     kind: 'select',
-    schema: (args: { source: IROp; exprs: Exprs }) => exprSchema(args.exprs),
+    args: arg.object({ source: arg.rop(), exprs: EXPRS }),
+    schema: args => exprSchema(args.exprs),
 })
 export type SelectOp = NodeOf<typeof Select>
 
 /** One row per distinct value of `keys`, with the aggregations `aggs` over each group. */
 export const Group = defineROp({
     kind: 'group',
-    schema: (args: { source: IROp; keys: Exprs; aggs: Exprs }) => ({
+    args: arg.object({ source: arg.rop(), keys: EXPRS, aggs: EXPRS }),
+    schema: args => ({
         ...exprSchema(args.keys),
         ...exprSchema(args.aggs),
     }),
@@ -192,14 +212,16 @@ export type GroupOp = NodeOf<typeof Group>
 /** The rows of `source`, sorted by `keys`. */
 export const Sort = defineROp({
     kind: 'sort',
-    schema: (args: { source: IROp; keys: readonly SortKeyOp[] }) => args.source.schema,
+    args: arg.object({ source: arg.rop(), keys: arg.array(arg.nodeOf(SortKey)) }),
+    schema: args => args.source.schema,
 })
 export type SortOp = NodeOf<typeof Sort>
 
 /** The first `n` rows of `source`. */
 export const Take = defineROp({
     kind: 'take',
-    schema: (args: { source: IROp; n: number }) => {
+    args: arg.object({ source: arg.rop(), n: arg.int() }),
+    schema: args => {
         if (args.n < 0) {
             throw new Error('take requires a non-negative integer for n, got ' + args.n)
         }
@@ -218,13 +240,14 @@ export type JoinHow = 'inner' | 'left' | 'right' | 'full' | 'cross'
  */
 export const Join = defineROp({
     kind: 'join',
-    schema: (args: {
-        left: IROp
-        right: IROp
-        on?: IVOp<DTBoolean>
-        outputs: Exprs
-        how: JoinHow
-    }) => {
+    args: arg.object({
+        left: arg.rop(),
+        right: arg.rop(),
+        on: arg.optional(arg.vop('boolean')),
+        outputs: EXPRS,
+        how: arg.literal('inner', 'left', 'right', 'full', 'cross'),
+    }),
+    schema: args => {
         if ((args.how === 'cross') !== (args.on === undefined)) {
             throw new Error('A cross join has no predicate, and every other join has one')
         }
@@ -233,19 +256,21 @@ export const Join = defineROp({
 })
 export type JoinOp = NodeOf<typeof Join>
 
-type ExistsArgs = { left: IROp; right: IROp; on: IVOp<DTBoolean> }
+const EXISTS_ARGS = arg.object({ left: arg.rop(), right: arg.rop(), on: arg.vop('boolean') })
 
 /** The rows of `left` that match at least one row of `right`, each once. */
 export const SemiJoin = defineROp({
     kind: 'semi_join',
-    schema: (args: ExistsArgs) => args.left.schema,
+    args: EXISTS_ARGS,
+    schema: args => args.left.schema,
 })
 export type SemiJoinOp = NodeOf<typeof SemiJoin>
 
 /** The rows of `left` that match no row of `right`. */
 export const AntiJoin = defineROp({
     kind: 'anti_join',
-    schema: (args: ExistsArgs) => args.left.schema,
+    args: EXISTS_ARGS,
+    schema: args => args.left.schema,
 })
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 

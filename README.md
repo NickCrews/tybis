@@ -25,7 +25,8 @@ See [docs/architecture.md](docs/architecture.md) for how the layers fit together
   you can check it before running it: walk it with `childNodes` to allow only certain tables, columns and ops,
   read the result's schema from the root node, and use `supports` to reject what your database can't run.
   A rewrite can add to it, eg a `tenant_id = ?` filter on every table it reads.
-  Rebuilding validated nodes from untrusted JSON is planned, not built: see [docs/architecture.md](docs/architecture.md).
+  `parse(json, opSet)` rebuilds a tree from untrusted JSON through the op definitions,
+  rejecting unknown ops, malformed args and wrong types: see [docs/architecture.md](docs/architecture.md#parsing).
 - **Swap the engine.** Compile one query to Postgres in production, SQLite in tests,
   and DuckDB-WASM or SQLite-WASM in the user's browser.
   If the query uses an op or data type that one of those targets lacks, that is a type error.

@@ -91,6 +91,7 @@ export {
     type ROpNode,
     type Json,
     type OpMeta,
+    type FromArgs,
 } from './ir/ir.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
 export { type IntervalParts } from './ir/ops/lit.js'
@@ -108,6 +109,15 @@ export {
     type KindsWithMeta,
 } from './ir/opset.js'
 export { childVOps, walkVOp, someVOp } from './ir/walk.js'
+export { parse, ParseError, type Parsed } from './ir/parse.js'
+/** Schemas for the args of op definitions; see `defineVOp`. */
+export * as arg from './ir/args.js'
+export {
+    type ArgSchema,
+    type StandardSchemaV1,
+    type StandardSchemaIssue,
+    type StandardSchemaResult,
+} from './ir/args.js'
 export {
     count,
     sum,

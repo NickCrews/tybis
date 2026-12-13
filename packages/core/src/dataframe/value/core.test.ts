@@ -136,10 +136,9 @@ describe('vOpToVExpr()', () => {
     it('wraps a node of a user-defined op, given its static type', () => {
         const Upper = ty.defineVOp({
             kind: '@test/upper',
-            type: (args: { operand: ty.IVOp<ty.DTString> }) => ({
-                dtype: ty.dtype('string'),
-                dshape: args.operand.dshape,
-            }),
+            args: ty.arg.object({ operand: ty.arg.vop('string') }),
+            dtype: ty.dtype('string'),
+            dshape: args => args.operand.dshape,
         })
         const node = Upper.make({ operand: ty.col('name', 'string').toOp() })
         const expr = ty.vOpToVExpr(node as ty.IVOp<ty.DTString, 'columnar'>)

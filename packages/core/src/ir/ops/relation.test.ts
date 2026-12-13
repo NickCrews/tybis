@@ -71,7 +71,7 @@ describe.each([
                     options: { backend: { duckdb: { x: bad as never } } },
                 }),
             ).toThrow(
-                `The ${kind} duckdb option "x" must be a string, a finite number or a boolean`,
+                'args.options.backend.duckdb.x: expected a string, a finite number or a boolean',
             )
         }
     })

@@ -1,4 +1,4 @@
-import { defineVOp, type DataType, type DataShape, type NodeOf } from '@tybis/core'
+import { arg, defineVOp, type NodeOf } from '@tybis/core'
 
 /**
  * Op for a raw SQL fragment. `dtype` and `dshape` are caller-provided type hints used
@@ -7,9 +7,12 @@ import { defineVOp, type DataType, type DataShape, type NodeOf } from '@tybis/co
  */
 export const RawSql = defineVOp({
     kind: 'raw_sql',
-    type: (a: { rawSql: string; dtype: DataType; dshape: DataShape }) => ({
-        dtype: a.dtype,
-        dshape: a.dshape,
+    args: arg.object({
+        rawSql: arg.string(),
+        dtype: arg.dtype(),
+        dshape: arg.literal('scalar', 'columnar'),
     }),
+    dtype: a => a.dtype,
+    dshape: a => a.dshape,
 })
 export type RawSqlOp = NodeOf<typeof RawSql>
