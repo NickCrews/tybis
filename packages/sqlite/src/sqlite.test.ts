@@ -78,10 +78,9 @@ describe('sqliteEngine', () => {
     it("runs another package's op with a compiler extended with its rule", async () => {
         const Twice = ty.defineVOp({
             kind: '@test/twice',
-            type: (a: { operand: ty.IVOp }) => ({
-                dtype: a.operand.dtype,
-                dshape: a.operand.dshape,
-            }),
+            args: ty.arg.object({ operand: ty.arg.vop() }),
+            dtype: a => a.operand.dtype,
+            dshape: a => a.operand.dshape,
         })
         const extended = sqliteEngine(syncPrepareAdapter(new DatabaseSync(':memory:')), {
             compiler: ty.extend(sqliteSql, {
