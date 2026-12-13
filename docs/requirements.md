@@ -551,7 +551,7 @@ at both runtime (introspection) and at the type level.
 
 **Examples.**
 
-- `canCompile(op, duckdbSql)` → `boolean`.
+- `supports(op, duckdbSql)` → `boolean`.
 - `SupportedOf<typeof duckdbSql>` exposes the full set as a union.
 
 **Why it matters.** Tooling (playground UI showing available

@@ -1,9 +1,9 @@
 import { ops } from '@tybis/core'
-import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
+import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
 /** Compiles to PostgreSQL. */
-export const postgresSql = sqlDialect('postgres', ANSI_TARGET, [
+export const postgresSql = sqlDialect('postgres', ANSI_SYNTAX, [
     sqlKit.on(
         ops.Contains,
         (op, c) => f`strpos(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)}) > 0`,

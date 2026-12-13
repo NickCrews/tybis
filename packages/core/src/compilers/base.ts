@@ -1,5 +1,5 @@
 export {
-    canCompile,
+    supports,
     compile,
     extend,
     ruleKit,

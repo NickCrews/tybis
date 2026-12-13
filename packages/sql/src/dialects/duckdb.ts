@@ -1,9 +1,9 @@
 import { ops } from '@tybis/core'
-import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
+import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
 /** Compiles to DuckDB SQL. */
-export const duckdbSql = sqlDialect('duckdb', ANSI_TARGET, [
+export const duckdbSql = sqlDialect('duckdb', ANSI_SYNTAX, [
     sqlKit.on(
         ops.Contains,
         (op, c) => f`contains(${c.compile(op.args.operand)}, ${c.compile(op.args.pattern)})`,

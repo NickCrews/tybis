@@ -227,7 +227,7 @@ void _exhaustive
 /** Compiles to PRQL. */
 export const prqlCompiler = prqlKit.compiler({
     name: 'prql',
-    target: {},
+    options: {},
     dtypes: ALL_TYPECODES,
     rules: PRQL_RULES,
 })

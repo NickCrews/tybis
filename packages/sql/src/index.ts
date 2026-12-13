@@ -1,4 +1,4 @@
-import type { CompileCheck, Relation, Schema } from '@tybis/core'
+import type { SupportCheck, Relation, Schema } from '@tybis/core'
 import { compile } from '@tybis/core'
 import { duckdbSql } from './dialects/duckdb.js'
 import { mysqlSql } from './dialects/mysql.js'
@@ -17,9 +17,9 @@ export {
     param,
 } from './types.js'
 export {
-    type SqlTarget,
+    type SqlSyntax,
     ANSI_RULES,
-    ANSI_TARGET,
+    ANSI_SYNTAX,
     finalize,
     sqlDialect,
     sqlKit,
@@ -43,7 +43,7 @@ export const DIALECTS = Object.keys(DIALECT_COMPILERS) as Dialect[]
 
 /** Compile a {@link Relation} to a SQL string and params. Every dialect supports the same tokens. */
 export function toSql<R extends string>(
-    relation: Relation<Schema, R> & CompileCheck<R, typeof duckdbSql>,
+    relation: Relation<Schema, R> & SupportCheck<R, typeof duckdbSql>,
     dialect: Dialect = 'duckdb',
 ): CompiledQuery {
     return compile(relation as Relation<Schema, string>, DIALECT_COMPILERS[dialect])

@@ -15,7 +15,7 @@ A query that uses an op or data type the dialect can't compile is a type error.
 The package also exports:
 
 - `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql`, the per-dialect compilers,
-  for use with `compile` and `canCompile` from `tybis`.
+  for use with `compile` and `supports` from `tybis`.
 - `sqlDialect` and `sqlKit`, for building a compiler for another dialect.
 - `sql(rawSql, dtype, dshape)`, an escape hatch that embeds a raw SQL expression.
   The dtype and dshape are only used for type checking, so a wrong one compiles but fails or

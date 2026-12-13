@@ -23,7 +23,7 @@ See [docs/architecture.md](docs/architecture.md) for how the layers fit together
 
 - **Check queries you didn't write.** When a user or an LLM agent supplies a query as a tree rather than SQL text,
   you can check it before running it: walk it with `childNodes` to allow only certain tables, columns and ops,
-  read the result's schema from the root node, and use `canCompile` to reject what your database can't run.
+  read the result's schema from the root node, and use `supports` to reject what your database can't run.
   A rewrite can add to it, eg a `tenant_id = ?` filter on every table it reads.
   Rebuilding validated nodes from untrusted JSON is planned, not built: see [docs/architecture.md](docs/architecture.md).
 - **Swap the engine.** Compile one query to Postgres in production, SQLite in tests,
@@ -98,7 +98,7 @@ Tybis provides:
     const repr = ty.ruleKit<string, {}>()
     const reprCompiler = repr.compiler({
         name: 'repr',
-        target: {},
+        options: {},
         dtypes: ty.ALL_TYPECODES,
         rules: [
             repr.on(ty.ops.From, op => op.args.path.join('.')),
@@ -199,7 +199,7 @@ toPrql(customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id)))
 // error: ... '{ error: "cannot compile: semi_join"; }'
 ```
 
-Lower level, `compile(tree, compiler)` and `canCompile(tree, compiler)` from `@tybis/core` work with any compiler,
+Lower level, `compile(tree, compiler)` and `supports(tree, compiler)` from `@tybis/core` work with any compiler,
 and `extend(compiler, { name, rules })` derives a compiler with more or different rules.
 See [docs/architecture.md](docs/architecture.md).
 

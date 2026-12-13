@@ -34,7 +34,7 @@ export type ReqOfRecord<T> = { [K in keyof T]: ReqOf<T[K]> }[keyof T]
 
 /**
  * Marks the tokens a compiler supports. A compiler declares
- * `declare readonly [SUPPORTS]?: Tokens` and {@link CompileCheck} reads it.
+ * `declare readonly [SUPPORTS]?: Tokens` and {@link SupportCheck} reads it.
  */
 export const SUPPORTS: unique symbol = Symbol('supports')
 
@@ -56,7 +56,7 @@ export type Unsupported<R extends string, C> = Exclude<R, SupportedOf<C>>
  * tokens, which TypeScript prints in the error. Intersect a parameter with it to reject a
  * tree statically.
  */
-export type CompileCheck<R extends string, C> = string extends R
+export type SupportCheck<R extends string, C> = string extends R
     ? unknown
     : [Unsupported<R, C>] extends [never]
       ? unknown
