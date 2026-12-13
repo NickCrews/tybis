@@ -29,6 +29,7 @@
     "@tybis/sql": "workspace:*"
   },
   "devDependencies": {
+    "@duckdb/duckdb-wasm": "1.32.0",
     "@duckdb/node-api": "^2.0.1-r.1",
     "@tybis/conformance": "workspace:*",
     "@types/node": "catalog:",

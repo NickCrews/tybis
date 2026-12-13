@@ -196,7 +196,7 @@ You can embed its output in your own statements, eg `` `CREATE TABLE big AS ${to
 | [`packages/sql`](packages/sql)                 | `@tybis/sql`         | SQL dialect compilers, `toSql`, and `sqlEngine`                          |
 | [`packages/prql`](packages/prql)               | `@tybis/prql`        | the PRQL compiler and `toPrql`                                           |
 | [`packages/sqlite`](packages/sqlite)           | `@tybis/sqlite`      | run queries on SQLite: `node:sqlite`, better-sqlite3, bun:sqlite, libsql |
-| [`packages/duckdb`](packages/duckdb)           | `@tybis/duckdb`      | run queries on DuckDB: `@duckdb/node-api`                                |
+| [`packages/duckdb`](packages/duckdb)           | `@tybis/duckdb`      | run queries on DuckDB: `@duckdb/node-api`, duckdb-wasm                   |
 | [`packages/postgres`](packages/postgres)       | `@tybis/postgres`    | run queries on Postgres: PGlite, `pg`, postgres.js                       |
 | [`packages/conformance`](packages/conformance) | `@tybis/conformance` | fixtures, cases and harnesses that check compilers and engines           |
 | [`packages/examples`](packages/examples)       | (private)            | runnable examples with their expected PRQL and SQL                       |

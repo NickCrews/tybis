@@ -46,7 +46,7 @@ export type DateMidnight = 'utc' | 'local'
  * - uuid: a string, lowercased.
  * - string: a string.
  * - interval: `{ months, days, micros }`, from DuckDB's object of the same parts, `pg`'s object
- *   of years, months, days, hours, minutes, seconds and milliseconds, or Postgres's text output,
+ *   of years, months, days, hours, minutes, seconds and milliseconds, or the text Postgres and DuckDB write,
  *   eg `1 year 2 mons -3 days 04:05:06.5`.
  */
 export function decodeCommon(
@@ -183,7 +183,10 @@ function decodeTimestamp(value: unknown): Date {
     throw new Error(`Expected a timestamp, got ${describe(value)}`)
 }
 
-/** Postgres's interval text: unit parts such as `2 mons`, then an optional `[-]HH:MM:SS[.f]`. */
+/**
+ * Interval text as Postgres and DuckDB write it: unit parts such as `2 mons` (Postgres) or
+ * `2 months` (DuckDB), then an optional `[-]HH:MM:SS[.f]`.
+ */
 const PG_INTERVAL_PART = /(-?\d+) (years?|mons?|days?)/g
 const PG_INTERVAL_TIME = /(-)?(\d+):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/
 

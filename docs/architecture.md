@@ -329,7 +329,7 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 - **A public accessor for a relation's node.** `Relation` exposes it only as the internal `_op`.
 - **Free-function builders for relational ops**, so relational ops can be extended like value ops.
 - **`.pipe(fn)`** to use 3rd-party functions inside a method chain.
-- **More drivers**: duckdb-wasm, and MySQL as an engine.
+- **MySQL as an engine.**
 - **Other result formats** than rows, such as columns, Arrow, or streamed batches.
 
 ## Open questions
