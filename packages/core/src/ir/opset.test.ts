@@ -6,6 +6,7 @@ import { CORE_OPS, CORE_ROPS, CORE_VOPS, type BuiltinOp } from './ops/core.js'
 import type { BuiltinROp } from './ops/relation.js'
 import type { BuiltinVOp } from './ops/value.js'
 import {
+    defaultOps,
     getOp,
     hasOp,
     opSet,
@@ -91,10 +92,8 @@ describe('opSet()', () => {
     })
 
     it('throws when two ops have the same kind', () => {
-        const OtherSum = defineVOp({
-            kind: 'sum',
-            type: (a: { operand: IVOp }) => ({ dtype: a.operand.dtype, dshape: 'scalar' }),
-        })
+        // A copy, so the default op set's 'sum' is not replaced.
+        const OtherSum = { ...ops.Sum }
         expect(() => opSet(CORE_OPS, OtherSum)).toThrow(
             "An op set cannot have two ops of kind 'sum'",
         )
@@ -147,31 +146,58 @@ describe('getOp() and hasOp()', () => {
     })
 })
 
-describe('reduction', () => {
-    it('is set on the nodes of aggregate and ranking ops, from their meta', () => {
-        expect(ops.Sum.make({ operand: col('x') }).reduction).toBe('aggregate')
-        expect(ops.RowNumber.make({}).reduction).toBe('ranking')
-        expect('reduction' in ops.Upper.make({ operand: strCol('s') })).toBe(false)
-        expect(Cov.make({ x: col('x'), y: col('y') }).reduction).toBe('aggregate')
+describe('defaultOps()', () => {
+    it('has every op defined so far', () => {
+        for (const kind of CORE_OPS.kinds) {
+            expect(getOp(defaultOps(), kind)).toBe(getOp(CORE_OPS, kind))
+        }
+        expect(getOp(defaultOps(), '@test/cov')).toBe(Cov)
     })
 
-    it('lets a window use an aggregate from another package', () => {
-        const w = ops.Window.make({
-            func: Cov.make({ x: col('x'), y: col('y') }),
-            groupBy: [col('g')],
-            sortBy: [],
+    it('replaces an op when its kind is defined again', () => {
+        const before = defaultOps()
+        const First = defineVOp({
+            kind: '@test/redefined',
+            type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
         })
+        const Second = defineVOp({
+            kind: '@test/redefined',
+            type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
+            meta: { aggregate: true },
+        })
+        expect(getOp(defaultOps(), '@test/redefined')).toBe(Second)
+        expect(getOp(defaultOps(), '@test/redefined')).not.toBe(First)
+        expect(defaultOps().kinds.filter(k => k === '@test/redefined')).toHaveLength(1)
+        // Earlier snapshots do not change.
+        expect(hasOp(before, '@test/redefined')).toBe(false)
+    })
+})
+
+describe('make() with an op set', () => {
+    const window = (func: IVOp) => ({ func, groupBy: [col('g')], sortBy: [] })
+
+    it('uses the default op set when given none', () => {
+        const w = ops.Window.make(window(Cov.make({ x: col('x'), y: col('y') })))
         expect(w.dshape).toBe('columnar')
-        expect(() =>
-            ops.Window.make({
-                func: ops.Upper.make({ operand: strCol('s') }),
-                groupBy: [],
-                sortBy: [],
-            }),
-        ).toThrow('A window function must be an aggregate or a ranking function, got: upper')
+        expect(() => ops.Window.make(window(ops.Upper.make({ operand: strCol('s') })))).toThrow(
+            'A window function must be an aggregate or a ranking function, got: upper',
+        )
     })
 
-    it('cannot be both aggregate and ranking', () => {
+    it('looks up the definitions of the children in the given set', () => {
+        const covNode = Cov.make({ x: col('x'), y: col('y') })
+        expect(ops.Window.make(window(covNode), opSet(CORE_OPS, Cov)).dshape).toBe('columnar')
+        expect(() => ops.Window.make(window(covNode), CORE_OPS)).toThrow(
+            'A window function must be an aggregate or a ranking function, got: @test/cov',
+        )
+    })
+
+    it('does not put op metadata on nodes', () => {
+        const node = ops.Sum.make({ operand: col('x') })
+        expect(Object.keys(node).sort()).toEqual(['args', 'dshape', 'dtype', 'kind'])
+    })
+
+    it('cannot define an op that is both aggregate and ranking', () => {
         expect(() =>
             defineVOp({
                 kind: '@test/both',
@@ -179,12 +205,5 @@ describe('reduction', () => {
                 meta: { aggregate: true, ranking: true },
             }),
         ).toThrow("Op '@test/both' cannot be both an aggregate and a ranking op")
-    })
-
-    it('is part of the JSON of a node', () => {
-        expect(JSON.parse(JSON.stringify(ops.Sum.make({ operand: col('x') })))).toMatchObject({
-            kind: 'sum',
-            reduction: 'aggregate',
-        })
     })
 })

@@ -41,7 +41,6 @@ interface NodeBase {
 interface IVOp extends NodeBase {
     dtype: DataType // value ops
     dshape: 'scalar' | 'columnar'
-    reduction?: 'aggregate' | 'ranking'
 }
 interface IROp extends NodeBase {
     schema: Schema // relational ops
@@ -70,9 +69,12 @@ Add.make({ left, right }) // a frozen node; `type` runs here and throws on inval
 
 `defineROp` is the same for relational ops, with `schema` in place of `type`. `meta` holds a description
 and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
-Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. `make` copies the flag to the
-node as `reduction`, like `dtype`, so the checks on where reductions may appear need only the tree.
-`NodeOf<typeof Add>` is the node type, with typed `args`.
+Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. Meta stays on the definition,
+not on nodes. `NodeOf<typeof Add>` is the node type, with typed `args`.
+
+Some checks need the definitions of a node's children, eg `Window` checks that its function is an
+aggregate or a ranking op. A node holds only its kind, so `make(args, ops?)` looks the kind up in an
+op set: the one given, or the default op set (below) if none is.
 
 The core ops are defined in `ir/ops/` and exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
@@ -99,9 +101,15 @@ type Aggs = KindsWithMeta<typeof CORE_OPS, { aggregate: true }> // 'count' | 'su
 `BuiltinVOp`, `BuiltinROp` and `SourceROp` are `NodesOf` of them, and the SQL planner's lowering
 lists the kinds of `CORE_ROPS` without the leaves, so a new core op is added in one place. A test checks that `CORE_OPS` has every definition exported as `ops`.
 
-Like compilers, op sets are values, not a global registry: nothing is registered by defining an op,
-and two sets can coexist. Removing an op from a set does not stop the dataframe API from building
-it; what a compiler can run is decided by its supported tokens.
+`defineVOp` and `defineROp` also add each op to the default op set, `defaultOps()`, which `make`
+uses when it is given no set. This is what lets a third-party aggregate go under a window built by
+the core's `.over()`, which cannot know about it. A later definition of a kind replaces the earlier
+one, so a package loaded twice or a module reloaded does not throw. `defaultOps()` returns an
+immutable snapshot, and its kinds are `string` in the type. Pass an explicit set to `make` to check
+a tree against exactly the ops you allow.
+
+Removing an op from a set does not stop the dataframe API from building it; what a compiler can
+run is decided by its supported tokens.
 
 ### The shape of a query
 

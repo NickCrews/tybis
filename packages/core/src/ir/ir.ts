@@ -1,6 +1,7 @@
 import { isValidDataType, type DataType } from './datatype.js'
 import { isValidDataShape, type DataShape } from './datashape.js'
 import type { Schema } from './schema.js'
+import { defaultOps, registerDefaultOp, type OpSet } from './opset.js'
 
 /** A value that survives `JSON.stringify` and `JSON.parse` unchanged. */
 export type Json =
@@ -37,16 +38,7 @@ export interface IVOp<
     readonly dtype: DT
     /** The {@link DataShape} of this value: 'scalar' or 'columnar'. */
     readonly dshape: DS
-    /**
-     * Set when the op reduces rows, from its definition's `meta`: 'aggregate' for ops like
-     * `sum`, 'ranking' for ops like `row_number`. It is on the node, like `dtype`, so code
-     * that checks where reductions are allowed needs only the tree, not the op definitions.
-     */
-    readonly reduction?: Reduction
 }
-
-/** How a value op reduces rows; see {@link IVOp.reduction}. */
-export type Reduction = 'aggregate' | 'ranking'
 
 /**
  * A relational op, representing a step in a query such as a `filter` or a `group`.
@@ -131,12 +123,11 @@ export interface OpMeta {
     readonly description?: string
     /**
      * The op reduces rows to one value, like `sum`: it is valid in `agg()` or as the function of
-     * a window. Its nodes have `reduction: 'aggregate'`.
+     * a window.
      */
     readonly aggregate?: boolean
     /**
-     * The op ranks rows, like `row_number`: it is valid only as the function of a window. Its
-     * nodes have `reduction: 'ranking'`.
+     * The op ranks rows, like `row_number`: it is valid only as the function of a window.
      */
     readonly ranking?: boolean
 }
@@ -145,20 +136,32 @@ export interface OpMeta {
 export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
     readonly meta: OpMeta & M
-    /** Compute the type of a node from its args. Throws if they are invalid. */
-    type(args: A): { dtype: DataType; dshape: DataShape }
-    /** Build a frozen node. */
-    make(args: A): VOpNode<K, A>
+    /**
+     * Compute the type of a node from its args. Throws if they are invalid. `ops` is the op set
+     * to look up the definitions of the children in, eg to read their `meta`.
+     */
+    type(args: A, ops: OpSet): { dtype: DataType; dshape: DataShape }
+    /**
+     * Build a frozen node. Checks that need the definitions of the children look them up in
+     * `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     */
+    make(args: A, ops?: OpSet): VOpNode<K, A>
 }
 
 /** The definition of a relational op: its kind, how to compute its schema, and a constructor. */
 export interface ROpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
     readonly meta: OpMeta & M
-    /** Compute the schema of a node from its args. Throws if they are invalid. */
-    schema(args: A): Schema
-    /** Build a frozen node. */
-    make(args: A): ROpNode<K, A>
+    /**
+     * Compute the schema of a node from its args. Throws if they are invalid. `ops` is the op
+     * set to look up the definitions of the children in.
+     */
+    schema(args: A, ops: OpSet): Schema
+    /**
+     * Build a frozen node. Checks that need the definitions of the children look them up in
+     * `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     */
+    make(args: A, ops?: OpSet): ROpNode<K, A>
 }
 
 /** Any op definition, value or relational. */
@@ -173,7 +176,8 @@ export type NodeOf<D> =
           : never
 
 /**
- * Declare a value op.
+ * Declare a value op, and add it to the {@link defaultOps | default op set}, replacing any op
+ * of the same kind there.
  *
  * @example
  * ```ts
@@ -190,37 +194,34 @@ export function defineVOp<
     const M extends OpMeta = {},
 >(spec: {
     kind: K
-    type: (args: A) => { dtype: DataType; dshape: DataShape }
+    type: (args: A, ops: OpSet) => { dtype: DataType; dshape: DataShape }
     meta?: M
 }): VOpDef<K, A, M> {
     const meta = (spec.meta ?? {}) as M
     if (meta.aggregate && meta.ranking) {
         throw new Error(`Op '${spec.kind}' cannot be both an aggregate and a ranking op`)
     }
-    const reduction: { reduction?: Reduction } = meta.aggregate
-        ? { reduction: 'aggregate' }
-        : meta.ranking
-          ? { reduction: 'ranking' }
-          : {}
-    return {
+    const def: VOpDef<K, A, M> = {
         kind: spec.kind,
         meta,
         type: spec.type,
-        make(args: A) {
-            const { dtype, dshape } = spec.type(args)
+        make(args: A, ops?: OpSet) {
+            const { dtype, dshape } = spec.type(args, ops ?? defaultOps())
             return Object.freeze({
                 kind: spec.kind,
                 dtype,
                 dshape,
-                ...reduction,
                 args: Object.freeze({ ...args }),
             }) as unknown as VOpNode<K, A>
         },
     }
+    registerDefaultOp(def)
+    return def
 }
 
 /**
- * Declare a relational op.
+ * Declare a relational op, and add it to the {@link defaultOps | default op set}, replacing any
+ * op of the same kind there.
  *
  * @example
  * ```ts
@@ -234,18 +235,20 @@ export function defineROp<
     const K extends string,
     A extends Args = {},
     const M extends OpMeta = {},
->(spec: { kind: K; schema: (args: A) => Schema; meta?: M }): ROpDef<K, A, M> {
+>(spec: { kind: K; schema: (args: A, ops: OpSet) => Schema; meta?: M }): ROpDef<K, A, M> {
     const meta = (spec.meta ?? {}) as M
-    return {
+    const def: ROpDef<K, A, M> = {
         kind: spec.kind,
         meta,
         schema: spec.schema,
-        make(args: A) {
+        make(args: A, ops?: OpSet) {
             return Object.freeze({
                 kind: spec.kind,
-                schema: spec.schema(args),
+                schema: spec.schema(args, ops ?? defaultOps()),
                 args: Object.freeze({ ...args }),
             }) as unknown as ROpNode<K, A>
         },
     }
+    registerDefaultOp(def)
+    return def
 }

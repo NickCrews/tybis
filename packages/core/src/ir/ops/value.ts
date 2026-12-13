@@ -2,7 +2,7 @@ import { type DataType } from '../datatype.js'
 import * as dt from '../datatype.js'
 import { highestDataShape } from '../datashape.js'
 import { defineVOp, type IROp, type IVOp, type NodeOf } from '../ir.js'
-import { opSet, type NodesOf } from '../opset.js'
+import { getOp, opSet, type NodesOf } from '../opset.js'
 import { childVOps, someVOp } from '../walk.js'
 
 import * as litOps from './lit.js'
@@ -228,14 +228,14 @@ export type DenseRankOp = NodeOf<typeof DenseRank>
  */
 export const Window = defineVOp({
     kind: 'window',
-    type: (a: { func: IVOp; groupBy: readonly IVOp[]; sortBy: readonly IVOp[] }) => {
-        const reduction = a.func.reduction
-        if (reduction === undefined) {
+    type: (a: { func: IVOp; groupBy: readonly IVOp[]; sortBy: readonly IVOp[] }, ops) => {
+        const meta = getOp(ops, a.func.kind)?.meta
+        if (!meta?.aggregate && !meta?.ranking) {
             throw new Error(
                 `A window function must be an aggregate or a ranking function, got: ${a.func.kind}`,
             )
         }
-        if (reduction === 'ranking' && a.sortBy.length === 0) {
+        if (meta.ranking && a.sortBy.length === 0) {
             throw new Error(`${a.func.kind}() needs an sortBy`)
         }
         const spec = [...a.groupBy, ...a.sortBy]
@@ -245,7 +245,7 @@ export const Window = defineVOp({
             }
         }
         for (const op of spec) {
-            if (someVOp(op, o => o.reduction === 'aggregate')) {
+            if (someVOp(op, o => Boolean(getOp(ops, o.kind)?.meta.aggregate))) {
                 throw new Error('groupBy and sortBy cannot contain an aggregate')
             }
         }

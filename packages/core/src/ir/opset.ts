@@ -3,9 +3,10 @@ import type { AnyOpDef, NodeOf, OpMeta } from './ir.js'
 /**
  * A set of op definitions with distinct kinds, known at runtime and in the type.
  *
- * It is a plain immutable value, like a compiler: {@link opSet} and {@link withoutOps} return
- * new sets, and nothing is registered globally. The core ops are {@link CORE_OPS}; a package
- * that adds ops makes its own set from the core one, eg `opSet(CORE_OPS, Cov)`.
+ * It is an immutable value: {@link opSet} and {@link withoutOps} return new sets. The core ops
+ * are {@link CORE_OPS}; a package that adds ops makes its own set from the core one, eg
+ * `opSet(CORE_OPS, Cov)`. Every op that has been defined is also in {@link defaultOps}, which
+ * `make` uses when it is not given a set.
  */
 export interface OpSet<D extends AnyOpDef = AnyOpDef> {
     /** The definitions, by kind. The object has no prototype, so any string can index it. */
@@ -105,4 +106,28 @@ function freezeSet<D extends AnyOpDef>(
         defs: Object.freeze(defs),
         kinds: Object.freeze([...kinds]),
     }) as unknown as OpSet<D>
+}
+
+let defaultSet: OpSet = freezeSet(Object.create(null), [])
+
+/**
+ * The default op set: every op defined so far, by `defineVOp` or `defineROp`, in the order they
+ * were first defined. A later definition of a kind replaces the earlier one, so a package loaded
+ * twice, or a module reloaded, does not throw. `make` looks up the definitions of a node's
+ * children here when it is not given a set.
+ *
+ * Each call returns an immutable snapshot; defining another op does not change it. Its type
+ * cannot know which ops have been defined, so its kinds are `string`.
+ */
+export function defaultOps(): OpSet {
+    return defaultSet
+}
+
+/** Add `def` to the default op set, replacing any op of the same kind. */
+export function registerDefaultOp(def: AnyOpDef): void {
+    const defs: Record<string, AnyOpDef> = Object.create(null)
+    for (const kind of defaultSet.kinds) defs[kind] = getOp(defaultSet, kind)!
+    const kinds = Object.hasOwn(defs, def.kind) ? defaultSet.kinds : [...defaultSet.kinds, def.kind]
+    defs[def.kind] = def
+    defaultSet = freezeSet(defs, kinds)
 }

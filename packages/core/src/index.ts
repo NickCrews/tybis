@@ -88,12 +88,12 @@ export {
     type ROpNode,
     type Json,
     type OpMeta,
-    type Reduction,
 } from './ir/ir.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
 export { CORE_OPS, CORE_VOPS, CORE_ROPS, CORE_SOURCE_ROPS, type BuiltinOp } from './ir/ops/core.js'
 export {
     opSet,
+    defaultOps,
     withoutOps,
     hasOp,
     getOp,
