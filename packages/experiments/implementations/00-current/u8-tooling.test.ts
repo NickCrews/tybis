@@ -7,7 +7,7 @@ export const meta: UseCaseMeta = {
     status: 'partial',
     notes:
         "A compiler's rules can be listed at runtime, its tokens (`SupportedOf`) and a tree's (`ReqOf`) are types, " +
-        'and `canCompile` checks a tree. Ops carry only a description, and the core has no registry of ops for docs.',
+        'and `supports` checks a tree. Ops carry only a description, and the core has no registry of ops for docs.',
 }
 
 const Cov = ty.defineVOp({
@@ -40,10 +40,10 @@ describe('u8: tooling', () => {
 
     it('checks a tree against a compiler at runtime', () => {
         const t = ty.table('t', { x: 'float64' })
-        expect(ty.canCompile(t, sqliteSql)).toBe(true)
+        expect(ty.supports(t, sqliteSql)).toBe(true)
         const covTree = Cov.make({})
-        expect(ty.canCompile(covTree, sqliteSql)).toBe(false)
-        expect(ty.canCompile(covTree, myDuckdb)).toBe(true)
+        expect(ty.supports(covTree, sqliteSql)).toBe(false)
+        expect(ty.supports(covTree, myDuckdb)).toBe(true)
     })
 
     it("exposes a tree's tokens as a type", () => {

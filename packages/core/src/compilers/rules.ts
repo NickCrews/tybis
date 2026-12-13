@@ -11,7 +11,7 @@ import {
 import {
     REQ,
     SUPPORTS,
-    type CompileCheck,
+    type SupportCheck,
     type HasReq,
     type HasSupports,
     type ReqOf,
@@ -25,10 +25,10 @@ export type AnyOpDef = VOpDef<string, any> | ROpDef<string, any>
  * What a rule sees besides its op.
  *
  * @typeParam Out - what the compiler produces for each node
- * @typeParam T - the compiler's target, eg identifier quoting and parameter placeholders
+ * @typeParam T - the compiler's options, eg identifier quoting and parameter placeholders
  */
 export interface Ctx<Out, T> {
-    readonly target: T
+    readonly options: T
     /** Compile a child node with the same compiler. */
     compile(node: Node): Out
 }
@@ -38,15 +38,15 @@ export interface Ctx<Out, T> {
  *
  * @typeParam D - the op definition handled
  * @typeParam Out - what the rule produces
- * @typeParam T - the compiler's target
+ * @typeParam T - the compiler's options
  */
 export interface Rule<D extends AnyOpDef = AnyOpDef, Out = unknown, T = unknown> {
     readonly def: D
     // Method syntax, so a Rule of a specific op is assignable to Rule<AnyOpDef>.
     /** Produce the output for `op`, using `ctx.compile` for its children. */
     emit(op: NodeOf<D>, ctx: Ctx<Out, T>): Out
-    /** Whether the rule applies to this node and target. If it returns false, earlier rules for the op are tried. */
-    when?(op: NodeOf<D>, target: T): boolean
+    /** Whether the rule applies to this node and options. If it returns false, earlier rules for the op are tried. */
+    when?(op: NodeOf<D>, options: T): boolean
 }
 
 /**
@@ -66,7 +66,7 @@ export interface Lowering<K extends string = string> {
  * @typeParam Name - the compiler's name, shown in runtime errors
  * @typeParam S - the requirement tokens it supports: op kinds and `dtype:` tokens
  * @typeParam Out - what it produces for each node
- * @typeParam T - its target
+ * @typeParam T - its options
  * @typeParam Result - what {@link compile} returns: `finish` applied to the root's output
  */
 export interface Compiler<
@@ -77,11 +77,11 @@ export interface Compiler<
     Result = Out,
 > extends HasSupports<S> {
     readonly name: Name
-    readonly target: T
+    readonly options: T
     readonly dtypes: readonly Typecode[]
     readonly rules: readonly Rule<AnyOpDef, Out, T>[]
     readonly lowerings: readonly Lowering[]
-    finish(out: Out, target: T): Result
+    finish(out: Out, options: T): Result
 }
 
 /** What {@link compile} returns for compiler `C`. */
@@ -98,7 +98,7 @@ export type LoweredKindsOf<Ls extends readonly Lowering[]> = Ls[number]['kinds']
 export type TypecodeReq<TC extends Typecode> = TC extends Typecode ? `dtype:${TC}` : never
 
 /**
- * Fix the output, target and result types once per compiler family, so `on` infers the op
+ * Fix the output, options and result types once per compiler family, so `on` infers the op
  * type in each rule.
  *
  * @param finish - turns the root's output into the result, eg resolving SQL parameters
@@ -108,14 +108,14 @@ export type TypecodeReq<TC extends Typecode> = TC extends Typecode ? `dtype:${TC
  * const repr = ruleKit<string, {}>()
  * const reprCompiler = repr.compiler({
  *     name: 'repr',
- *     target: {},
+ *     options: {},
  *     dtypes: ALL_TYPECODES,
  *     rules: [repr.on(ops.Add, (op, c) => `(${c.compile(op.args.left)} + ${c.compile(op.args.right)})`)],
  * })
  * ```
  */
 export function ruleKit<Out, T, Result = Out>(
-    finish: (out: Out, target: T) => Result = out => out as unknown as Result,
+    finish: (out: Out, options: T) => Result = out => out as unknown as Result,
 ) {
     return {
         /**
@@ -126,7 +126,7 @@ export function ruleKit<Out, T, Result = Out>(
         on<D extends AnyOpDef>(
             def: D,
             emit: (op: NodeOf<D>, ctx: Ctx<Out, T>) => Out,
-            when?: (op: NodeOf<D>, target: T) => boolean,
+            when?: (op: NodeOf<D>, options: T) => boolean,
         ): Rule<D, Out, T> {
             return when ? { def, emit, when } : { def, emit }
         },
@@ -138,14 +138,14 @@ export function ruleKit<Out, T, Result = Out>(
             const Ls extends readonly Lowering[] = [],
         >(c: {
             name: Name
-            target: T
+            options: T
             dtypes: readonly TC[]
             rules: Rs
             lowerings?: Ls
         }): Compiler<Name, KindsOf<Rs> | LoweredKindsOf<Ls> | TypecodeReq<TC>, Out, T, Result> {
             return {
                 name: c.name,
-                target: c.target,
+                options: c.options,
                 dtypes: c.dtypes,
                 rules: c.rules,
                 lowerings: c.lowerings ?? [],
@@ -157,7 +157,7 @@ export function ruleKit<Out, T, Result = Out>(
 
 /**
  * Derive a compiler from `base`. The new rules come after the base's, and for the same op a
- * later rule wins. `dtypes` replaces the dtype set and `target` the target. The result
+ * later rule wins. `dtypes` replaces the dtype set and `options` the base's options. The result
  * supports what `base` does plus the new rules' kinds.
  *
  * @example
@@ -179,7 +179,7 @@ export function extend<
     const TC extends Typecode = never,
 >(
     base: Compiler<Name, S, Out, T, Result>,
-    ext: { name: NewName; rules?: Rs; dtypes?: readonly TC[]; target?: T },
+    ext: { name: NewName; rules?: Rs; dtypes?: readonly TC[]; options?: T },
 ): Compiler<
     NewName,
     ([TC] extends [never] ? S : Exclude<S, `dtype:${string}`> | TypecodeReq<TC>) | KindsOf<Rs>,
@@ -189,7 +189,7 @@ export function extend<
 > {
     return {
         name: ext.name,
-        target: ext.target ?? base.target,
+        options: ext.options ?? base.options,
         dtypes: ext.dtypes ?? base.dtypes,
         rules: [...base.rules, ...(ext.rules ?? [])],
         lowerings: base.lowerings,
@@ -223,7 +223,7 @@ function typecodesOf(node: Node): Typecode[] {
  * @throws if a node has no applicable rule, or a dtype the compiler does not list
  */
 export function compile<Tree extends Compilable, C extends Compiler<string, string, any, any, any>>(
-    tree: Tree & CompileCheck<ReqOf<Tree>, C>,
+    tree: Tree & SupportCheck<ReqOf<Tree>, C>,
     c: C,
 ): ResultOf<C> {
     let node = rootNode(tree)
@@ -236,19 +236,19 @@ export function compile<Tree extends Compilable, C extends Compiler<string, stri
     }
     const dtypes = new Set<Typecode>(c.dtypes)
     const ctx: Ctx<unknown, unknown> = {
-        target: c.target,
+        options: c.options,
         compile(n) {
             const bad = typecodesOf(n).find(d => !dtypes.has(d))
             if (bad) throw new Error(`${c.name} cannot compile: dtype:${bad}`)
             const candidates = byKind.get(n.kind) ?? []
             for (let i = candidates.length - 1; i >= 0; i--) {
                 const r = candidates[i]!
-                if (!r.when || r.when(n as never, c.target)) return r.emit(n as never, ctx)
+                if (!r.when || r.when(n as never, c.options)) return r.emit(n as never, ctx)
             }
             throw new Error(`${c.name} cannot compile: ${n.kind}`)
         },
     }
-    return c.finish(ctx.compile(node), c.target) as ResultOf<C>
+    return c.finish(ctx.compile(node), c.options) as ResultOf<C>
 }
 
 /**
@@ -256,7 +256,7 @@ export function compile<Tree extends Compilable, C extends Compiler<string, stri
  * listed. A type guard, so it narrows a tree with unknown tokens to one {@link compile}
  * accepts. It does not evaluate `when` guards.
  */
-export function canCompile<
+export function supports<
     Tree extends Compilable,
     C extends Compiler<string, string, any, any, any>,
 >(tree: Tree, c: C): tree is Tree & HasReq<SupportedOf<C>> {
