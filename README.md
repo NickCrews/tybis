@@ -1,14 +1,32 @@
-# Tybis: the typesafe, portable dataframe library for TypeScript
+# Tybis: Typed, portable relational queries for TypeScript
 
 Tybis is experimental and changes often. Don't depend on it yet.
 
-An IR (intermediate representation) is a description of a program as plain data, which tools can inspect, transform,
-and translate into other languages. A relational IR describes queries on tables: a tree of steps like
-"read the `penguins` table", "keep the rows where `bill_length_mm > 40`", "group by `species`", "sum `body_mass_g`".
-It says what result you want, not how any particular database should compute it.
+Tybis is a TypeScript library for building database queries in code and compiling them to SQL or PRQL.
+You describe a table's columns once, then chain methods like `filter`, `groupBy` and `join` on it.
+TypeScript knows the columns and types of every intermediate result, so a misspelled column,
+a type mismatch, or a query your target database cannot run is a compile error in your editor,
+not a failure at runtime:
 
-Tybis is a typed relational IR, plus compilers that turn it into SQL, PRQL, or other targets.
-On top of that, we provide a typesafe dataframe API that exposes schema errors at compile time.
+```typescript
+import * as ty from 'tybis'
+import { toSql } from 'tybis-sql-compiler'
+
+const penguins = ty.table('penguins', { species: 'string', bill_length_mm: 'float64' })
+const longBills = penguins.filter(r => r.bill_length_mm.gt(40))
+toSql(longBills, 'sqlite').sql
+// 'SELECT * FROM "penguins" WHERE "bill_length_mm" > 40'
+
+penguins.filter(r => r.bill_lenght_mm.gt(40))
+// error: Property 'bill_lenght_mm' does not exist on type ... Did you mean 'bill_length_mm'?
+```
+
+It does not connect to a database or run queries: it produces query text for you to run.
+One query compiles to DuckDB, Postgres, MySQL and SQLite SQL, and to PRQL.
+
+Under the method chains, every query is a plain-data tree, an IR (intermediate representation):
+"read the `penguins` table", then "keep the rows where `bill_length_mm > 40`".
+You can inspect, store and rewrite that tree, add your own ops, and write compilers for other targets.
 See [docs/architecture.md](docs/architecture.md) for how the layers fit together.
 
 Tybis provides:
@@ -115,7 +133,7 @@ Tybis provides:
 
 - **Escape hatches** for what tybis doesn't cover.
 
-Tybis does not execute queries yet, and it has no DDL or DML (`INSERT`, `CREATE TABLE`): it covers the equivalent of `SELECT`.
+Tybis has no DDL or DML (`INSERT`, `CREATE TABLE`): it covers the equivalent of `SELECT`.
 You can embed its output in your own statements, eg `` `CREATE TABLE big AS ${toSql(penguins.filter(r => r.bill_length_mm.gt(40))).sql}` ``.
 
 Try it in the [playground](https://nickcrews.github.io/tybis/).
