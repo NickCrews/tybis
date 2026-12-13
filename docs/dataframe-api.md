@@ -1,6 +1,6 @@
 # Dataframe API
 
-The dataframe API is the typed, chainable front end of tybis: `table()`, the methods of `Relation`
+The dataframe API is the typed, chainable front end of tybis: `table()` and the other sources, the methods of `Relation`
 and `VExpr`, and functions such as `ty.count()` and `ty.lit()`. It builds the IR
 described in [architecture.md](./architecture.md), and tracks the schema, dtypes and ops of every
 relation in its static type. The design of joins, subqueries and window functions is in
@@ -48,6 +48,99 @@ Shorthands are nullable. For a non-null column use the object form, eg `{ typeco
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
 
 Arrays, structs and maps are planned.
+
+## Sources
+
+`table()` is one of several sources a relation can start from.
+Every operation below works the same whatever the source,
+because operations only depend on the schema.
+Building an expression never does IO, so every source is given its schema up front.
+
+| Source                            | Rows come from                             | Compiles to                       |
+| --------------------------------- | ------------------------------------------ | --------------------------------- |
+| `table(name, schema)`             | A table or view in the backend's catalog   | All SQL dialects, PRQL            |
+| `relation(schema)`                | Nowhere yet: a placeholder for `replace()` | Whatever replaces it              |
+| `memTable(data, schema?)`         | JS values in memory                        | All SQL dialects, PRQL            |
+| `csvFile(path, schema, options?)` | A CSV file, read when the query runs       | DuckDB SQL, PRQL targeting DuckDB |
+| `parquetFile(path, schema)`       | A Parquet file, read when the query runs   | DuckDB SQL, PRQL targeting DuckDB |
+
+### `relation(schema)` and `replace(rel, [[old, new], ...])`
+
+`relation()` makes a placeholder: a relation with a schema and no storage.
+Build a pipeline on it once, then use `replace()` to swap in a concrete source
+for each place the pipeline runs.
+
+```typescript
+const people = ty.relation({ name: 'string', age: 'int32' })
+const adults = people.filter(r => r.age.ge(18)).select({ name: true })
+
+toSql(ty.replace(adults, [[people, ty.table(['hr', 'people'], people.schema)]]))
+toSql(ty.replace(adults, [[people, ty.memTable([{ name: 'Ann', age: 30 }], people.schema)]]))
+```
+
+`replace()` takes a list of `[old, new]` pairs, so one call can fill in every input of a pipeline.
+Any relation can be replaced, not only a placeholder: eg swap a `table()` for a `memTable()` in tests.
+Relations are matched by identity. Each `new` must have the same column names and dtypes as its `old`,
+which is checked by the type checker and again at run time.
+Each placeholder is the `unbound` op, which no compiler compiles, so compiling a relation that still
+contains one is a type error and throws. `replace()` drops `unbound` from the result's ops,
+so a relation with a placeholder left unreplaced is not a type error; compiling it still throws.
+
+### `memTable(data, schema?)`
+
+Rows held in memory, as an array of row objects or an object of column arrays.
+Each value is `null` or the JS value for its column's dtype (see [Data types](#data-types)).
+
+```typescript
+ty.memTable([{ species: 'Adelie', year: 2007 }], { species: 'string', year: 'int32' })
+ty.memTable(
+    { species: ['Adelie', 'Gentoo'], year: [2007, 2008] },
+    { species: 'string', year: 'int32' },
+)
+ty.memTable([{ species: 'Adelie', bill_length_mm: 39.1 }]) // inferred: { species: string, bill_length_mm: float64 }
+```
+
+Without a schema, dtypes are inferred with the same rules as `lit()`
+(`number` becomes `float64`, `Date` becomes `timestamp`), and inference throws
+for empty data, all-null columns, and columns that mix JS types.
+SQL compilers inline the rows as `SELECT ... UNION ALL SELECT ...` and cast each
+column to its dtype, eg `CAST("seen" AS DATE)`. SQLite has no date or time types,
+so there dates and times stay strings. PRQL compiles the rows to a relation literal, `from [{...}, ...]`,
+which cannot hold uuid values or zero rows.
+The rows are stored in the IR as one literal op per cell, so the IR stays JSON.
+
+### `csvFile(path, schema, options?)`
+
+A CSV file that the backend reads when the query runs.
+The schema doubles as a contract: the backend parses each column as the declared dtype,
+and fails if the file does not match.
+`options` sets `delimiter`, `header`, and `nullString`; unset options use the backend's defaults.
+
+```typescript
+const penguins = ty.csvFile(
+    'data/penguins.csv',
+    { species: 'string', year: 'int32' },
+    { nullString: 'NA' },
+)
+toSql(penguins, 'duckdb')
+// SELECT * FROM read_csv('data/penguins.csv', columns = {'species': 'VARCHAR', 'year': 'INTEGER'}, nullstr = 'NA') AS _src
+```
+
+### `parquetFile(path, schema)`
+
+A Parquet file that the backend reads when the query runs.
+A Parquet file stores its own schema, but reading it would be IO, so the schema is still given here.
+The backend reads only the schema's columns, casts each to its declared dtype,
+and fails if one is missing from the file. Other columns in the file are ignored.
+
+```typescript
+const penguins = ty.parquetFile('data/penguins.parquet', { species: 'string', year: 'int32' })
+toSql(penguins, 'duckdb')
+// SELECT * FROM (SELECT CAST(_file."species" AS VARCHAR) AS "species", CAST(_file."year" AS INTEGER) AS "year" FROM read_parquet('data/penguins.parquet') AS _file) AS _src
+```
+
+Only DuckDB has rules for the `csv_file` and `parquet_file` ops, so compiling a `csvFile()` or
+`parquetFile()` for another dialect, such as SQLite, is a type error and throws `sqlite cannot compile: parquet_file`.
 
 ## `.select(selections)`
 

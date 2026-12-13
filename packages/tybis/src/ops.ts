@@ -52,6 +52,10 @@ export {
 } from './value/lit.js'
 export {
     From,
+    Unbound,
+    MemTable,
+    CsvFile,
+    ParquetFile,
     Filter,
     Derive,
     Select,
@@ -63,4 +67,5 @@ export {
     AntiJoin,
     type JoinHow,
     type TablePath,
+    type CsvOptions,
 } from './relation/rops.js'

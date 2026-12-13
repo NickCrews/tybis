@@ -5,8 +5,11 @@ import {
     type AnyOpDef,
     type BuiltinVOp,
     type Ctx,
+    type DataType,
+    type Schema,
     type IVOp,
     type KindsOf,
+    type NodeOf,
     type Rule,
 } from 'tybis'
 import { RawSql } from './ops.js'
@@ -19,6 +22,11 @@ export interface SqlTarget {
     readonly placeholder: (n: number) => string
     /** Quote an identifier: `"name"` or `` `name` ``. */
     readonly quoteIdent: (name: string) => string
+    /**
+     * The type to `CAST` a value of `dtype` to, eg `DATE`, or `undefined` if the dialect's
+     * literals already have the right type. Absent: never cast.
+     */
+    readonly castType?: (dtype: DataType) => string | undefined
 }
 
 /** Resolve the parameters of `sql` into the target's placeholders. */
@@ -122,6 +130,8 @@ function emitLevel(level: SqlSelectOp, ref: (input: SqlSelectOp) => string, c: S
         from = `${ref(args.source as SqlSelectOp)} AS ${alias(JOIN_ALIAS.left)}`
     } else if (args.source) {
         from = ref(args.source as SqlSelectOp)
+    } else if (args.leaf) {
+        from = f`${c.compile(args.leaf)} AS ${[SOURCE_ALIAS]}`
     } else {
         from = args.table!.map(part => c.target.quoteIdent(part)).join('.')
     }
@@ -207,9 +217,106 @@ function emitSelect(op: SqlSelectOp, c: SqlCtx): Sql {
     return ctes.length === 0 ? tail : f`WITH ${joinSql(ctes, ', ')} ${tail}`
 }
 
+/** The alias of a FROM item that a leaf rule emits, such as a `mem_table`'s subquery. */
+export const SOURCE_ALIAS = '_src'
+
+/**
+ * A `mem_table` as `(SELECT ... UNION ALL SELECT ...)`, wrapped in a SELECT that casts each
+ * column to its dtype, since the literals only say a value is a string, a number or NULL.
+ * The cast is outside the UNION ALL because some engines, eg DuckDB, type a UNION ALL of a
+ * DATE and a string as a string.
+ */
+function emitMemTable(op: NodeOf<typeof ops.MemTable>, c: SqlCtx): Sql {
+    const { schema, rows } = op.args
+    const columns = Object.keys(schema)
+    const quote = c.target.quoteIdent
+    let selects: Sql[]
+    if (rows.length === 0) {
+        // Zero rows that still have the right column names.
+        selects = [f`SELECT ${[columns.map(name => `NULL AS ${quote(name)}`).join(', ')]} LIMIT 0`]
+    } else {
+        selects = rows.map((row, i) => {
+            const items = row.map((cell, j) => {
+                const value = c.compile(cell)
+                // A UNION ALL takes its column names from its first SELECT.
+                return i === 0 ? f`${value} AS ${[quote(columns[j]!)]}` : value
+            })
+            return f`SELECT ${joinSql(items, ', ')}`
+        })
+    }
+    const union = f`(${joinSql(selects, ' UNION ALL ')})`
+    const types = columns.map(name => castTypeOf(schema[name]!, c))
+    if (types.every(t => t === undefined)) return union
+    const items = columns.map((name, j) =>
+        types[j] === undefined
+            ? quote(name)
+            : `CAST(${quote(name)} AS ${types[j]}) AS ${quote(name)}`,
+    )
+    return f`(SELECT ${[items.join(', ')]} FROM ${union} AS _rows)`
+}
+
+function castTypeOf(dtype: DataType, c: SqlCtx): string | undefined {
+    if (dtype.typecode === 'null') return undefined
+    return c.target.castType?.(dtype)
+}
+
+/** Quote a string as a SQL string literal, doubling single quotes. */
+export function sqlStringLiteral(value: string): string {
+    return `'${value.replace(/'/g, "''")}'`
+}
+
+/** The DuckDB name for a tybis dtype, eg for `CAST` or `read_csv(columns = ...)`. */
+export function duckdbTypeName(dtype: DataType): string {
+    switch (dtype.typecode) {
+        case 'string':
+            return 'VARCHAR'
+        case 'boolean':
+            return 'BOOLEAN'
+        case 'int':
+            return { 8: 'TINYINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
+        case 'float':
+            if (dtype.size === 32) return 'FLOAT'
+            if (dtype.size === 64) return 'DOUBLE'
+            throw new Error(`DuckDB has no float${dtype.size} type`)
+        case 'date':
+            return 'DATE'
+        case 'time':
+            return 'TIME'
+        case 'timestamp':
+            return 'TIMESTAMP'
+        case 'interval':
+            return 'INTERVAL'
+        case 'uuid':
+            return 'UUID'
+        case 'null':
+            throw new Error('DuckDB cannot declare a column of dtype null')
+        case 'custom':
+            throw new Error('DuckDB cannot declare a column of a custom dtype')
+    }
+}
+
+/**
+ * DuckDB SQL that reads the columns of `schema` from a Parquet file, each cast to its dtype:
+ * `SELECT CAST(_file."a" AS INTEGER) AS "a", ... FROM read_parquet('path') AS _file`.
+ * Naming the columns makes DuckDB fail if one is missing, and ignore any others. They are
+ * qualified with the file's alias, so a missing column is reported as not found instead of
+ * as a reference to its own output alias.
+ */
+export function duckdbReadParquet(path: string, schema: Schema): string {
+    const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
+    const items = Object.entries(schema).map(([name, dtype]) => {
+        const col = `_file.${quote(name)}`
+        return dtype.typecode === 'null'
+            ? `${col} AS ${quote(name)}`
+            : `CAST(${col} AS ${duckdbTypeName(dtype)}) AS ${quote(name)}`
+    })
+    return `SELECT ${items.join(', ')} FROM read_parquet(${sqlStringLiteral(path)}) AS _file`
+}
+
 /** Rules shared by every SQL dialect. */
 export const ANSI_RULES = [
     sqlKit.on(SqlSelect, emitSelect),
+    sqlKit.on(ops.MemTable, emitMemTable),
     sqlKit.on(ops.ColRef, (op, c) => {
         const col = c.target.quoteIdent(op.args.name)
         const side = op.args.side

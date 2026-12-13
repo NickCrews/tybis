@@ -1,11 +1,40 @@
-import { ops } from 'tybis'
+import { ops, type DataType } from 'tybis'
 import { sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
+
+/** The MySQL type to cast a memTable column to. MySQL's CAST takes only a few types. */
+function mysqlCastType(dtype: DataType): string | undefined {
+    switch (dtype.typecode) {
+        case 'string':
+        case 'uuid':
+            return 'CHAR'
+        case 'int':
+            return 'SIGNED'
+        case 'float':
+            return dtype.size === 64 ? 'DOUBLE' : 'FLOAT'
+        case 'date':
+            return 'DATE'
+        case 'time':
+            return 'TIME(6)'
+        case 'timestamp':
+            return 'DATETIME(6)'
+        // TRUE and FALSE are already integers, and MySQL has no interval type.
+        case 'boolean':
+        case 'interval':
+        case 'null':
+        case 'custom':
+            return undefined
+    }
+}
 
 /** Compiles to MySQL: backtick-quoted identifiers and `?` placeholders. */
 export const mysqlSql = sqlDialect(
     'mysql',
-    { placeholder: () => '?', quoteIdent: name => `\`${name.replace(/`/g, '``')}\`` },
+    {
+        placeholder: () => '?',
+        quoteIdent: name => `\`${name.replace(/`/g, '``')}\``,
+        castType: mysqlCastType,
+    },
     [
         sqlKit.on(
             ops.Contains,

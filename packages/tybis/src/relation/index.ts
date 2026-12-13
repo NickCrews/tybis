@@ -1,6 +1,10 @@
 export { type IROp, isROp } from './irop.js'
 export {
     From,
+    Unbound,
+    MemTable,
+    CsvFile,
+    ParquetFile,
     Filter,
     Derive,
     Select,
@@ -15,6 +19,12 @@ export {
     type SemiJoinOp,
     type AntiJoinOp,
     type FromOp,
+    type UnboundOp,
+    type MemTableOp,
+    type CsvFileOp,
+    type ParquetFileOp,
+    type CsvOptions,
+    type SourceROp,
     type FilterOp,
     type GroupOp,
     type DeriveOp,
@@ -25,4 +35,15 @@ export {
     type BuiltinROp,
 } from './rops.js'
 export { Relation, table } from './relation.js'
+export {
+    relation,
+    replace,
+    memTable,
+    csvFile,
+    parquetFile,
+    type Replacement,
+    type MemTableRows,
+    type MemTableColumns,
+    type InferSchemaFromJs,
+} from './sources.js'
 export { schema, type Schema, type InferSchema, type IntoSchema } from './schema.js'

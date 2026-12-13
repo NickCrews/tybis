@@ -2,7 +2,11 @@ import { ops } from 'tybis'
 import { ANSI_TARGET, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
 
-/** Compiles to SQLite: `?` placeholders. */
+/**
+ * Compiles to SQLite: `?` placeholders. It never casts memTable columns: SQLite stores dates
+ * and times as TEXT, its literals already have the right storage class, and
+ * `CAST('2024-01-02' AS DATE)` would give 2024.
+ */
 export const sqliteSql = sqlDialect('sqlite', { ...ANSI_TARGET, placeholder: () => '?' }, [
     sqlKit.on(
         ops.Contains,

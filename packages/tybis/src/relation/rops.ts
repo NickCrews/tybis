@@ -36,6 +36,88 @@ export const From = defineROp({
 })
 export type FromOp = NodeOf<typeof From>
 
+/**
+ * A placeholder relation with a schema and no storage. {@link replace} swaps it for a
+ * relation that says where the rows come from; no compiler compiles it.
+ */
+export const Unbound = defineROp({
+    kind: 'unbound',
+    schema: (a: { schema: Schema }) => a.schema,
+})
+export type UnboundOp = NodeOf<typeof Unbound>
+
+/**
+ * Rows held in the IR: each row is one literal op per column of `schema`, in its order.
+ * A cell is a literal of the column's dtype, or a null literal.
+ */
+export const MemTable = defineROp({
+    kind: 'mem_table',
+    schema: (a: { schema: Schema; rows: readonly (readonly IVOp[])[] }) => {
+        const columns = Object.keys(a.schema)
+        if (columns.length === 0) {
+            throw new Error('A mem_table needs at least one column')
+        }
+        a.rows.forEach((row, i) => {
+            if (row.length !== columns.length) {
+                throw new Error(
+                    `mem_table row ${i} has ${row.length} values but the schema has ${columns.length} columns`,
+                )
+            }
+            row.forEach((cell, j) => {
+                const want = a.schema[columns[j]!]!.typecode
+                const got = cell.dtype.typecode
+                if (got !== want && got !== 'null') {
+                    throw new Error(
+                        `mem_table row ${i}, column '${columns[j]}' is a ${got} literal, but the column is ${want}`,
+                    )
+                }
+            })
+        })
+        return a.schema
+    },
+})
+export type MemTableOp = NodeOf<typeof MemTable>
+
+/** Parsing options for {@link CsvFile}. Unset options use the backend's defaults. */
+export interface CsvOptions {
+    /** The field separator. */
+    readonly delimiter?: string
+    /** Whether the first line holds column names. */
+    readonly header?: boolean
+    /** The string that represents NULL, eg `'NA'`. */
+    readonly nullString?: string
+}
+
+/** Checks shared by every file source: a non-empty path and at least one column. */
+function fileSchema(kind: string, path: string, sch: Schema): Schema {
+    if (typeof path !== 'string' || path === '') {
+        throw new Error(`A ${kind} path must be a non-empty string, got ${JSON.stringify(path)}`)
+    }
+    if (Object.keys(sch).length === 0) {
+        throw new Error(`A ${kind} needs at least one column`)
+    }
+    return sch
+}
+
+/** The rows of a CSV file, read when the query runs, with the columns of `schema`. */
+export const CsvFile = defineROp({
+    kind: 'csv_file',
+    schema: (a: { path: string; schema: Schema; options: CsvOptions }) => {
+        if (a.options.delimiter === '') {
+            throw new Error('A csv_file delimiter must be a non-empty string')
+        }
+        return fileSchema('csv_file', a.path, a.schema)
+    },
+})
+export type CsvFileOp = NodeOf<typeof CsvFile>
+
+/** The columns of `schema` from a Parquet file, read when the query runs. */
+export const ParquetFile = defineROp({
+    kind: 'parquet_file',
+    schema: (a: { path: string; schema: Schema }) => fileSchema('parquet_file', a.path, a.schema),
+})
+export type ParquetFileOp = NodeOf<typeof ParquetFile>
+
 /** The rows of `source` where `condition` is true. */
 export const Filter = defineROp({
     kind: 'filter',
@@ -130,8 +212,15 @@ export const AntiJoin = defineROp({
 })
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 
+/** Ops that start a chain: they produce rows without reading another relation. */
+export type SourceROp = FromOp | UnboundOp | MemTableOp | CsvFileOp | ParquetFileOp
+
 export type BuiltinROp =
     | FromOp
+    | UnboundOp
+    | MemTableOp
+    | CsvFileOp
+    | ParquetFileOp
     | FilterOp
     | DeriveOp
     | SelectOp

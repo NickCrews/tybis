@@ -20,6 +20,10 @@ export {
     type SqlTarget,
     ANSI_RULES,
     ANSI_TARGET,
+    SOURCE_ALIAS,
+    duckdbReadParquet,
+    duckdbTypeName,
+    sqlStringLiteral,
     finalize,
     sqlDialect,
     sqlKit,
@@ -41,10 +45,13 @@ export const DIALECT_COMPILERS = {
 export type Dialect = keyof typeof DIALECT_COMPILERS
 export const DIALECTS = Object.keys(DIALECT_COMPILERS) as Dialect[]
 
-/** Compile a {@link Relation} to a SQL string and params. Every dialect supports the same tokens. */
-export function toSql<R extends string>(
-    relation: Relation<Schema, R> & CompileCheck<R, typeof duckdbSql>,
-    dialect: Dialect = 'duckdb',
+/**
+ * Compile a {@link Relation} to a SQL string and params. A type error if the dialect cannot
+ * compile it, eg a `parquetFile()` for SQLite, which cannot read files.
+ */
+export function toSql<R extends string, D extends Dialect = 'duckdb'>(
+    relation: Relation<Schema, R> & CompileCheck<R, (typeof DIALECT_COMPILERS)[D]>,
+    dialect: D = 'duckdb' as D,
 ): CompiledQuery {
     return compile(relation as Relation<Schema, string>, DIALECT_COMPILERS[dialect])
 }

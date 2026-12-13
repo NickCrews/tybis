@@ -156,6 +156,11 @@ Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
 - `sqlPlanner` is a lowering that merges chains of relational ops into `sql_select` nodes, one per
   SELECT level, starting a new level when SQL cannot express an op in the current one (a filter after
   a group, a window after a limit, and so on). Non-table inputs become CTEs in one `WITH`.
+  A chain may start at a source op other than `from`, such as `mem_table` or `parquet_file`: the planner
+  keeps it as the level's `leaf` arg, and the dialect's rule for it emits the FROM item. Only `duckdbSql`
+  has rules for `csv_file` and `parquet_file`, so the other dialects reject them by their tokens.
+- `SqlTarget.castType` names the type a `mem_table` column is cast to, since its literals only say a
+  value is a string, a number or NULL. SQLite has none: its literals already have the right storage class.
 - `sqlDialect(name, target, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
   `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql` are built this way.
 - `RawSql` (`sql(text, dtype, dshape)`) is an op only the SQL compilers handle.
@@ -165,7 +170,8 @@ Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
 Source: [`packages/prql-compiler/src`](../packages/prql-compiler/src).
 
 `prqlCompiler` is built from `PRQL_RULES` with `prqlKit`. It has no rules for semi and anti joins or
-subqueries, so `toPrql` of a relation that uses one is a type error.
+subqueries, so `toPrql` of a relation that uses one is a type error. It reads `csv_file` and `parquet_file` through
+DuckDB's `read_csv` and `read_parquet` in an s-string, so the PRQL it emits for those runs only on DuckDB.
 
 ## Extending
 

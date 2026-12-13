@@ -228,3 +228,56 @@ describe('window functions, run on SQLite', () => {
         expect(db.run(q).map(r => r.n)).toEqual([4, 4])
     })
 })
+
+describe('memTable() and replace(), run on SQLite', () => {
+    it('reads the rows of a memTable, nulls included', () => {
+        const m = ty.memTable(
+            [
+                { name: "O'Brien", n: 1, d: '2024-01-02' },
+                { name: null, n: null, d: null },
+            ],
+            { name: 'string', n: 'int32', d: 'date' },
+        )
+        expect(db.run(m.sort({ n: 'asc' }))).toEqual([
+            { name: null, n: null, d: null },
+            { name: "O'Brien", n: 1, d: '2024-01-02' },
+        ])
+    })
+
+    it('reads zero rows from an empty memTable', () => {
+        expect(db.run(ty.memTable([], { a: 'int32' }))).toEqual([])
+    })
+
+    it('joins two placeholders with the same schema, each replaced by its own rows', () => {
+        const a = ty.relation({ id: 'int32', name: 'string' })
+        const b = ty.relation({ id: 'int32', name: 'string' })
+        const joined = a.join(b, (l, r) => l.id.eq(r.id))
+        const q = ty.replace(joined, [
+            [
+                a,
+                ty.memTable(
+                    [
+                        { id: 1, name: 'x' },
+                        { id: 2, name: 'y' },
+                    ],
+                    a.schema,
+                ),
+            ],
+            [
+                b,
+                ty.memTable(
+                    [
+                        { id: 1, name: 'z' },
+                        { id: 2, name: 'z' },
+                        { id: 3, name: 'w' },
+                    ],
+                    b.schema,
+                ),
+            ],
+        ])
+        expect(db.run(q.sort({ id: 'asc' }))).toEqual([
+            { id: 1, name: 'x', id_right: 1, name_right: 'z' },
+            { id: 2, name: 'y', id_right: 2, name_right: 'z' },
+        ])
+    })
+})

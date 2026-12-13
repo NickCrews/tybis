@@ -36,6 +36,11 @@ export type SqlSelectArgs = {
     readonly existsOn?: IVOp
     /** The table read, when there is no `source`. */
     readonly table?: TablePath
+    /**
+     * A relational op with no input relation that the planner does not handle itself,
+     * eg a `mem_table` or `parquet_file`. The dialect's rule for it emits the FROM item.
+     */
+    readonly leaf?: IROp
     readonly limit?: number
     /** The columns of the level's input, which derives that shadow one must list. */
     readonly sourceColumns: readonly string[]
@@ -57,6 +62,7 @@ export type SqlSelectOp = NodeOf<typeof SqlSelect>
 interface Level {
     source?: SqlSelectOp
     table?: TablePath
+    leaf?: IROp
     join?: { how: JoinHow; left: SqlSelectOp; right: SqlSelectOp; on?: IVOp }
     exists?: { kind: 'semi' | 'anti'; right: SqlSelectOp; on: IVOp }
     sourceColumns: string[]
@@ -95,6 +101,7 @@ function toNode(lvl: Level): SqlSelectOp {
         args.aggs = Object.fromEntries(lvl.group.aggs)
     }
     if (lvl.table) args.table = lvl.table
+    if (lvl.leaf) args.leaf = lvl.leaf
     if (lvl.limit !== undefined) args.limit = lvl.limit
     if (lvl.join) args.join = lvl.join.how
     if (lvl.exists) args.exists = lvl.exists.kind
@@ -125,14 +132,18 @@ function hasWindow(ops: IVOp[]): boolean {
 
 const HEADS = new Set(['from', 'join', 'semi_join', 'anti_join'])
 
-/** Relational ops from the head of the chain (a table or a join) to `root`. */
+/**
+ * Relational ops from the head of the chain to `root`. The head is a table, a join, or a
+ * leaf: an op with no `source` relation, eg a `mem_table`.
+ */
 function flattenChain(root: BuiltinROp): BuiltinROp[] {
     const out: BuiltinROp[] = []
     let cur: BuiltinROp | undefined = root
     while (cur) {
         out.push(cur)
         if (HEADS.has(cur.kind)) break
-        cur = cur.args.source as BuiltinROp
+        const source: unknown = (cur.args as { source?: unknown }).source
+        cur = isROp(source) ? (source as BuiltinROp) : undefined
     }
     return out.reverse()
 }
@@ -165,9 +176,9 @@ function headLevel(head: BuiltinROp): Level {
                 sourceColumns: Object.keys(head.schema),
             }
         default:
-            throw new Error(
-                `Expected the relational ops to begin with from or a join, got: ${head.kind}`,
-            )
+            // A leaf the planner knows nothing about: the dialect's rule for it emits the
+            // FROM item, and a dialect without one cannot compile it.
+            return { ...base, leaf: head, sourceColumns: Object.keys(head.schema) }
     }
 }
 
@@ -199,6 +210,10 @@ export function planSql(root: IROp): SqlSelectOp {
     for (const op of chain.slice(1)) {
         switch (op.kind) {
             case 'from':
+            case 'unbound':
+            case 'mem_table':
+            case 'csv_file':
+            case 'parquet_file':
             case 'join':
             case 'semi_join':
             case 'anti_join':
