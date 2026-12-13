@@ -1,6 +1,6 @@
 // m3: a user adds `abs` and teaches the DuckDB compiler about it.
-import * as ty from 'tybis'
-import { duckdbSql, f, sqlKit } from 'tybis-sql-compiler'
+import * as ty from '@tybis/core'
+import { duckdbSql, f, sqlKit } from '@tybis/sql'
 
 type Num = ty.DTInt<64> | ty.DTFloat<64>
 export const Abs = ty.defineVOp({

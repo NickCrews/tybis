@@ -1,5 +1,5 @@
-import * as ty from 'tybis'
-import * as tysql from 'tybis-sql-compiler'
+import * as ty from '@tybis/core'
+import * as tysql from '@tybis/sql'
 
 const events = ty.table('events', {
     id: 'int64',

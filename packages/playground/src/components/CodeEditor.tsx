@@ -17,11 +17,11 @@ export function CodeEditor({ value, onChange }: CodeEditorProps) {
         // Inject tybis type declarations so users get autocomplete + type errors.
         monaco.languages.typescript.typescriptDefaults.addExtraLib(
             TYBIS_DTS,
-            'file:///node_modules/tybis/index.d.ts',
+            'file:///node_modules/@tybis/core/index.d.ts',
         )
         monaco.languages.typescript.typescriptDefaults.addExtraLib(
             TYBIS_SQL_COMPILER_DTS,
-            'file:///node_modules/tybis-sql-compiler/index.d.ts',
+            'file:///node_modules/@tybis/sql/index.d.ts',
         )
 
         // Relax some TS checks that don't apply to code run in the playground.
@@ -47,11 +47,11 @@ export function CodeEditor({ value, onChange }: CodeEditorProps) {
         if (!monacoRef.current) return
         monacoRef.current.languages.typescript.typescriptDefaults.addExtraLib(
             TYBIS_DTS,
-            'file:///node_modules/tybis/index.d.ts',
+            'file:///node_modules/@tybis/core/index.d.ts',
         )
         monacoRef.current.languages.typescript.typescriptDefaults.addExtraLib(
             TYBIS_SQL_COMPILER_DTS,
-            'file:///node_modules/tybis-sql-compiler/index.d.ts',
+            'file:///node_modules/@tybis/sql/index.d.ts',
         )
     }, [])
 

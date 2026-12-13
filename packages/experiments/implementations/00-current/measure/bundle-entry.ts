@@ -1,6 +1,6 @@
 // m2: the u1 query compiled for DuckDB.
-import * as ty from 'tybis'
-import { duckdbSql } from 'tybis-sql-compiler'
+import * as ty from '@tybis/core'
+import { duckdbSql } from '@tybis/sql'
 
 const orders = ty.table('orders', { customer: 'string', amount: 'float64', is_paid: 'boolean' })
 const query = orders

@@ -1,6 +1,6 @@
 # Intervals: how other systems represent them
 
-Notes behind tybis's interval dtype, described in the [README](../../README.md#intervals).
+Notes behind tybis's interval dtype, described in the [dataframe API reference](../dataframe-api.md#intervals).
 
 The question: how to represent "3 months and 4 days", when a month is 28 to 31 days and a day is 23 to 25 hours
 across a daylight saving change. Most systems split time spans into a fixed-length kind (an exact number of

@@ -7,12 +7,17 @@ How tybis represents queries and compiles them. The requirements this design ans
 There are three layers:
 
 - **the IR**: plain-data nodes, built from op definitions;
-- **the user API**: `VExpr` and `Relation` wrappers whose methods build nodes and track types;
+- **the dataframe API**: `VExpr` and `Relation` wrappers whose methods build nodes and track types;
 - **compilers**: immutable values made of rules and lowerings.
+
+In `packages/core/src`, the IR, data types, requirement tokens, op definitions and compiler
+machinery are in `ir/`, and the user API is in `dataframe/`. The dataframe API imports `ir/`;
+`ir/` never imports the dataframe API or the package entry point, and a lint rule
+(`no-restricted-imports` in `.oxlintrc.json`) enforces this, tests included.
 
 The IR and the compilers are the core of the library. They are what let a query be stored,
 inspected and rewritten, a new op ship with its own rules, and a new target be a list of rules.
-The user API is a typed front end that builds the IR.
+The dataframe API is a typed front end that builds the IR.
 
 That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
 same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
@@ -23,7 +28,7 @@ is worth it.
 
 ## IR
 
-Source: [`packages/tybis/src/ir.ts`](../packages/tybis/src/ir.ts).
+Source: [`packages/core/src/ir/ir.ts`](../packages/core/src/ir/ir.ts).
 
 A node is a frozen plain object:
 
@@ -65,13 +70,12 @@ Add.make({ left, right }) // a frozen node; `type` runs here and throws on inval
 and flags that the relation methods read, such as `aggregate` (valid in `agg()` or under a window) and
 `ranking` (valid only under a window). `NodeOf<typeof Add>` is the node type, with typed `args`.
 
-The core ops are exported as `ops` from `tybis`. Kinds from other packages should be scoped (`'@acme/cov'`);
+The core ops are defined in `ir/ops/` and exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
 
-## User API
+## Dataframe API
 
-Sources: [`packages/tybis/src/value`](../packages/tybis/src/value) and
-[`packages/tybis/src/relation`](../packages/tybis/src/relation).
+Source: [`packages/core/src/dataframe`](../packages/core/src/dataframe). The reference is in [dataframe-api.md](./dataframe-api.md).
 
 `VExpr` and `Relation` wrap a node (`expr.toOp()`, `relation._op`) and add methods. Their type parameters are:
 
@@ -86,7 +90,7 @@ windows only in `derive()` and `select()`) are checked at runtime when the relat
 
 ## Requirement tokens
 
-Source: [`packages/tybis/src/req.ts`](../packages/tybis/src/req.ts).
+Source: [`packages/core/src/ir/req.ts`](../packages/core/src/ir/req.ts).
 
 Each expression and relation carries, in its static type only, a union of string tokens:
 
@@ -101,12 +105,12 @@ A table requires the `dtype:` token of every column, since `SELECT *` returns th
 Builders compute `R` as the tree is built, so op authors don't thread it by hand, and
 `ReqOf<typeof query>` shows it. The union can over-approximate (a rewrite can remove an op and leave its token), which is safe.
 
-A compiler's type lists the tokens it supports (`SUPPORTS`). `CompileCheck<R, C>` is
+A compiler's type lists the tokens it supports (`SUPPORTS`). `SupportCheck<R, C>` is
 `Exclude<R, Supported>`: if anything is left, the argument's type is intersected with
 `{ error: 'cannot compile: <tokens>' }`, which TypeScript prints in the error. The check costs the same at any depth.
 
 If `R` is `string` (a tree from a helper with a plain parameter type, or from JSON), the static
-check passes and the compiler checks at runtime. `canCompile(tree, compiler)` is a type guard that
+check passes and the compiler checks at runtime. `supports(tree, compiler)` is a type guard that
 narrows such a tree to one `compile` accepts.
 
 Tokens are one flat namespace, so other capabilities fit without new machinery: an op can add
@@ -117,13 +121,13 @@ can add two scalars but not two columns". Those are rules' runtime `when` guards
 
 ## Compilers
 
-Source: [`packages/tybis/src/compilers/rules.ts`](../packages/tybis/src/compilers/rules.ts).
+Source: [`packages/core/src/ir/compilers/rules.ts`](../packages/core/src/ir/compilers/rules.ts).
 
 ```ts
-const repr = ruleKit<string, {}>() // fixes the output and target types
+const repr = ruleKit<string, {}>() // fixes the output and options types
 const reprCompiler = repr.compiler({
     name: 'repr',
-    target: {},
+    options: {},
     dtypes: ALL_TYPECODES,
     rules: [
         repr.on(ops.Add, (op, c) => `(${c.compile(op.args.left)} + ${c.compile(op.args.right)})`),
@@ -133,36 +137,36 @@ const reprCompiler = repr.compiler({
 compile(expr, reprCompiler)
 ```
 
-- A compiler is `{ name, target, dtypes, rules, lowerings, finish }`. Its supported tokens are
+- A compiler is `{ name, options, dtypes, rules, lowerings, finish }`. Its supported tokens are
   the kinds of its rules and lowerings plus its dtypes, derived in the type from the same values the runtime uses.
 - `on(OpDef, emit, when?)` makes a rule. `emit` gets the node with typed `args` and
   `c.compile` for children.
 - For a node, `compile` uses the last rule for its kind whose `when` accepts it, so a later rule overrides
   an earlier one and guarded rules provide fallbacks.
-- `extend(base, { name, rules, dtypes?, target? })` returns a new compiler with rules appended. Nothing is
+- `extend(base, { name, rules, dtypes?, options? })` returns a new compiler with rules appended. Nothing is
   mutated or registered globally, so compilers tree-shake and two can coexist in one program.
 - A **lowering** `{ kinds, lower(node) }` rewrites the whole tree before the rules run. The kinds it lists
   count as supported.
-- `target` holds configuration that doesn't change what can be compiled, such as identifier quoting and placeholders.
+- `options` holds configuration that doesn't change what can be compiled, such as identifier quoting and placeholders.
   Make a separate compiler value per dialect or version instead.
 
 ### SQL
 
-Source: [`packages/sql-compiler/src`](../packages/sql-compiler/src).
+Source: [`packages/sql/src`](../packages/sql/src).
 
-- `sqlKit` is the rule kit for SQL. Rules return `Sql`, an array of string fragments and `Param`s, so
-  parameters travel with their fragment; `finish` (`finalize`) numbers them for the target's placeholder style.
+- `sqlKit` is the rule kit for SQL. Its options are a `SqlSyntax`: identifier quoting and the placeholder style. Rules return `Sql`, an array of string fragments and `Param`s, so
+  parameters travel with their fragment; `finish` (`finalize`) numbers them for the dialect's placeholder style.
 - `ANSI_RULES` cover every core value op; a type-level assertion next to the list fails if a core op has no rule.
 - `sqlPlanner` is a lowering that merges chains of relational ops into `sql_select` nodes, one per
   SELECT level, starting a new level when SQL cannot express an op in the current one (a filter after
   a group, a window after a limit, and so on). Non-table inputs become CTEs in one `WITH`.
-- `sqlDialect(name, target, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
+- `sqlDialect(name, syntax, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
   `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql` are built this way.
 - `RawSql` (`sql(text, dtype, dshape)`) is an op only the SQL compilers handle.
 
 ### PRQL
 
-Source: [`packages/prql-compiler/src`](../packages/prql-compiler/src).
+Source: [`packages/prql/src`](../packages/prql/src).
 
 `prqlCompiler` is built from `PRQL_RULES` with `prqlKit`. It has no rules for semi and anti joins or
 subqueries, so `toPrql` of a relation that uses one is a type error.
@@ -181,7 +185,7 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 
 - **Parsing JSON back into nodes.** A `parse(json, registry)` that rebuilds every node through its
   definition, rejects unknown kinds, and returns a tree whose tokens are every kind in the registry,
-  for `canCompile` to narrow.
+  for `supports` to narrow.
 - **Wire versioning.** A `version` and `migrate` per op definition, applied by `parse`.
 - **Lowerings shipped by ops**, with output tokens inferred from the builders inside them, so a 3rd-party
   op that lowers to core ops compiles on every compiler with no glue. The `g-summaries` experiment has a prototype.
@@ -196,4 +200,4 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 
 - **Hover noise.** Every hover shows `R`, which for a real query has 20 to 40 tokens.
 - **Dtype token granularity.** Tokens are per typecode (`dtype:int`), not per size or nullability.
-- **Merging expressions and nodes** into one object would remove the `toOp()` step but tie the user API to the wire format.
+- **Merging expressions and nodes** into one object would remove the `toOp()` step but tie the dataframe API to the wire format.

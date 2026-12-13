@@ -1,5 +1,5 @@
 {
-  "name": "tybis-examples",
+  "name": "@tybis/examples",
   "version": "0.0.1",
   "private": true,
   "description": "Runnable tybis examples, shown in the playground and snapshot tested",
@@ -13,9 +13,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "tybis": "workspace:*",
-    "tybis-prql-compiler": "workspace:*",
-    "tybis-sql-compiler": "workspace:*"
+    "@tybis/core": "workspace:*",
+    "@tybis/prql": "workspace:*",
+    "@tybis/sql": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.19.39",

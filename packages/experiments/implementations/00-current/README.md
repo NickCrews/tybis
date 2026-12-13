@@ -1,6 +1,6 @@
 # 00: current tybis
 
-The workspace `tybis`, `tybis-sql-compiler` and `tybis-prql-compiler` packages as they are.
+The workspace `@tybis/core`, `@tybis/sql` and `@tybis/prql` packages as they are.
 Ops are frozen plain-data nodes made by `defineVOp` and `defineROp`. Relations and
 expressions are method-chained wrappers that carry the tree's op kinds and dtypes as a
 phantom type (`ReqOf`). Compilers are immutable values built from rule lists (`ruleKit`, `extend`); the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectTypeOf } from 'expect-type'
-import * as ty from 'tybis'
-import { duckdbSql, f, sqlKit, sqliteSql } from 'tybis-sql-compiler'
+import * as ty from '@tybis/core'
+import { duckdbSql, f, sqlKit, sqliteSql } from '@tybis/sql'
 import { expectSameRows, run, type UseCaseMeta } from '../../harness/index.js'
 import {
     customers,

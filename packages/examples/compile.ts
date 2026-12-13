@@ -1,6 +1,6 @@
-import * as ty from 'tybis'
-import { duckdbSql } from 'tybis-sql-compiler'
-import { toPrql } from 'tybis-prql-compiler'
+import * as ty from '@tybis/core'
+import { duckdbSql } from '@tybis/sql'
+import { toPrql } from '@tybis/prql'
 
 export type CompileResult =
     | { kind: 'ok'; prql: string; sql: string | null; params: unknown[]; sqlError: string | null }

@@ -14,7 +14,13 @@
   },
   "ignorePatterns": ["packages/playground/src/components/ui/**"],
   "rules": {
-    "no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }]
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ]
   },
   "overrides": [
     {
@@ -24,6 +30,22 @@
         "typescript/no-explicit-any": "warn",
         "react/rules-of-hooks": "error",
         "react/exhaustive-deps": "warn"
+      }
+    },
+    {
+      "files": ["packages/core/src/ir/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/dataframe/**", "../index*", "../../index*"],
+                "message": "src/ir must not import the dataframe API (src/dataframe) or the package entry point. The dataframe API depends on the IR, never the reverse."
+              }
+            ]
+          }
+        ]
       }
     }
   ]

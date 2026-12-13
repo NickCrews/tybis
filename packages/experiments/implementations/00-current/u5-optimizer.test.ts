@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as ty from 'tybis'
+import * as ty from '@tybis/core'
 import { type UseCaseMeta } from '../../harness/index.js'
 
 export const meta: UseCaseMeta = {
