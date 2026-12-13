@@ -20,7 +20,8 @@ import {
 const Cov = defineVOp({
     kind: '@test/cov',
     args: arg.object({ x: arg.vop(), y: arg.vop() }),
-    type: () => ({ dtype: DTFloat(64), dshape: 'scalar' }),
+    dtype: DTFloat(64),
+    dshape: 'scalar',
     meta: { aggregate: true, description: 'Population covariance' },
 })
 const Sample = defineROp({
@@ -162,12 +163,14 @@ describe('defaultOps()', () => {
         const First = defineVOp({
             kind: '@test/redefined',
             args: arg.object({}),
-            type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
+            dtype: DTInt(64),
+            dshape: 'scalar',
         })
         const Second = defineVOp({
             kind: '@test/redefined',
             args: arg.object({}),
-            type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
+            dtype: DTInt(64),
+            dshape: 'scalar',
             meta: { aggregate: true },
         })
         expect(getOp(defaultOps(), '@test/redefined')).toBe(Second)
@@ -207,7 +210,8 @@ describe('make() with an op set', () => {
             defineVOp({
                 kind: '@test/both',
                 args: arg.object({}),
-                type: () => ({ dtype: DTInt(64), dshape: 'scalar' }),
+                dtype: DTInt(64),
+                dshape: 'scalar',
                 meta: { aggregate: true, ranking: true },
             }),
         ).toThrow("Op '@test/both' cannot be both an aggregate and a ranking op")

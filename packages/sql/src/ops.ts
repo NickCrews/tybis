@@ -12,9 +12,7 @@ export const RawSql = defineVOp({
         dtype: arg.dtype(),
         dshape: arg.literal('scalar', 'columnar'),
     }),
-    type: a => ({
-        dtype: a.dtype,
-        dshape: a.dshape,
-    }),
+    dtype: a => a.dtype,
+    dshape: a => a.dshape,
 })
 export type RawSqlOp = NodeOf<typeof RawSql>

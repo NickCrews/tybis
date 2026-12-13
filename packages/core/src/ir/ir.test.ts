@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DTBoolean, DTInt, DTString, DTTimestamp, type DataType } from './datatype.js'
 import { childNodes, defineROp, defineVOp, isROp, isVOp, type IVOp, type Node } from './ir.js'
+import { defaultOps } from './opset.js'
 import { litOp } from './ops/lit.js'
 import * as arg from './args.js'
 import { Derive, Filter, From, Group, Sort } from './ops/relation.js'
@@ -9,10 +10,8 @@ import { Add, ColRef, CountStar, Gt, SortKey, Upper as CoreUpper } from './ops/v
 const Upper = defineVOp({
     kind: '@test/upper',
     args: arg.object({ operand: arg.vop('string') }),
-    type: args => ({
-        dtype: DTString(),
-        dshape: args.operand.dshape,
-    }),
+    dtype: DTString(),
+    dshape: args => args.operand.dshape,
 })
 
 // Nodes carry no static dtype; the casts give them one, as the dataframe API does.
@@ -33,6 +32,41 @@ describe('defineVOp()', () => {
         expect(Object.isFrozen(node)).toBe(true)
         expect(Object.isFrozen(node.args)).toBe(true)
     })
+
+    it('computes dtype before dshape, and either may reject the args', () => {
+        const calls: string[] = []
+        const Checked = defineVOp({
+            kind: '@test/checked',
+            args: arg.object({ operand: arg.vop() }),
+            dtype: args => {
+                calls.push('dtype')
+                if (args.operand.dtype.typecode !== 'int') throw new Error('needs an int')
+                return args.operand.dtype
+            },
+            dshape: args => {
+                calls.push('dshape')
+                return args.operand.dshape
+            },
+        })
+        expect(() => Checked.make({ operand: colRef('s', DTString()) })).toThrow('needs an int')
+        expect(calls).toEqual(['dtype'])
+        expect(Checked.type({ operand: colRef('a') }, defaultOps())).toEqual({
+            dtype: DTInt(64),
+            dshape: 'columnar',
+        })
+    })
+
+    it('shares a constant dtype, frozen, between nodes', () => {
+        const Now = defineVOp({
+            kind: '@test/now',
+            args: arg.object({}),
+            dtype: DTTimestamp(),
+            dshape: 'scalar',
+        })
+        const a = Now.make({})
+        expect(a.dtype).toBe(Now.make({}).dtype)
+        expect(Object.isFrozen(a.dtype)).toBe(true)
+    })
 })
 
 describe('defineROp()', () => {
@@ -49,6 +83,15 @@ describe('defineROp()', () => {
         expect(node.args.n).toBe(3)
         expect(isROp(node)).toBe(true)
         expect(isVOp(node)).toBe(false)
+    })
+
+    it('accepts a constant schema', () => {
+        const Numbers = defineROp({
+            kind: '@test/numbers',
+            args: arg.object({}),
+            schema: { n: DTInt(64) },
+        })
+        expect(Numbers.make({}).schema).toEqual({ n: DTInt(64) })
     })
 })
 
@@ -80,7 +123,8 @@ describe('childNodes() with nested args', () => {
             fallback: arg.vop(),
             label: arg.object({ kind: arg.string(), args: arg.object({}) }),
         }),
-        type: args => ({ dtype: args.fallback.dtype, dshape: args.fallback.dshape }),
+        dtype: args => args.fallback.dtype,
+        dshape: args => args.fallback.dshape,
     })
 
     it('finds nodes inside arrays and plain objects, and skips JSON values', () => {

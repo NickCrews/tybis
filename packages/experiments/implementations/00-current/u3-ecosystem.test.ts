@@ -19,10 +19,8 @@ type NumOp = ty.IVOp<ty.DTFloat<64> | ty.DTInt<64>>
 const Cov = ty.defineVOp({
     kind: '@stats/cov',
     args: ty.arg.object({ x: ty.arg.vop('float'), y: ty.arg.vop('float') }),
-    type: () => ({
-        dtype: ty.dtype('float64'),
-        dshape: 'scalar',
-    }),
+    dtype: ty.dtype('float64'),
+    dshape: 'scalar',
 })
 const cov = <X extends ty.IVExpr<ty.DTFloat<64>>, Y extends ty.IVExpr<ty.DTFloat<64>>>(
     x: X,

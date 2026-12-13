@@ -22,10 +22,8 @@ function ensureIntLiteralValue(value: IntoIntLiteralValue): number {
 export const IntLiteral = defineVOp({
     kind: 'int_literal',
     args: arg.object({ value: arg.int(), dtype: arg.dtype('int') }),
-    type: a => ({
-        dtype: a.dtype,
-        dshape: 'scalar',
-    }),
+    dtype: a => a.dtype,
+    dshape: 'scalar',
 })
 export type IntLiteralOp = NodeOf<typeof IntLiteral>
 
@@ -51,10 +49,8 @@ const isNumber = (v: unknown): v is number => typeof v === 'number'
 export const FloatLiteral = defineVOp({
     kind: 'float_literal',
     args: arg.object({ value: arg.custom(isNumber, 'a number'), dtype: arg.dtype('float') }),
-    type: a => ({
-        dtype: a.dtype,
-        dshape: 'scalar',
-    }),
+    dtype: a => a.dtype,
+    dshape: 'scalar',
 })
 export type FloatLiteralOp = NodeOf<typeof FloatLiteral>
 
@@ -75,7 +71,8 @@ function ensureStringLiteralValue(value: IntoStringLiteralValue): string {
 export const StringLiteral = defineVOp({
     kind: 'string_literal',
     args: arg.object({ value: arg.string() }),
-    type: () => ({ dtype: dt.DTString(), dshape: 'scalar' }),
+    dtype: dt.DTString(),
+    dshape: 'scalar',
 })
 export type StringLiteralOp = NodeOf<typeof StringLiteral>
 
@@ -98,14 +95,16 @@ function ensureBooleanLiteralValue(value: IntoBooleanLiteralValue): boolean {
 export const BooleanLiteral = defineVOp({
     kind: 'boolean_literal',
     args: arg.object({ value: arg.boolean() }),
-    type: () => ({ dtype: dt.DTBoolean(), dshape: 'scalar' }),
+    dtype: dt.DTBoolean(),
+    dshape: 'scalar',
 })
 export type BooleanLiteralOp = NodeOf<typeof BooleanLiteral>
 
 export const NullLiteral = defineVOp({
     kind: 'null_literal',
     args: arg.object({}),
-    type: () => ({ dtype: dt.DTNull(), dshape: 'scalar' }),
+    dtype: dt.DTNull(),
+    dshape: 'scalar',
 })
 export type NullLiteralOp = NodeOf<typeof NullLiteral>
 
@@ -127,10 +126,8 @@ function ensureTimestampLiteralValue(value: IntoTimestampLiteralValue): Date {
 export const TimestampLiteral = defineVOp({
     kind: 'timestamp_literal',
     args: arg.object({ value: arg.string() }),
-    type: () => ({
-        dtype: dt.DTTimestamp(),
-        dshape: 'scalar',
-    }),
+    dtype: dt.DTTimestamp(),
+    dshape: 'scalar',
 })
 export type TimestampLiteralOp = NodeOf<typeof TimestampLiteral>
 
@@ -170,7 +167,8 @@ function ensureDateLiteralValue(value: IntoDateLiteralValue): string {
 export const DateLiteral = defineVOp({
     kind: 'date_literal',
     args: arg.object({ value: arg.string() }),
-    type: () => ({ dtype: dt.DTDate(), dshape: 'scalar' }),
+    dtype: dt.DTDate(),
+    dshape: 'scalar',
 })
 export type DateLiteralOp = NodeOf<typeof DateLiteral>
 
@@ -199,7 +197,8 @@ function ensureTimeLiteralValue(value: IntoTimeLiteralValue): string {
 export const TimeLiteral = defineVOp({
     kind: 'time_literal',
     args: arg.object({ value: arg.string() }),
-    type: () => ({ dtype: dt.DTTime(), dshape: 'scalar' }),
+    dtype: dt.DTTime(),
+    dshape: 'scalar',
 })
 export type TimeLiteralOp = NodeOf<typeof TimeLiteral>
 
@@ -298,15 +297,16 @@ export const IntervalLiteral = defineVOp({
         micros: arg.int(),
         dtype: arg.dtype('interval'),
     }),
-    type: a => {
+    dtype: a => {
         checkIntervalValue(a)
         if (!intervalFits(a, a.dtype.fields)) {
             throw new Error(
                 `Interval {months: ${a.months}, days: ${a.days}, micros: ${a.micros}} does not fit fields '${a.dtype.fields}'`,
             )
         }
-        return { dtype: a.dtype, dshape: 'scalar' }
+        return a.dtype
     },
+    dshape: 'scalar',
 })
 export type IntervalLiteralOp = NodeOf<typeof IntervalLiteral>
 
@@ -326,7 +326,8 @@ function ensureUuidLiteralValue(value: IntoUuidLiteralValue): string {
 export const UuidLiteral = defineVOp({
     kind: 'uuid_literal',
     args: arg.object({ value: arg.string() }),
-    type: () => ({ dtype: dt.DTUUID(), dshape: 'scalar' }),
+    dtype: dt.DTUUID(),
+    dshape: 'scalar',
 })
 export type UuidLiteralOp = NodeOf<typeof UuidLiteral>
 

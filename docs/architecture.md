@@ -62,14 +62,17 @@ An op is declared once:
 export const Add = defineVOp({
     kind: 'add',
     args: arg.object({ left: arg.vop(), right: arg.vop() }),
-    type: a => ({ dtype: ..., dshape: ... }),
+    dtype: a => ...,
+    dshape: a => ...,
     meta: { description: '...' },
 })
-Add.make({ left, right }) // a frozen node; `args` is checked and `type` runs here, and either throws
+Add.make({ left, right }) // a frozen node; `args` is checked and `dtype` and `dshape` run here, and any throws
 ```
 
-`args` is a schema for the args, and the args type of `make`, `type` and `NodeOf` is inferred from it.
-`defineROp` is the same for relational ops, with `schema` in place of `type`. `meta` holds a description
+`dtype` and `dshape` are each a constant or a function of the args, eg `dtype: DTBoolean()`.
+`args` is a schema for the args, and the args type of `make`, the `dtype` and `dshape` functions and
+`NodeOf` is inferred from it. `defineROp` is the same for relational ops, with `schema`, a constant or
+a function of the args, in place of `dtype` and `dshape`. `meta` holds a description
 and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
 Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. Meta stays on the definition,
 not on nodes. `NodeOf<typeof Add>` is the node type, with typed `args`.
@@ -98,7 +101,7 @@ in its size. A schema from another library should do the same, eg `z.custom<IVOp
 a recursive node schema.
 
 The schema checks each arg on its own; checks that relate args to each other, such as dtype
-compatibility, stay in `type` or `schema`.
+compatibility, stay in the `dtype`, `dshape` or `schema` functions.
 
 ### Parsing
 
@@ -114,7 +117,7 @@ compile(tree, sqliteSql)
 
 - It walks children first with an explicit stack, so depth is not limited by the call stack.
 - Every node's kind must be in `ops`, so `withoutOps(CORE_OPS, 'scalar_subquery')` rejects subqueries.
-- Each node is rebuilt with its definition's `make`, which checks its args schema and runs `type` or `schema`.
+- Each node is rebuilt with its definition's `make`, which checks its args schema and computes its dtype and dshape, or its schema.
 - The `dtype` and `dshape`, or `schema`, stored in each node must equal what `make` computes, column order
   included; a node has no other keys.
 - An object that `childNodes` would find (`isNode`) is rebuilt as a node, so no node reaches a slot unchecked.

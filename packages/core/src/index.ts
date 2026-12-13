@@ -88,6 +88,7 @@ export {
     type ROpNode,
     type Json,
     type OpMeta,
+    type FromArgs,
 } from './ir/ir.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
 export { type IntervalParts } from './ir/ops/lit.js'

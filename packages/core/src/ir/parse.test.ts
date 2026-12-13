@@ -203,7 +203,8 @@ describe('parse() with ops from other packages', () => {
     const Cov = defineVOp({
         kind: '@test/parse_cov',
         args: xy,
-        type: () => ({ dtype: DTFloat(64), dshape: 'scalar' }),
+        dtype: DTFloat(64),
+        dshape: 'scalar',
         meta: { aggregate: true },
     })
     const stats = opSet(CORE_OPS, Cov)

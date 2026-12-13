@@ -6,10 +6,8 @@ type Num = ty.DTInt<64> | ty.DTFloat<64>
 export const Abs = ty.defineVOp({
     kind: '@me/abs',
     args: ty.arg.object({ operand: ty.arg.vop('int', 'float') }),
-    type: args => ({
-        dtype: args.operand.dtype,
-        dshape: args.operand.dshape,
-    }),
+    dtype: args => args.operand.dtype,
+    dshape: args => args.operand.dshape,
 })
 export const abs = <DT extends Num, DS extends ty.DataShape>(x: ty.IVExpr<DT, DS>) =>
     ty.vOpToVExpr(Abs.make({ operand: x.toOp() }) as unknown as ty.IVOp<DT, DS>)
