@@ -94,7 +94,7 @@ export type VExpr<
  *
  * The static type comes from the type of `op` and from `R`, the requirement tokens of the
  * op tree. `R` defaults to `string`, unknown, which only the compiler checks, at runtime. To
- * have trees checked statically, an op built outside the expression API states its tokens,
+ * have trees checked statically, an op built outside the dataframe API states its tokens,
  * eg `vOpToVExpr<DT, DS, '@me/abs' | ReqOf<typeof x>>(op)`.
  */
 export function vOpToVExpr<DT extends DataType, DS extends DataShape, R extends string = string>(

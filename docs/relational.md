@@ -2,7 +2,7 @@
 
 The semantics of joins, subqueries and window functions in tybis, the decisions behind them,
 what they cost in the type system, and what is still open.
-The [README](../README.md) has the user-facing reference.
+[dataframe-api.md](./dataframe-api.md) has the user-facing reference.
 
 Status: DuckDB and SQLite SQL are covered by tests (snapshots for both, and queries run on SQLite through
 `node:sqlite`); Postgres and MySQL use the same ANSI rules but are not run.
