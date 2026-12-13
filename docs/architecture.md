@@ -10,6 +10,11 @@ There are three layers:
 - **the dataframe API**: `VExpr` and `Relation` wrappers whose methods build nodes and track types;
 - **compilers**: immutable values made of rules and lowerings.
 
+In `packages/core/src`, the IR, data types, requirement tokens, op definitions and compiler
+machinery are in `ir/`, and the user API is in `dataframe/`. The dataframe API imports `ir/`;
+`ir/` never imports the dataframe API or the package entry point, and a lint rule
+(`no-restricted-imports` in `.oxlintrc.json`) enforces this, tests included.
+
 The IR and the compilers are the core of the library. They are what let a query be stored,
 inspected and rewritten, a new op ship with its own rules, and a new target be a list of rules.
 The dataframe API is a typed front end that builds the IR.
@@ -23,7 +28,7 @@ is worth it.
 
 ## IR
 
-Source: [`packages/core/src/ir.ts`](../packages/core/src/ir.ts).
+Source: [`packages/core/src/ir/ir.ts`](../packages/core/src/ir/ir.ts).
 
 A node is a frozen plain object:
 
@@ -65,13 +70,12 @@ Add.make({ left, right }) // a frozen node; `type` runs here and throws on inval
 and flags that the relation methods read, such as `aggregate` (valid in `agg()` or under a window) and
 `ranking` (valid only under a window). `NodeOf<typeof Add>` is the node type, with typed `args`.
 
-The core ops are exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
+The core ops are defined in `ir/ops/` and exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
 
 ## Dataframe API
 
-Sources: [`packages/core/src/value`](../packages/core/src/value) and
-[`packages/core/src/relation`](../packages/core/src/relation). The reference is in [dataframe-api.md](./dataframe-api.md).
+Source: [`packages/core/src/dataframe`](../packages/core/src/dataframe). The reference is in [dataframe-api.md](./dataframe-api.md).
 
 `VExpr` and `Relation` wrap a node (`expr.toOp()`, `relation._op`) and add methods. Their type parameters are:
 
@@ -86,7 +90,7 @@ windows only in `derive()` and `select()`) are checked at runtime when the relat
 
 ## Requirement tokens
 
-Source: [`packages/core/src/req.ts`](../packages/core/src/req.ts).
+Source: [`packages/core/src/ir/req.ts`](../packages/core/src/ir/req.ts).
 
 Each expression and relation carries, in its static type only, a union of string tokens:
 
@@ -117,7 +121,7 @@ can add two scalars but not two columns". Those are rules' runtime `when` guards
 
 ## Compilers
 
-Source: [`packages/core/src/compilers/rules.ts`](../packages/core/src/compilers/rules.ts).
+Source: [`packages/core/src/ir/compilers/rules.ts`](../packages/core/src/ir/compilers/rules.ts).
 
 ```ts
 const repr = ruleKit<string, {}>() // fixes the output and options types
