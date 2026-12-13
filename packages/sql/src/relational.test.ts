@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as ty from '@tybis/core'
-import { toSql } from './index.js'
+import { sqlPlanner, toSql } from './index.js'
 
 const orders = ty.table('orders', {
     order_id: 'int64',
@@ -143,7 +143,30 @@ describe('joins', () => {
     })
 })
 
+/** The kinds of the nodes in `root`, including those inside subqueries. */
+function kindsIn(root: ty.Node): Set<string> {
+    const kinds = new Set<string>()
+    const stack = [root]
+    while (stack.length > 0) {
+        const n = stack.pop()!
+        kinds.add(n.kind)
+        stack.push(...ty.childNodes(n))
+    }
+    return kinds
+}
+
 describe('subqueries', () => {
+    it('the planner turns the relation inside each subquery into a SELECT', () => {
+        const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+        const ids = customers.filter(c => c.name.startsWith('A')).select({ id: true })
+        const q = orders.filter(r => r.amount.gt(avg).and(r.customer_id.isIn(ids)))
+        const kinds = kindsIn(sqlPlanner.lower(q._op))
+        expect(kinds).toContain('scalar_subquery')
+        expect(kinds).toContain('in_subquery')
+        const unplanned = sqlPlanner.kinds.filter(k => kinds.has(k))
+        expect(unplanned).toEqual([])
+    })
+
     it('a scalar subquery compiles to a parenthesized SELECT', () => {
         const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
         const q = orders.filter(r => r.amount.gt(avg)).derive(r => ({ above: r.amount.sub(avg) }))

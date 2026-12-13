@@ -15,7 +15,7 @@ import {
 } from '@tybis/core'
 import { intervalEqSql, intervalLiteralSql, isIntervalEq } from './interval.js'
 import { RawSql } from './ops.js'
-import { SqlSelect, planSql, sqlPlanner, type LevelInput, type SqlSelectOp } from './plan.js'
+import { SqlSelect, sqlPlanner, type LevelInput, type SqlSelectOp } from './plan.js'
 import { type CompiledQuery, type Sql, f, flattenSql, joinSql, param } from './types.js'
 
 /** What SQL rules may depend on besides the op: placeholders, identifier quoting and type names. */
@@ -383,10 +383,11 @@ export const ANSI_RULES = [
         }
         return f`${c.compile(op.args.func)} OVER (${joinSql(spec, ' ')})`
     }),
-    sqlKit.on(ops.ScalarSubquery, (op, c) => f`(${c.compile(planSql(op.args.relation))})`),
+    // The planner has already turned a subquery's relation into a SELECT.
+    sqlKit.on(ops.ScalarSubquery, (op, c) => f`(${c.compile(op.args.relation)})`),
     sqlKit.on(
         ops.InSubquery,
-        (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(planSql(op.args.relation))})`,
+        (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(op.args.relation)})`,
     ),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),
