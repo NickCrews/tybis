@@ -3,7 +3,7 @@ import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import { opSet, type NodesOf } from '../opset.js'
 import type { DTBoolean } from '../datatype.js'
 import type { SortKeyOp } from './value.js'
-import { MemTable, type MemTableOp } from './memtable.js'
+import { MemTable } from './memtable.js'
 
 /**
  * The location of a table: zero or more namespace parts (eg catalog, schema)
