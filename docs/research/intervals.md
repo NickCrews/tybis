@@ -40,9 +40,13 @@ time without carrying hours into days. tybis's `eq` compiles to these, so `'1 mo
 ## Choices
 
 - **Value: months, days, micros.** It holds everything the other systems can express, and matches Postgres, DuckDB
-  and Arrow's `MONTH_DAY_NANO` (up to nanoseconds). Microseconds rather than nanoseconds: a JS number is exact
-  to 2^53, which is about 104 days of nanoseconds but 285 years of microseconds, and a `bigint` would not survive
-  `JSON.stringify`.
+  and Arrow's `MONTH_DAY_NANO` (up to nanoseconds). Microseconds rather than nanoseconds:
+    - The time part is never carried into days, since a day is 23 to 25 hours across a daylight saving change, so
+      it can legitimately exceed a day: `'5000 hours'` stays 5000 hours in Postgres and DuckDB. A JS number is exact
+      to 2^53, which bounds the time part at about 104 days in nanoseconds but 285 years in microseconds. A
+      `bigint` would not survive `JSON.stringify`.
+    - Postgres, DuckDB and MySQL store intervals to the microsecond, and SQLite keeps time to the
+      millisecond, so a nanosecond part could not be compiled for any of them.
 - **`fields` on the dtype.** The result type of `date + interval` must not depend on the interval's value. Postgres
   and DuckDB always return a timestamp; that timestamp has no time zone, while tybis's `timestamp` is an instant,
   so making it one would depend on the session time zone. Instead the dtype says which parts may be nonzero, like

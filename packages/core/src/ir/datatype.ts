@@ -118,7 +118,8 @@ export function DTInterval<F extends IntervalFields>(
 
 /**
  * The JS value of an interval. Each part is an integer and may be negative. `micros` is a
- * safe integer, exact up to about 285 years.
+ * safe integer, so the time part, which is never carried into days, is exact up to about 285
+ * years.
  */
 export type IntervalValue = {
     months: number
