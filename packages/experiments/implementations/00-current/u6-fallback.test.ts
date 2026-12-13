@@ -18,7 +18,8 @@ type F64 = ty.DTFloat<64>
 const VarPop = ty.defineVOp({
     kind: '@stats/var_pop',
     args: ty.arg.object({ x: ty.arg.vop('float') }),
-    type: () => ({ dtype: ty.dtype('float64'), dshape: 'scalar' }),
+    dtype: ty.dtype('float64'),
+    dshape: 'scalar',
 })
 type VarPopOp = ty.NodeOf<typeof VarPop>
 const varPop = <X extends ty.IVExpr<F64>>(x: X) =>

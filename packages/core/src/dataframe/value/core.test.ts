@@ -137,10 +137,8 @@ describe('vOpToVExpr()', () => {
         const Upper = ty.defineVOp({
             kind: '@test/upper',
             args: ty.arg.object({ operand: ty.arg.vop('string') }),
-            type: args => ({
-                dtype: ty.dtype('string'),
-                dshape: args.operand.dshape,
-            }),
+            dtype: ty.dtype('string'),
+            dshape: args => args.operand.dshape,
         })
         const node = Upper.make({ operand: ty.col('name', 'string').toOp() })
         const expr = ty.vOpToVExpr(node as ty.IVOp<ty.DTString, 'columnar'>)

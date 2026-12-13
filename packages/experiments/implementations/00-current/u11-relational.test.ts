@@ -41,7 +41,8 @@ const both = async (
 const Std = ty.defineVOp({
     kind: '@stats/std',
     args: ty.arg.object({ x: ty.arg.vop('float') }),
-    type: ({ x }) => ({ dtype: x.dtype, dshape: 'scalar' }),
+    dtype: ({ x }) => x.dtype,
+    dshape: 'scalar',
     meta: { aggregate: true },
 })
 const std = (x: ty.IVExpr<ty.DTFloat<64>>) =>

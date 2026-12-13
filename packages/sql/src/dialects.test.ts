@@ -349,10 +349,8 @@ describe('static check of requirement tokens', () => {
     const Cov = ty.defineVOp({
         kind: '@stats/cov',
         args: ty.arg.object({ x: ty.arg.vop(), y: ty.arg.vop() }),
-        type: () => ({
-            dtype: ty.dtype('float64'),
-            dshape: 'scalar',
-        }),
+        dtype: ty.dtype('float64'),
+        dshape: 'scalar',
     })
     const t = ty.table('r', { x: 'float64', y: 'float64' })
     const cov = ty.vOpToVExpr<ty.DTFloat<64>, 'scalar', '@stats/cov' | ty.ReqOf<typeof t.cols.x>>(
