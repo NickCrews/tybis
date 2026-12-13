@@ -70,7 +70,7 @@ export const Group = defineROp({
 })
 export type GroupOp = NodeOf<typeof Group>
 
-/** The rows of `source`, ordered by `keys`. */
+/** The rows of `source`, sorted by `keys`. */
 export const Sort = defineROp({
     kind: 'sort',
     schema: (args: { source: IROp; keys: readonly SortKeyOp[] }) => args.source.schema,

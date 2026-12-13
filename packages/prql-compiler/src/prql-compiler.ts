@@ -65,15 +65,14 @@ function windowDerive(op: NodeOf<typeof ops.Derive>, c: PrqlCtx): string {
             steps.push(`derive {${name} = ${c.compile(v)}}`)
             continue
         }
-        const { func, partitionBy, orderBy } = v.args
+        const { func, groupBy, sortBy } = v.args
         let body = `derive {${name} = ${c.compile(func)}}`
-        // PRQL's default frame in a sorted window is the whole partition; SQL's (and tybis's)
+        // PRQL's default frame in a sorted window is the whole group; SQL's (and tybis's)
         // is the rows up to this row's peers. Ranking functions ignore the frame.
-        if (orderBy.length > 0 && !RANKING.has(func.kind)) body = `window range:..0 (${body})`
-        if (orderBy.length > 0)
-            body = `sort {${orderBy.map(k => c.compile(k)).join(', ')}} | ${body}`
-        if (partitionBy.length > 0 || orderBy.length > 0) {
-            body = `group {${partitionBy.map(p => c.compile(p)).join(', ')}} (${body})`
+        if (sortBy.length > 0 && !RANKING.has(func.kind)) body = `window range:..0 (${body})`
+        if (sortBy.length > 0) body = `sort {${sortBy.map(k => c.compile(k)).join(', ')}} | ${body}`
+        if (groupBy.length > 0 || sortBy.length > 0) {
+            body = `group {${groupBy.map(p => c.compile(p)).join(', ')}} (${body})`
         }
         steps.push(body)
     }

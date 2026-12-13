@@ -6,7 +6,7 @@ export const meta: UseCaseMeta = {
     status: 'unsupported',
     notes:
         'Not implemented. A join is a relation class with two children and a kind set that is the union of both; ' +
-        'a window is a value class with partition and order children. Contexts would be more kinds, such as ' +
+        'a window is a value class with group and order children. Contexts would be more kinds, such as ' +
         '`ctx:aggregate`, removed by the class that provides the context. Each new class adds type parameters, ' +
         'and side-scoped columns need a fifth one on `Col`.',
 }

@@ -20,7 +20,7 @@ JSON values alike, are in `args`.
 | `Group` with no keys             | `group`                            | `keys` is `{}`                                                                |
 | `ScalarSubquery` (value)         | `scalar_subquery`                  | `relation`                                                                    |
 | `InSubquery` (value)             | `in_subquery`                      | `operand`, `relation`                                                         |
-| `Window` (value)                 | `window`                           | `func`, `partitionBy: expr[]`, `orderBy: sort_key[]`                          |
+| `Window` (value)                 | `window`                           | `func`, `groupBy: expr[]`, `sortBy: sort_key[]`                               |
 | `RowNumber`, `Rank`, `DenseRank` | `row_number`, `rank`, `dense_rank` | none; valid only as a window's `func`                                         |
 | `Coalesce`                       | `coalesce`                         | `operands: expr[]`, `dtype`; used for the key of a full join                  |
 
@@ -185,7 +185,7 @@ orders.filter(o =>
 ```
 
 The correlated cases that matter most (existence tests) are covered by `semiJoin` / `antiJoin`, whose
-predicate sees both sides. "Compare with an aggregate of my group" is a window (`r.amount.mean().over({ partitionBy: r.customer_id })`).
+predicate sees both sides. "Compare with an aggregate of my group" is a window (`r.amount.mean().over({ groupBy: r.customer_id })`).
 
 ### Compilation
 
@@ -199,24 +199,31 @@ which DuckDB, SQLite and Postgres accept. Parameters keep their order.
 
 ### Where the window spec lives
 
-On the expression: `aggregate.over({ partitionBy, orderBy })`. Aggregate methods (`count`, `sum`, `mean`,
+On the expression: `aggregate.over({ groupBy, sortBy })`. Aggregate methods (`count`, `sum`, `mean`,
 `min`, `max`) return an `AggregateExpr<DT>`, which is a `VExpr<DT, 'scalar'>` with an `over()` method.
 An expression built from an aggregate is a plain `VExpr`, so `r.amount.sum().add(1).over()` and
 `r.amount.add(1).over()` are type errors (`Property 'over' does not exist on type 'NumericExpr<...>'`).
 
 Ranking functions (`ty.rowNumber()`, `ty.rank()`, `ty.denseRank()`) return a `RankingFunction`, which is
-not an expression: its only method is `over()`, whose spec requires `orderBy`:
+not an expression: its only method is `over()`, whose spec requires `sortBy`:
 
 ```
-Property 'orderBy' is missing in type '{ partitionBy: NumericExpr<DTInt<64>, "columnar">; }' but required in type '{ orderBy: SortKey | SortKey[]; }'.
+Property 'sortBy' is missing in type '{ groupBy: NumericExpr<DTInt<64>, "columnar">; }' but required in type '{ sortBy: SortKey | SortKey[]; }'.
 ```
 
-`partitionBy` takes one columnar expression or an array; `orderBy` takes sort keys like `sort()`'s
+`groupBy` takes one columnar expression or an array; `sortBy` takes sort keys like `sort()`'s
 callback (`r.x`, `r.x.desc({ nulls: 'last' })`) or an array. Both come from the callback's `r`, so the
 spec holds its own value expressions.
 
+`groupBy` is SQL's `PARTITION BY`. It is named after `Relation.groupBy` (and ibis's `group_by`, PRQL's
+`group`) because it selects the same rows: those with equal key values. Unlike `Relation.groupBy`, it
+takes expressions rather than a record, because its keys do not become output columns.
+
+`sortBy` is SQL's `ORDER BY`. tybis uses "sort" for ordering throughout: `Relation.sort()`, the `Sort`
+and `SortKey` ops, `SortExpr`. The window key adds `By` to pair with `groupBy`.
+
 Alternative considered: a relation-level window, like `groupBy().agg()`:
-`orders.window({ partitionBy, orderBy }).derive(r => ({ total: r.amount.sum() }))`. It mirrors PRQL's
+`orders.window({ groupBy, sortBy }).derive(r => ({ total: r.amount.sum() }))`. It mirrors PRQL's
 `group (sort | window (derive))` and needs no per-expression `over()`, but every derive gets one window,
 and a ranking function would need a third data shape to keep it out of `agg()`. The expression-level spec
 matches SQL and puts the windowed value's shape in its type.
@@ -243,13 +250,13 @@ checked at runtime with `opMeta(kind).aggregate`.
 
 Checked when the relation is built:
 
-| Method                                                     | Window function                       | Aggregate without `.over()` |
-| ---------------------------------------------------------- | ------------------------------------- | --------------------------- |
-| `derive`, `select`                                         | allowed                               | rejected                    |
-| `filter`, `sort`, `groupBy` keys                           | rejected                              | rejected                    |
-| `agg`                                                      | rejected (type and runtime: columnar) | allowed                     |
-| join predicate                                             | rejected                              | rejected                    |
-| inside a window's `partitionBy`/`orderBy`/`func` arguments | rejected                              | rejected in the spec        |
+| Method                                                | Window function                       | Aggregate without `.over()` |
+| ----------------------------------------------------- | ------------------------------------- | --------------------------- |
+| `derive`, `select`                                    | allowed                               | rejected                    |
+| `filter`, `sort`, `groupBy` keys                      | rejected                              | rejected                    |
+| `agg`                                                 | rejected (type and runtime: columnar) | allowed                     |
+| join predicate                                        | rejected                              | rejected                    |
+| inside a window's `groupBy`/`sortBy`/`func` arguments | rejected                              | rejected in the spec        |
 
 Filtering on a window value means deriving it first (`derive(rn).filter(r => r.rn.le(3))`), which is the
 SQL shape anyway (`QUALIFY` is DuckDB-only). An aggregate in `derive()` without `.over()` is rejected with
@@ -257,13 +264,13 @@ SQL shape anyway (`QUALIFY` is DuckDB-only). An aggregate in `derive()` without 
 
 ### Frame
 
-The frame is SQL's default, and tybis does not let you set it yet: without `orderBy` an aggregate sees the
-whole partition; with `orderBy` it sees the partition up to and including the current row's peers
-(`RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`), ie a running aggregate. Ties in `orderBy`
+The frame is SQL's default, and tybis does not let you set it yet: without `sortBy` an aggregate sees the
+whole group; with `sortBy` it sees the group up to and including the current row's peers
+(`RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`), ie a running aggregate. Ties in `sortBy`
 share a running value.
 
-PRQL's default differs (a sorted window covers the whole partition), so the PRQL compiler emits
-`window range:..0` for an ordered aggregate to keep the SQL meaning.
+PRQL's default differs (a sorted window covers the whole group), so the PRQL compiler emits
+`window range:..0` for a sorted aggregate to keep the SQL meaning.
 
 ### Compilation
 
@@ -272,13 +279,13 @@ computes a window starts a new level (otherwise the WHERE would shrink the windo
 derived after `take()` starts a new level (the window must see only the taken rows).
 
 **PRQL.** Each windowed derivation is its own step,
-`group {<partition>} (sort {<order>} | window range:..0 (derive {name = <func>}))`, with `group`, `sort`
+`group {<group>} (sort {<sort>} | window range:..0 (derive {name = <func>}))`, with `group`, `sort`
 and `window` left out when not needed. `rank`/`rank_dense` get a dummy argument (`rank 0`); PRQL's
 functions take a column they ignore. Unsupported in PRQL, with a runtime error: a window function inside a
 larger expression (`r.x.div(r.x.sum().over())`), windows in `select()`, and a windowed derive in which a
 derivation reads a column that an earlier derivation of the same `derive()` replaces (the steps run in
 sequence, while tybis's derive evaluates all derivations against the input).
-A window with `orderBy` but no `partitionBy` compiles to `group {} (sort ...)`, and PRQL then orders the
+A window with `sortBy` but no `groupBy` compiles to `group {} (sort ...)`, and PRQL then orders the
 final result by that key; an earlier `sort()` in the pipeline is lost.
 
 ## Type-level costs

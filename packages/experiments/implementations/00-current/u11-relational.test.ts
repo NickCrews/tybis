@@ -47,9 +47,9 @@ const std = (x: ty.IVExpr<ty.DTFloat<64>>) =>
     ty.vOpToVExpr<ty.DTFloat<64>, 'scalar', '@stats/std'>(
         Std.make({ x: x.toOp() }) as ty.IVOp<ty.DTFloat<64>, 'scalar'>,
     )
-const overPartition = (agg: ty.IVExpr, key: ty.IVExpr) =>
+const overGroup = (agg: ty.IVExpr, key: ty.IVExpr) =>
     ty.vOpToVExpr<ty.DTFloat<64>, 'columnar', '@stats/std' | 'window'>(
-        ty.ops.Window.make({ func: agg.toOp(), partitionBy: [key.toOp()], orderBy: [] }) as ty.IVOp<
+        ty.ops.Window.make({ func: agg.toOp(), groupBy: [key.toOp()], sortBy: [] }) as ty.IVOp<
             ty.DTFloat<64>,
             'columnar'
         >,
@@ -129,17 +129,17 @@ describe('u11: joins, subqueries and window functions', () => {
 
     it('windows: aggregates and ranking functions over a window', async () => {
         const q = o.derive(r => ({
-            customer_total: r.amount.sum().over({ partitionBy: r.customer_id }),
-            running_total: r.amount.sum().over({ partitionBy: r.customer_id, orderBy: r.day }),
-            rnk: ty.rank().over({ partitionBy: r.customer_id, orderBy: r.amount.desc() }),
+            customer_total: r.amount.sum().over({ groupBy: r.customer_id }),
+            running_total: r.amount.sum().over({ groupBy: r.customer_id, sortBy: r.day }),
+            rnk: ty.rank().over({ groupBy: r.customer_id, sortBy: r.amount.desc() }),
             pos: ty.rowNumber().over({
-                partitionBy: r.customer_id,
-                orderBy: [r.amount.desc(), r.order_id],
+                groupBy: r.customer_id,
+                sortBy: [r.amount.desc(), r.order_id],
             }),
         }))
         await both(q, expected.windows, [orders])
-        // @ts-expect-error a ranking function requires orderBy
-        void (() => ty.rowNumber().over({ partitionBy: [] }))
+        // @ts-expect-error a ranking function requires sortBy
+        void (() => ty.rowNumber().over({ groupBy: [] }))
     })
 
     it('context: aggregates and windows only where they are valid, checked at runtime', () => {
@@ -153,7 +153,7 @@ describe('u11: joins, subqueries and window functions', () => {
 
     it('context: a 3rd-party aggregate gets the same checks', async () => {
         expect(() => o.derive(r => ({ m: std(r.amount) }))).toThrow('cannot contain an aggregate')
-        const q = o.derive(r => ({ m: overPartition(std(r.amount), r.customer_id) }))
+        const q = o.derive(r => ({ m: overGroup(std(r.amount), r.customer_id) }))
         const rows = await run('duckdb', [orders], q.compile(withStd))
         expect(rows.find(x => x['order_id'] === 2)?.['m']).toBe(30)
     })

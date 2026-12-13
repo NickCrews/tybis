@@ -29,7 +29,7 @@ export const meta: UseCaseMeta = {
     status: 'full',
     notes:
         'At most one row for `asScalar()` is checked when it is built, not by tsc. ' +
-        'A window provides the aggregate context to its partition keys too, so an aggregate there is not rejected.',
+        'A window provides the aggregate context to its group keys too, so an aggregate there is not rejected.',
 }
 
 const o = table(orders.name, { order_id: 'int', customer_id: 'int', amount: 'float', day: 'int' })
@@ -149,17 +149,17 @@ describe('u11: joins, subqueries and window functions', () => {
 
     it('windows: aggregates and ranking functions over a window', async () => {
         const q = o.derive(r => ({
-            customer_total: r.amount.sum().over({ partitionBy: [r.customer_id] }),
-            running_total: r.amount.sum().over({ partitionBy: [r.customer_id], orderBy: [r.day] }),
-            rnk: rank().over({ partitionBy: [r.customer_id], orderBy: [r.amount.desc()] }),
+            customer_total: r.amount.sum().over({ groupBy: [r.customer_id] }),
+            running_total: r.amount.sum().over({ groupBy: [r.customer_id], sortBy: [r.day] }),
+            rnk: rank().over({ groupBy: [r.customer_id], sortBy: [r.amount.desc()] }),
             pos: rowNumber().over({
-                partitionBy: [r.customer_id],
-                orderBy: [r.amount.desc(), r.order_id],
+                groupBy: [r.customer_id],
+                sortBy: [r.amount.desc(), r.order_id],
             }),
         }))
         await both(q, expected.windows, [orders])
-        // @ts-expect-error — a ranking function requires orderBy
-        void (() => rowNumber().over({ partitionBy: [] }))
+        // @ts-expect-error — a ranking function requires sortBy
+        void (() => rowNumber().over({ groupBy: [] }))
     })
 
     it('context: aggregates and windows only where they are valid', () => {
@@ -186,7 +186,7 @@ describe('u11: joins, subqueries and window functions', () => {
     it('context: a 3rd-party aggregate gets the same checks', async () => {
         // @ts-expect-error — derive: an aggregate needs agg() or .over()
         expect(() => o.derive(r => ({ m: max(r.amount) }))).toThrow('an aggregate needs')
-        const q = o.derive(r => ({ m: max(r.amount).over({ partitionBy: [r.customer_id] }) }))
+        const q = o.derive(r => ({ m: max(r.amount).over({ groupBy: [r.customer_id] }) }))
         const rows = await run('duckdb', [orders], toSql(q, withMax(duckdb)))
         expect(rows.find(x => x['order_id'] === 2)?.['m']).toBe(100)
     })
