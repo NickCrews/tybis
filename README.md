@@ -12,20 +12,58 @@ Tybis provides:
   Every query is a tree of frozen objects (`{ kind, args, params }` plus a dtype or schema)
   that you can inspect, rewrite, or store with `JSON.stringify`.
   Ops are declared with `defineVOp` and `defineROp`, so third-party packages can add their own.
+  Each op definition's `make` builds a node:
 
     ```typescript
-    const penguins = ty.table('penguins', { species: 'string', bill_length_mm: 'float64' })
-    penguins.cols.bill_length_mm.gt(40).toOp()
+    import * as ty from 'tybis'
+    const { From, Filter, Gt, ColRef, FloatLiteral } = ty.ops
+
+    const float64 = ty.dtype('float64')
+    const penguinsTable = From.make(
+        {},
+        { path: ['penguins'], schema: { species: ty.dtype('string'), bill_length_mm: float64 } },
+    )
+    const longBills = Filter.make(
+        {
+            source: penguinsTable,
+            // Nodes don't track dtypes statically, so the boolean condition needs a cast.
+            condition: Gt.make(
+                {
+                    left: ColRef.make({}, { name: 'bill_length_mm', dtype: float64 }),
+                    right: FloatLiteral.make({}, { value: 40, dtype: float64 }),
+                },
+                {},
+            ) as ty.IVOp<ty.DTBoolean>,
+        },
+        {},
+    )
     // {
-    //   kind: 'gt',
-    //   dtype: { typecode: 'boolean', nullable: true },
-    //   dshape: 'columnar',
+    //   kind: 'filter',
+    //   schema: { species: { typecode: 'string', ... }, bill_length_mm: { typecode: 'float', size: 64, ... } },
     //   args: {
-    //     left: { kind: 'col_ref', params: { name: 'bill_length_mm', ... }, ... },
-    //     right: { kind: 'float_literal', params: { value: 40, ... }, ... },
+    //     source: { kind: 'from', params: { path: ['penguins'], ... }, ... },
+    //     condition: {
+    //       kind: 'gt',
+    //       dtype: { typecode: 'boolean', nullable: true },
+    //       args: {
+    //         left: { kind: 'col_ref', params: { name: 'bill_length_mm', ... }, ... },
+    //         right: { kind: 'float_literal', params: { value: 40, ... }, ... },
+    //       },
+    //       ...
+    //     },
     //   },
     //   params: {},
     // }
+    ```
+
+- **A typed, chainable dataframe API, inspired by [PRQL](https://prql-lang.org/).**
+  It builds the same IR, and tracks the schema, dtypes, and ops of every relation at compile time:
+  rename a column and the type checker lists every place that needs updating.
+  This builds exactly the `longBills` tree above:
+
+    ```typescript
+    const penguins = ty.table('penguins', { species: 'string', bill_length_mm: 'float64' })
+    const query = penguins.filter(r => r.bill_length_mm.gt(40))
     ```
 
 - **Compilers as values.**
@@ -53,17 +91,21 @@ Tybis provides:
             repr.on(ty.ops.FloatLiteral, op => String(op.params.value)),
         ],
     })
-    ty.compile(
-        penguins.filter(r => r.bill_length_mm.gt(40)),
-        reprCompiler,
-    )
+    ty.compile(query, reprCompiler)
     // 'penguins | filter bill_length_mm > 40'
     ```
 
-- **A typed, chainable dataframe API, inspired by [PRQL](https://prql-lang.org/).**
-  It tracks the schema of every relation at compile time: rename a column and the type checker lists every place that needs updating.
-  It also tracks which ops and dtypes a query uses, so passing a query to a compiler that cannot handle it is a type error.
-  `reprCompiler` above has no rule for `eq`, so this fails to type-check:
+    The same query with the built-in SQLite compiler:
+
+    ```typescript
+    import { toSql } from 'tybis-sql-compiler'
+
+    toSql(query, 'sqlite')
+    // { sql: 'SELECT * FROM "penguins" WHERE "bill_length_mm" > 40', params: [] }
+    ```
+
+    Because the dataframe API tracks which ops and dtypes a query uses, passing a query to a compiler
+    that cannot handle it is a type error. `reprCompiler` has no rule for `eq`:
 
     ```typescript
     ty.compile(
