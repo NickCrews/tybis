@@ -245,7 +245,8 @@ not an aggregate or a ranking op. Ranking results are `int64` with `nullable: fa
 
 `scalar` currently means both "one value per group" (an aggregate) and "a constant" (a literal or a scalar
 subquery), so the types cannot tell `ty.lit(1)` from `r.x.sum()`. The rules that need the difference are
-checked at runtime with `opMeta(kind).aggregate`.
+checked at runtime with the node's `reduction` (`'aggregate'` or `'ranking'`), which `make` copies from
+the definition's `meta`.
 
 ### Where windows and aggregates may appear
 
@@ -319,7 +320,7 @@ final result by that key; an earlier `sort()` in the pipeline is lost.
   has to update or reinterpret `side`.
 - **Context-dependent validity.** Aggregates are allowed only in `agg()` or under a window, ranking ops only
   under a window, windows only in derive/select. Ops declare `meta.aggregate` or `meta.ranking` in their
-  definition, so a third-party aggregate is recognised. These checks run when the relation is built; the
+  definition and their nodes carry it as `reduction`, so a third-party aggregate is recognised. These checks run when the relation is built; the
   requirement tokens do not encode context.
 - **Nullability changes across an op.** A join changes the dtype of its inputs' columns. `outputs`
   stores the resulting expressions with their new dtypes, so compilers need not know the rule, but a

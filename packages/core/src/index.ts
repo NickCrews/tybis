@@ -88,9 +88,21 @@ export {
     type ROpNode,
     type Json,
     type OpMeta,
-    opMeta,
+    type Reduction,
 } from './ir/ir.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
+export { CORE_OPS, CORE_VOPS, CORE_ROPS, CORE_SOURCE_ROPS, type BuiltinOp } from './ir/ops/core.js'
+export {
+    opSet,
+    withoutOps,
+    hasOp,
+    getOp,
+    type OpSet,
+    type OpsOf,
+    type OpKindsOf,
+    type NodesOf,
+    type KindsWithMeta,
+} from './ir/opset.js'
 export { childVOps, walkVOp, someVOp } from './ir/walk.js'
 export {
     count,

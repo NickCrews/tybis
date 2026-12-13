@@ -37,7 +37,16 @@ export interface IVOp<
     readonly dtype: DT
     /** The {@link DataShape} of this value: 'scalar' or 'columnar'. */
     readonly dshape: DS
+    /**
+     * Set when the op reduces rows, from its definition's `meta`: 'aggregate' for ops like
+     * `sum`, 'ranking' for ops like `row_number`. It is on the node, like `dtype`, so code
+     * that checks where reductions are allowed needs only the tree, not the op definitions.
+     */
+    readonly reduction?: Reduction
 }
+
+/** How a value op reduces rows; see {@link IVOp.reduction}. */
+export type Reduction = 'aggregate' | 'ranking'
 
 /**
  * A relational op, representing a step in a query such as a `filter` or a `group`.
@@ -114,26 +123,28 @@ export type VOpNode<K extends string, A extends Args> = IVOp<DataType, DataShape
 /** A relational op node of kind `K` whose args are `A`. */
 export type ROpNode<K extends string, A extends Args> = IROp<Schema, K> & { readonly args: A }
 
-/** Metadata for documentation, tooling and validation. */
+/**
+ * Metadata for documentation, tooling and validation. A definition keeps the literal type of its
+ * `meta`, so `KindsWithMeta` can find, eg, the aggregate kinds of an op set in the type.
+ */
 export interface OpMeta {
     readonly description?: string
-    /** The op reduces rows to one value, like `sum`: it is valid in `agg()` or as the function of a window. */
+    /**
+     * The op reduces rows to one value, like `sum`: it is valid in `agg()` or as the function of
+     * a window. Its nodes have `reduction: 'aggregate'`.
+     */
     readonly aggregate?: boolean
-    /** The op ranks rows, like `row_number`: it is valid only as the function of a window. */
+    /**
+     * The op ranks rows, like `row_number`: it is valid only as the function of a window. Its
+     * nodes have `reduction: 'ranking'`.
+     */
     readonly ranking?: boolean
 }
 
-const META = new Map<string, OpMeta>()
-
-/** The metadata of the op definition of `kind`, if one has been made. */
-export function opMeta(kind: string): OpMeta | undefined {
-    return META.get(kind)
-}
-
 /** The definition of a value op: its kind, how to compute its type, and a constructor. */
-export interface VOpDef<K extends string, A extends Args> {
+export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
-    readonly meta: OpMeta
+    readonly meta: OpMeta & M
     /** Compute the type of a node from its args. Throws if they are invalid. */
     type(args: A): { dtype: DataType; dshape: DataShape }
     /** Build a frozen node. */
@@ -141,20 +152,23 @@ export interface VOpDef<K extends string, A extends Args> {
 }
 
 /** The definition of a relational op: its kind, how to compute its schema, and a constructor. */
-export interface ROpDef<K extends string, A extends Args> {
+export interface ROpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
     readonly kind: K
-    readonly meta: OpMeta
+    readonly meta: OpMeta & M
     /** Compute the schema of a node from its args. Throws if they are invalid. */
     schema(args: A): Schema
     /** Build a frozen node. */
     make(args: A): ROpNode<K, A>
 }
 
+/** Any op definition, value or relational. */
+export type AnyOpDef = VOpDef<string, any, OpMeta> | ROpDef<string, any, OpMeta>
+
 /** The node type built by an op definition. */
 export type NodeOf<D> =
-    D extends VOpDef<infer K, infer A>
+    D extends VOpDef<infer K, infer A, OpMeta>
         ? VOpNode<K, A>
-        : D extends ROpDef<infer K, infer A>
+        : D extends ROpDef<infer K, infer A, OpMeta>
           ? ROpNode<K, A>
           : never
 
@@ -170,23 +184,35 @@ export type NodeOf<D> =
  * Upper.make({ operand: name.toOp() })
  * ```
  */
-export function defineVOp<const K extends string, A extends Args = {}>(spec: {
+export function defineVOp<
+    const K extends string,
+    A extends Args = {},
+    const M extends OpMeta = {},
+>(spec: {
     kind: K
     type: (args: A) => { dtype: DataType; dshape: DataShape }
-    meta?: OpMeta
-}): VOpDef<K, A> {
-    const meta = spec.meta ?? {}
-    META.set(spec.kind, meta)
+    meta?: M
+}): VOpDef<K, A, M> {
+    const meta = (spec.meta ?? {}) as M
+    if (meta.aggregate && meta.ranking) {
+        throw new Error(`Op '${spec.kind}' cannot be both an aggregate and a ranking op`)
+    }
+    const reduction: { reduction?: Reduction } = meta.aggregate
+        ? { reduction: 'aggregate' }
+        : meta.ranking
+          ? { reduction: 'ranking' }
+          : {}
     return {
         kind: spec.kind,
         meta,
         type: spec.type,
-        make(args) {
+        make(args: A) {
             const { dtype, dshape } = spec.type(args)
             return Object.freeze({
                 kind: spec.kind,
                 dtype,
                 dshape,
+                ...reduction,
                 args: Object.freeze({ ...args }),
             }) as unknown as VOpNode<K, A>
         },
@@ -204,18 +230,17 @@ export function defineVOp<const K extends string, A extends Args = {}>(spec: {
  * })
  * ```
  */
-export function defineROp<const K extends string, A extends Args = {}>(spec: {
-    kind: K
-    schema: (args: A) => Schema
-    meta?: OpMeta
-}): ROpDef<K, A> {
-    const meta = spec.meta ?? {}
-    META.set(spec.kind, meta)
+export function defineROp<
+    const K extends string,
+    A extends Args = {},
+    const M extends OpMeta = {},
+>(spec: { kind: K; schema: (args: A) => Schema; meta?: M }): ROpDef<K, A, M> {
+    const meta = (spec.meta ?? {}) as M
     return {
         kind: spec.kind,
         meta,
         schema: spec.schema,
-        make(args) {
+        make(args: A) {
             return Object.freeze({
                 kind: spec.kind,
                 schema: spec.schema(args),

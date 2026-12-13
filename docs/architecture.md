@@ -41,6 +41,7 @@ interface NodeBase {
 interface IVOp extends NodeBase {
     dtype: DataType // value ops
     dshape: 'scalar' | 'columnar'
+    reduction?: 'aggregate' | 'ranking'
 }
 interface IROp extends NodeBase {
     schema: Schema // relational ops
@@ -68,11 +69,39 @@ Add.make({ left, right }) // a frozen node; `type` runs here and throws on inval
 ```
 
 `defineROp` is the same for relational ops, with `schema` in place of `type`. `meta` holds a description
-and flags that the relation methods read, such as `aggregate` (valid in `agg()` or under a window) and
-`ranking` (valid only under a window). `NodeOf<typeof Add>` is the node type, with typed `args`.
+and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
+Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. `make` copies the flag to the
+node as `reduction`, like `dtype`, so the checks on where reductions may appear need only the tree.
+`NodeOf<typeof Add>` is the node type, with typed `args`.
 
 The core ops are defined in `ir/ops/` and exported as `ops` from `@tybis/core`. Kinds from other packages should be scoped (`'@acme/cov'`);
 nothing enforces this.
+
+### Op sets
+
+Source: [`packages/core/src/ir/opset.ts`](../packages/core/src/ir/opset.ts).
+
+An `OpSet` is a frozen value holding op definitions with distinct kinds, known at runtime and in the type:
+
+```ts
+CORE_OPS.kinds // ['int_literal', ..., 'anti_join']
+CORE_OPS.defs.sum // the Sum definition
+getOp(CORE_OPS, kind) // lookup by any string; undefined if absent
+const statsOps = opSet(CORE_OPS, Cov) // add ops; throws if two have the same kind
+const noSubqueries = withoutOps(CORE_OPS, 'scalar_subquery', 'in_subquery')
+
+type K = OpKindsOf<typeof statsOps> // every kind, as a union
+type N = NodesOf<typeof statsOps> // every node type, to switch on by kind
+type Aggs = KindsWithMeta<typeof CORE_OPS, { aggregate: true }> // 'count' | 'sum' | ...
+```
+
+`CORE_VOPS`, `CORE_ROPS`, `CORE_SOURCE_ROPS` (the leaves) and `CORE_OPS` are the core sets.
+`BuiltinVOp`, `BuiltinROp` and `SourceROp` are `NodesOf` of them, and the SQL planner's lowering
+lists the kinds of `CORE_ROPS` without the leaves, so a new core op is added in one place. A test checks that `CORE_OPS` has every definition exported as `ops`.
+
+Like compilers, op sets are values, not a global registry: nothing is registered by defining an op,
+and two sets can coexist. Removing an op from a set does not stop the dataframe API from building
+it; what a compiler can run is decided by its supported tokens.
 
 ### The shape of a query
 
@@ -236,8 +265,8 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 
 ## Not built yet
 
-- **Parsing JSON back into nodes.** A `parse(json, registry)` that rebuilds every node through its
-  definition, rejects unknown kinds, and returns a tree whose tokens are every kind in the registry,
+- **Parsing JSON back into nodes.** A `parse(json, opSet)` that rebuilds every node through its
+  definition, rejects unknown kinds, and returns a tree whose tokens are every kind in the set,
   for `supports` to narrow.
 - **Wire versioning.** A `version` and `migrate` per op definition, applied by `parse`.
 - **Lowerings shipped by ops**, with output tokens inferred from the builders inside them, so a 3rd-party

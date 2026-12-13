@@ -1,5 +1,8 @@
 import {
+    CORE_ROPS,
+    CORE_SOURCE_ROPS,
     defineROp,
+    withoutOps,
     isROp,
     someVOp,
     walkVOp,
@@ -9,6 +12,7 @@ import {
     type Lowering,
     type Node,
     type NodeOf,
+    type OpKindsOf,
     type Schema,
     type JoinHow,
 } from '@tybis/core'
@@ -294,21 +298,14 @@ function planRun(root: IROp, plan: (node: IROp) => SqlSelectOp): SqlSelectOp {
     return toNode(cur)
 }
 
-// `from` and the other leaves are not here: each dialect has a rule for the leaves it can read.
-const RELATIONAL_KINDS = [
-    'join',
-    'semi_join',
-    'anti_join',
-    'filter',
-    'derive',
-    'select',
-    'group',
-    'sort',
-    'take',
-] as const satisfies readonly BuiltinROp['kind'][]
+/**
+ * The core relational ops the planner merges into SELECT levels: all but the leaves, since each
+ * dialect has a rule for the leaves it can read.
+ */
+const PLANNED_ROPS = withoutOps(CORE_ROPS, ...CORE_SOURCE_ROPS.kinds)
 
 /** The lowering that turns the relational ops of a tree into {@link SqlSelect} nodes. */
-export const sqlPlanner: Lowering<(typeof RELATIONAL_KINDS)[number]> = {
-    kinds: RELATIONAL_KINDS,
+export const sqlPlanner: Lowering<OpKindsOf<typeof PLANNED_ROPS>> = {
+    kinds: PLANNED_ROPS.kinds,
     lower: (node: Node) => (isROp(node) ? planSql(node) : node),
 }

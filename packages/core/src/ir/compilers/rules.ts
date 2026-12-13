@@ -1,13 +1,5 @@
 import type { Typecode } from '../datatype.js'
-import {
-    childNodes,
-    isROp,
-    isVOp,
-    type Node,
-    type NodeOf,
-    type ROpDef,
-    type VOpDef,
-} from '../ir.js'
+import { childNodes, isROp, isVOp, type Node, type AnyOpDef, type NodeOf } from '../ir.js'
 import {
     REQ,
     SUPPORTS,
@@ -18,8 +10,7 @@ import {
     type SupportedOf,
 } from '../req.js'
 
-/** Any op definition. */
-export type AnyOpDef = VOpDef<string, any> | ROpDef<string, any>
+export type { AnyOpDef }
 
 /**
  * What a rule sees besides its op.

@@ -1,6 +1,6 @@
 import type * as dt from '../../ir/datatype.js'
 import type { DataType } from '../../ir/datatype.js'
-import { opMeta, type IVOp } from '../../ir/ir.js'
+import { type IVOp } from '../../ir/ir.js'
 import { Coalesce, ColRef, Eq, LogicalAnd, type JoinSide } from '../../ir/ops/value.js'
 import type { DtypesComparableTo } from '../value/compare.js'
 import { isComparable } from '../value/compare.js'
@@ -136,10 +136,9 @@ export function keysPredicate(left: Schema, right: Schema, keys: string[]): IVOp
     return eqs.reduce((a, b) => LogicalAnd.make({ left: a, right: b }) as IVOp<dt.DTBoolean>)
 }
 
-/** Whether `op` is an aggregate or a ranking op, by its definition's metadata. */
+/** Whether `op` is an aggregate or a ranking op. */
 export function isReducingOp(op: IVOp): boolean {
-    const meta = opMeta(op.kind)
-    return Boolean(meta?.aggregate || meta?.ranking)
+    return op.reduction !== undefined
 }
 
 /** Check that a join predicate is boolean and reads columns only through the callback's two arguments. */
