@@ -228,10 +228,9 @@ export function isValidDataType(datatype: any): datatype is DataType {
     }
 }
 
-/**
- * The dtype of each shorthand. A lookup rather than a chain of conditionals, so that
- * `InferDtypeFromShorthand<S>` of a generic `S` is cheap to check against {@link DataType}.
- */
+/** The dtype of each shorthand. */
+// A lookup rather than a chain of conditionals, so that `InferDtypeFromShorthand<S>` of a
+// generic `S` is cheap to check against `DataType`.
 interface ShorthandDtypes {
     null: DTNull
     string: DTString

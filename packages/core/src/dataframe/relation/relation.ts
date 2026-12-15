@@ -114,9 +114,10 @@ type SelectInput<S extends Schema, D> = {
 
 /**
  * The schema of a select-style mapping: the dtype of each expression, and the dtype in `S` of
- * each kept column. Kept columns come from `Pick<S, ...>` so that TypeScript can verify that
- * `Relation` is covariant in `S` (see {@link Relation}).
+ * each kept column.
  */
+// Kept columns come from `Pick<S, ...>`, not `K extends keyof S ? S[K] : never`, so that
+// TypeScript can verify that `Relation` is covariant in `S`.
 type SelectSchema<S extends Schema, D> = Prettify<
     {
         [K in keyof D as D[K] extends IVExpr<any, any> ? K : never]: D[K] extends IVExpr<
@@ -200,15 +201,15 @@ type SortKeysObject<S extends Schema> = {
 // Relation class
 // ---------------------------------------------------------------------------
 
+// `Relation` is covariant in `S` and `R` (`out`), so TypeScript relates two relations by
+// comparing their type arguments, not every member, eg when one is passed to a parameter
+// of type `Relation<Schema, string>`. TypeScript checks the annotation, and cannot prove
+// covariance through a conditional type of `S` or `R`, so the members that need one (the
+// joins, `asScalar` and `compile`) read the schema or the tokens from their `this`.
+
 /**
  * A query that produces rows with schema `S`, and needs a compiler that supports the
  * requirement tokens `R` (see {@link ReqOf}).
- *
- * `Relation` is covariant in `S` and `R` (`out`), so TypeScript relates two relations by
- * comparing their type arguments, not every member, eg when one is passed to a parameter
- * of type `Relation<Schema, string>`. TypeScript checks the annotation, and cannot prove
- * covariance through a conditional type of `S` or `R`, so the members that need one (the
- * joins, `asScalar` and `compile`) read the schema or the tokens from their `this`.
  */
 export class Relation<out S extends Schema = Schema, out R extends string = string> {
     declare readonly [REQ]?: R
