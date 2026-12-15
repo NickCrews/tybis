@@ -1,6 +1,7 @@
 import { type DataType, IntoDtype } from '../../ir/datatype.js'
 import * as dt from '../../ir/datatype.js'
-import type { DataShape, HighestDataShape } from '../../ir/datashape.js'
+import type { DataShape } from '../../ir/datashape.js'
+import type { RuleOut, StaticRule } from '../../ir/typefn.js'
 import * as ops from '../../ir/ops/value.js'
 import type { IVOp } from '../../ir/ir.js'
 import {
@@ -176,7 +177,7 @@ export interface Windowable<DT extends DataType, R extends string> {
      */
     over<P extends OneOrMany<GroupKey> = never, O extends OneOrMany<SortKeyInput> = never>(
         spec?: WindowSpec<P, O>,
-    ): VExpr<DT, 'columnar', R | 'window' | KeysReq<P> | KeysReq<O>>
+    ): VExpr<DT, ShapeBy<typeof ops.Window, 'scalar'>, R | 'window' | KeysReq<P> | KeysReq<O>>
 }
 
 /**
@@ -207,7 +208,7 @@ function aggregate<T>(op: IVOp): T {
     return expr as T
 }
 
-type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
+type NonNullInt64 = ops.NonNullInt64
 
 /** A ranking function. It has a value only over a window, which must have an `sortBy`. */
 export interface RankingFunction<K extends string> {
@@ -286,9 +287,25 @@ export abstract class BaseVExpr<
     }
 }
 
+/** A value op's definition, read only for its kind and static rules. */
+type ValueOpDef = {
+    readonly kind: string
+    readonly '~rules'?: {
+        readonly dtype: StaticRule<DataType>
+        readonly dshape: StaticRule<DataShape>
+    }
+}
+
+/** The dtype op `D`'s rule gives for input dtypes `In`, a union. */
+type DtypeBy<D extends ValueOpDef, In> = RuleOut<D, 'dtype', In>
+/** The shape op `D`'s rule gives for input shapes `In`, a union. */
+type ShapeBy<D extends ValueOpDef, In> = RuleOut<D, 'dshape', In>
+
 type Bool<DS extends DataShape, R extends string> = BooleanExpr<DS, R | DtReq<dt.DTBoolean>>
-type Shape2<DS extends DataShape, O extends IntoDataShape> = HighestDataShape<
-    [DS, InferDataShape<O>]
+/** The shape of op `D` on this value, of shape `DS`, and `O`. */
+type Shape2<D extends ValueOpDef, DS extends DataShape, O extends IntoDataShape> = ShapeBy<
+    D,
+    DS | InferDataShape<O>
 >
 
 export class GenericVExpr<
@@ -296,51 +313,55 @@ export class GenericVExpr<
     DS extends DataShape = DataShape,
     R extends string = string,
 > extends BaseVExpr<DT, DS, R> {
-    isNotNull(): Bool<DS, R | 'is_not_null'> {
+    isNotNull(): Bool<ShapeBy<typeof ops.IsNotNull, DS>, R | 'is_not_null'> {
         return wrap(ops.IsNotNull.make({ operand: this.toOp() }))
     }
 
-    isNull(): Bool<DS, R | 'is_null'> {
+    isNull(): Bool<ShapeBy<typeof ops.IsNull, DS>, R | 'is_null'> {
         return wrap(ops.IsNull.make({ operand: this.toOp() }))
     }
 
     eq<O extends cmp.IntoValueComparableTo<DT>>(
         other: O,
-    ): Bool<Shape2<DS, O>, R | 'eq' | ArgReq<O, DT>> {
+    ): Bool<Shape2<typeof ops.Eq, DS, O>, R | 'eq' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Eq.make({ left: this.toOp(), right: op }))
     }
     gt<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
-    ): Bool<Shape2<DS, O>, R | 'gt' | ArgReq<O, DT>> {
+    ): Bool<Shape2<typeof ops.Gt, DS, O>, R | 'gt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Gt.make({ left: this.toOp(), right: op }))
     }
     ge<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
-    ): Bool<Shape2<DS, O>, R | 'ge' | ArgReq<O, DT>> {
+    ): Bool<Shape2<typeof ops.Ge, DS, O>, R | 'ge' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Ge.make({ left: this.toOp(), right: op }))
     }
     lt<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
-    ): Bool<Shape2<DS, O>, R | 'lt' | ArgReq<O, DT>> {
+    ): Bool<Shape2<typeof ops.Lt, DS, O>, R | 'lt' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Lt.make({ left: this.toOp(), right: op }))
     }
     le<O extends cmp.IntoValueOrderableTo<DT>>(
         other: O,
-    ): Bool<Shape2<DS, O>, R | 'le' | ArgReq<O, DT>> {
+    ): Bool<Shape2<typeof ops.Le, DS, O>, R | 'le' | ArgReq<O, DT>> {
         const op = cmp.coerceToComparable(this.dtype(), other)
         return wrap(ops.Le.make({ left: this.toOp(), right: op }))
     }
-    count(): AggregateExpr<dt.DTInt<64>, R | 'count' | DtReq<dt.DTInt>> {
+    count(): AggregateExpr<DtypeBy<typeof ops.Count, DT>, R | 'count' | DtReq<dt.DTInt>> {
         return aggregate(ops.Count.make({ operand: this.toOp() }))
     }
-    min(this: IVExpr<cmp.OrderableDataType>): AggregateExpr<DT, R | 'min'> {
+    min(
+        this: IVExpr<cmp.OrderableDataType>,
+    ): AggregateExpr<DtypeBy<typeof ops.Min, DT>, R | 'min'> {
         return aggregate(ops.Min.make({ operand: this.toOp() }))
     }
-    max(this: IVExpr<cmp.OrderableDataType>): AggregateExpr<DT, R | 'max'> {
+    max(
+        this: IVExpr<cmp.OrderableDataType>,
+    ): AggregateExpr<DtypeBy<typeof ops.Max, DT>, R | 'max'> {
         return aggregate(ops.Max.make({ operand: this.toOp() }))
     }
     /**
@@ -352,7 +373,7 @@ export class GenericVExpr<
      */
     isIn<Sub extends SubqueryLike>(
         subquery: Sub & InSubqueryCheck<Sub['schema'], DT>,
-    ): Bool<DS, R | 'in_subquery' | ReqOf<Sub>> {
+    ): Bool<ShapeBy<typeof ops.InSubquery, DS>, R | 'in_subquery' | ReqOf<Sub>> {
         const sch = subquery.schema
         const names = Object.keys(sch)
         if (names.length !== 1) {
@@ -391,46 +412,44 @@ export class NullExpr<
 // ---------------------------------------------------------------------------
 
 type NumArg = number | IVExpr<dt.NumericDataType, any>
+/** The expression of arithmetic op `D` on this value and `O`. */
 type Arith<
+    D extends ValueOpDef,
     DT extends dt.NumericDataType,
     DS extends DataShape,
     R extends string,
-    K extends string,
     O extends NumArg,
 > = NumericExpr<
-    dt.HighestDataType<[DT, ValueDtype<O>]>,
-    HighestDataShape<[DS, InferDataShape<O>]>,
-    R | K | ArgReq<O, ValueDtype<O>> | DtReq<dt.HighestDataType<[DT, ValueDtype<O>]>>
+    NumericDtypeBy<D, DT | ValueDtype<O>>,
+    ShapeBy<D, DS | InferDataShape<O>>,
+    R | D['kind'] | ArgReq<O, ValueDtype<O>> | DtReq<NumericDtypeBy<D, DT | ValueDtype<O>>>
 >
+
+/** {@link DtypeBy} for an op whose dtype is numeric. */
+type NumericDtypeBy<D extends ValueOpDef, In> = Extract<DtypeBy<D, In>, dt.NumericDataType>
 
 export class NumericExpr<
     DT extends dt.NumericDataType = dt.NumericDataType,
     DS extends DataShape = DataShape,
     R extends string = string,
 > extends GenericVExpr<DT, DS, R> {
-    add<O extends NumArg>(other: O): Arith<DT, DS, R, 'add', O> {
+    add<O extends NumArg>(other: O): Arith<typeof ops.Add, DT, DS, R, O> {
         return wrap(ops.Add.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    sub<O extends NumArg>(other: O): Arith<DT, DS, R, 'sub', O> {
+    sub<O extends NumArg>(other: O): Arith<typeof ops.Sub, DT, DS, R, O> {
         return wrap(ops.Sub.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    mul<O extends NumArg>(other: O): Arith<DT, DS, R, 'mul', O> {
+    mul<O extends NumArg>(other: O): Arith<typeof ops.Mul, DT, DS, R, O> {
         return wrap(ops.Mul.make({ left: this.toOp(), right: toOpValue(other) }))
     }
     /** `this / other`. Ints divide to a float64, never truncating. */
-    div<O extends NumArg>(
-        other: O,
-    ): NumericExpr<
-        dt.QuotientDataType<[DT, ValueDtype<O>]>,
-        HighestDataShape<[DS, InferDataShape<O>]>,
-        R | 'div' | ArgReq<O, ValueDtype<O>> | DtReq<dt.QuotientDataType<[DT, ValueDtype<O>]>>
-    > {
+    div<O extends NumArg>(other: O): Arith<typeof ops.Div, DT, DS, R, O> {
         return wrap(ops.Div.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    sum(): AggregateExpr<DT, R | 'sum'> {
+    sum(): AggregateExpr<DtypeBy<typeof ops.Sum, DT>, R | 'sum'> {
         return aggregate(ops.Sum.make({ operand: this.toOp() }))
     }
-    mean(): AggregateExpr<dt.DTFloat<64>, R | 'mean' | DtReq<dt.DTFloat>> {
+    mean(): AggregateExpr<DtypeBy<typeof ops.Mean, DT>, R | 'mean' | DtReq<dt.DTFloat>> {
         return aggregate(ops.Mean.make({ operand: this.toOp() }))
     }
 }
@@ -439,34 +458,39 @@ export class NumericExpr<
 // String expressions
 // ---------------------------------------------------------------------------
 
+/** The expression of string test `D` on this value and `O`. */
 type StrTest<
+    D extends ValueOpDef,
     DS extends DataShape,
     R extends string,
-    K extends string,
     O extends IntoDataShape,
-> = Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | K | ArgReq<O, dt.DTString>>
+> = Bool<Shape2<D, DS, O>, R | D['kind'] | ArgReq<O, dt.DTString>>
 
 export class StringExpr<
     DS extends DataShape = DataShape,
     R extends string = string,
 > extends GenericVExpr<dt.DTString, DS, R> {
-    upper(): StringExpr<DS, R | 'upper'> {
+    upper(): StringExpr<ShapeBy<typeof ops.Upper, DS>, R | 'upper'> {
         return wrap(ops.Upper.make({ operand: this.toOp() }))
     }
-    lower(): StringExpr<DS, R | 'lower'> {
+    lower(): StringExpr<ShapeBy<typeof ops.Lower, DS>, R | 'lower'> {
         return wrap(ops.Lower.make({ operand: this.toOp() }))
     }
-    contains<O extends IntoValueOfType<'string', any>>(pattern: O): StrTest<DS, R, 'contains', O> {
+    contains<O extends IntoValueOfType<'string', any>>(
+        pattern: O,
+    ): StrTest<typeof ops.Contains, DS, R, O> {
         const op = intoValueOfType(pattern, dt.DTString())
         return wrap(ops.Contains.make({ operand: this.toOp(), pattern: op }))
     }
     startsWith<O extends IntoValueOfType<'string', any>>(
         prefix: O,
-    ): StrTest<DS, R, 'starts_with', O> {
+    ): StrTest<typeof ops.StartsWith, DS, R, O> {
         const op = intoValueOfType(prefix, dt.DTString())
         return wrap(ops.StartsWith.make({ operand: this.toOp(), prefix: op }))
     }
-    endsWith<O extends IntoValueOfType<'string', any>>(suffix: O): StrTest<DS, R, 'ends_with', O> {
+    endsWith<O extends IntoValueOfType<'string', any>>(
+        suffix: O,
+    ): StrTest<typeof ops.EndsWith, DS, R, O> {
         const op = intoValueOfType(suffix, dt.DTString())
         return wrap(ops.EndsWith.make({ operand: this.toOp(), suffix: op }))
     }
@@ -511,15 +535,15 @@ export class BooleanExpr<
 > extends GenericVExpr<dt.DTBoolean, DS, R> {
     and<O extends BoolArg>(
         other: O,
-    ): Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | 'and' | ArgReq<O, dt.DTBoolean>> {
+    ): Bool<Shape2<typeof ops.LogicalAnd, DS, O>, R | 'and' | ArgReq<O, dt.DTBoolean>> {
         return wrap(ops.LogicalAnd.make({ left: this.toOp(), right: toOpValue(other) }))
     }
     or<O extends BoolArg>(
         other: O,
-    ): Bool<HighestDataShape<[DS, InferDataShape<O>]>, R | 'or' | ArgReq<O, dt.DTBoolean>> {
+    ): Bool<Shape2<typeof ops.LogicalOr, DS, O>, R | 'or' | ArgReq<O, dt.DTBoolean>> {
         return wrap(ops.LogicalOr.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    not(): Bool<DS, R | 'not'> {
+    not(): Bool<ShapeBy<typeof ops.LogicalNot, DS>, R | 'not'> {
         return wrap(ops.LogicalNot.make({ operand: this.toOp() }))
     }
 }
@@ -529,7 +553,7 @@ export class BooleanExpr<
 // ---------------------------------------------------------------------------
 
 type ToString<DS extends DataShape, R extends string> = StringExpr<
-    DS,
+    ShapeBy<typeof ops.TemporalToString, DS>,
     R | 'temporal_to_string' | DtReq<dt.DTString>
 >
 
@@ -570,13 +594,17 @@ type DateShiftCheck<O> = 'month_day_time' extends IntervalArgDtype<O>['fields']
     ? { 'a date can only be shifted by an interval of months and days': never }
     : unknown
 
+/**
+ * The expression of date or timestamp shift `D` on this value and interval `O`. The op keeps
+ * the dtype of its operand, `DT`, which is used directly to pick the expression class.
+ */
 type Shifted<
+    D extends ValueOpDef,
     DT extends dt.DTDate | dt.DTTimestamp,
     DS extends DataShape,
     R extends string,
-    K extends string,
     O extends IntervalArg,
-> = VExpr<DT, HighestDataShape<[DS, IntervalArgShape<O>]>, R | K | IntervalArgReq<O> | DtReq<DT>>
+> = VExpr<DT, ShapeBy<D, DS | IntervalArgShape<O>>, R | D['kind'] | IntervalArgReq<O> | DtReq<DT>>
 
 export class DateExpr<
     DS extends DataShape = DataShape,
@@ -592,7 +620,7 @@ export class DateExpr<
      */
     add<O extends IntervalArg>(
         interval: O & DateShiftCheck<O>,
-    ): Shifted<dt.DTDate, DS, R, 'date_add', O> {
+    ): Shifted<typeof ops.DateAdd, dt.DTDate, DS, R, O> {
         return wrap(
             ops.DateAdd.make({
                 operand: this.toOp(),
@@ -604,7 +632,7 @@ export class DateExpr<
     /** This date minus an interval of months and days. */
     sub<O extends IntervalArg>(
         interval: O & DateShiftCheck<O>,
-    ): Shifted<dt.DTDate, DS, R, 'date_sub', O> {
+    ): Shifted<typeof ops.DateSub, dt.DTDate, DS, R, O> {
         return wrap(
             ops.DateSub.make({
                 operand: this.toOp(),
@@ -636,30 +664,38 @@ export class TimestampExpr<
      * keep the wall-clock time in the backend's session time zone; micros add exact time.
      * @example r.created_at.add({ days: 1, hours: 2 })
      */
-    add<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'timestamp_add', O> {
+    add<O extends IntervalArg>(
+        interval: O,
+    ): Shifted<typeof ops.TimestampAdd, dt.DTTimestamp, DS, R, O> {
         return wrap(
             ops.TimestampAdd.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
         )
     }
     /** This timestamp minus an interval. */
-    sub<O extends IntervalArg>(interval: O): Shifted<dt.DTTimestamp, DS, R, 'timestamp_sub', O> {
+    sub<O extends IntervalArg>(
+        interval: O,
+    ): Shifted<typeof ops.TimestampSub, dt.DTTimestamp, DS, R, O> {
         return wrap(
             ops.TimestampSub.make({ operand: this.toOp(), interval: intervalArgOp(interval) }),
         )
     }
 }
 
+/** The expression of interval op `D` on this value and interval `O`. */
 type IntervalArith<
+    D extends ValueOpDef,
     DT extends dt.DTInterval,
     DS extends DataShape,
     R extends string,
-    K extends string,
     O extends IntervalArg,
 > = IntervalExpr<
-    dt.DTInterval<dt.WiderIntervalFields<DT['fields'], IntervalArgDtype<O>['fields']>>,
-    HighestDataShape<[DS, IntervalArgShape<O>]>,
-    R | K | IntervalArgReq<O>
+    IntervalDtypeBy<D, DT | IntervalArgDtype<O>>,
+    ShapeBy<D, DS | IntervalArgShape<O>>,
+    R | D['kind'] | IntervalArgReq<O>
 >
+
+/** {@link DtypeBy} for an op whose dtype is an interval. */
+type IntervalDtypeBy<D extends ValueOpDef, In> = Extract<DtypeBy<D, In>, dt.DTInterval>
 
 /**
  * An interval: months, days and micros, each kept apart. Two intervals are equal when each
@@ -673,19 +709,19 @@ export class IntervalExpr<
     R extends string = string,
 > extends GenericVExpr<DT, DS, R> {
     /** The sum of two intervals, part by part. */
-    add<O extends IntervalArg>(other: O): IntervalArith<DT, DS, R, 'interval_add', O> {
+    add<O extends IntervalArg>(other: O): IntervalArith<typeof ops.IntervalAdd, DT, DS, R, O> {
         return wrap(ops.IntervalAdd.make({ left: this.toOp(), right: intervalArgOp(other) }))
     }
     /** The difference of two intervals, part by part. */
-    sub<O extends IntervalArg>(other: O): IntervalArith<DT, DS, R, 'interval_sub', O> {
+    sub<O extends IntervalArg>(other: O): IntervalArith<typeof ops.IntervalSub, DT, DS, R, O> {
         return wrap(ops.IntervalSub.make({ left: this.toOp(), right: intervalArgOp(other) }))
     }
     /** This interval times an integer, part by part. */
     mul<O extends number | IVExpr<dt.DTInt, any>>(
         factor: O,
     ): IntervalExpr<
-        dt.DTInterval<DT['fields']>,
-        HighestDataShape<[DS, InferDataShape<O>]>,
+        IntervalDtypeBy<typeof ops.IntervalMul, DT>,
+        ShapeBy<typeof ops.IntervalMul, DS | InferDataShape<O>>,
         R | 'interval_mul' | ArgReq<O, dt.DTInt<64>>
     > {
         const f = isVExpr(factor) ? factor.toOp() : litOp(factor as number, 'int64')
@@ -749,7 +785,10 @@ export class SortExpr<R extends string = string> {
 // Factory functions
 // ---------------------------------------------------------------------------
 
-type Int64Scalar<R extends string> = AggregateExpr<dt.DTInt<64>, R | DtReq<dt.DTInt>>
+type Int64Scalar<R extends string> = AggregateExpr<
+    DtypeBy<typeof ops.Count, never>,
+    R | DtReq<dt.DTInt>
+>
 
 /**
  * With no argument, counts the number of rows, analogous to SQL's COUNT(*).
@@ -769,7 +808,7 @@ export function count(expr?: IVExpr): Int64Scalar<string> {
  */
 export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): AggregateExpr<DT, 'sum' | ReqOf<E>> {
+): AggregateExpr<DtypeBy<typeof ops.Sum, DT>, 'sum' | ReqOf<E>> {
     return aggregate(ops.Sum.make({ operand: expr.toOp() }))
 }
 
@@ -779,7 +818,7 @@ export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
  */
 export function mean<E extends IVExpr<dt.NumericDataType>>(
     expr: E,
-): AggregateExpr<dt.DTFloat<64>, 'mean' | ReqOf<E> | DtReq<dt.DTFloat>> {
+): AggregateExpr<DtypeBy<typeof ops.Mean, never>, 'mean' | ReqOf<E> | DtReq<dt.DTFloat>> {
     return aggregate(ops.Mean.make({ operand: expr.toOp() }))
 }
 
@@ -789,7 +828,7 @@ export function mean<E extends IVExpr<dt.NumericDataType>>(
  */
 export function min<DT extends DataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): AggregateExpr<DT, 'min' | ReqOf<E>> {
+): AggregateExpr<DtypeBy<typeof ops.Min, DT>, 'min' | ReqOf<E>> {
     return aggregate(ops.Min.make({ operand: expr.toOp() }))
 }
 
@@ -799,7 +838,7 @@ export function min<DT extends DataType, E extends IVExpr<DT>>(
  */
 export function max<DT extends DataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): AggregateExpr<DT, 'max' | ReqOf<E>> {
+): AggregateExpr<DtypeBy<typeof ops.Max, DT>, 'max' | ReqOf<E>> {
     return aggregate(ops.Max.make({ operand: expr.toOp() }))
 }
 

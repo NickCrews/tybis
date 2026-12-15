@@ -21,9 +21,11 @@ The dataframe API is a typed front end that builds the IR: its functions check a
 their arguments' types, and leave validation and query rewriting to `ir/`.
 
 That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
-same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
-exist only in the static types the builders compute, never in the nodes. A tree that was not built
-through the front end, such as one read from JSON, has no static schema, and its tokens are `string`.
+same node would be equivalent. Typed construction is not: requirement tokens exist only in the
+static types the builders compute, never in the nodes. Static dtypes, shapes and schemas come from
+the op definitions (see [Static types](#static-types)), so `Add.make(...)` called directly has the
+same static dtype as `a.add(b)`. A tree that was not built in TypeScript, such as one read from
+JSON, has no static schema, and its tokens are `string`.
 New ops should be added as functions first, with a method only where autocomplete on a core type
 is worth it.
 
@@ -62,20 +64,49 @@ An op is declared once:
 export const Add = defineVOp({
     kind: 'add',
     args: arg.object({ left: arg.vop(), right: arg.vop() }),
-    dtype: a => ...,
-    dshape: a => ...,
+    dtype: highestDtypeOf('left', 'right'),
+    dshape: shapeOf('left', 'right'),
     meta: { description: '...' },
 })
 Add.make({ left, right }) // a frozen node; `args` is checked and `dtype` and `dshape` run here, and any throws
 ```
 
-`dtype` and `dshape` are each a constant or a function of the args, eg `dtype: DTBoolean()`.
+`dtype` and `dshape` are each a constant, a function of the args, or a rule from
+[`typefn.ts`](../packages/core/src/ir/typefn.ts), eg `dtype: DTBoolean()`.
 `args` is a schema for the args, and the args type of `make`, the `dtype` and `dshape` functions and
 `NodeOf` is inferred from it. `defineROp` is the same for relational ops, with `schema`, a constant or
 a function of the args, in place of `dtype` and `dshape`. `meta` holds a description
 and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
 Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. Meta stays on the definition,
 not on nodes. `NodeOf<typeof Add>` is the node type, with typed `args`.
+
+### Static types
+
+`make` returns a node whose static dtype, shape or schema follows from the static types of its
+args. A constant spec gives its own type and a plain function gives its return type. The rules
+in [`typefn.ts`](../packages/core/src/ir/typefn.ts), eg `highestDtypeOf('left', 'right')`,
+`shapeOf('operand')` or `extendSchemaOf('source', 'exprs')`, are runtime functions that also
+carry a type-level function of the args, so `Add.make({ left: int32, right: float64 })` is
+statically a float64. A rule that needs a check its arg schema cannot express takes it as a
+last argument, or through `withCheck`.
+
+A rule has two parts: a selector, which reads the op's inputs from the type of its args (eg the
+dtypes of `left` and `right`, as a union), and a core, a type-level function of those inputs (eg
+`HighestDtypeOf`). `make` applies both. A definition exposes its rules in the type-only member
+`~rules`, and the dataframe builders apply an op's core to the inputs they already hold:
+`add()` returns a `NumericExpr<RuleOut<typeof ops.Add, 'dtype', DT | ValueDtype<O>>, ...>`, so
+each op's rule is written once, in its definition. Builders don't build an args type and apply
+the whole rule to it: TypeScript compares expression and relation types often, and those larger
+types cost the `sql` package's typecheck about twice the instantiations.
+
+A few builders state a type directly where the op's rule only passes one through, so the type
+can pick an expression class or keep `Relation` covariant: `filter`, `sort`, `take`, `semiJoin`
+and `antiJoin` keep `S`, and date shifts and `.over()` keep the operand's dtype. A shape not known
+statically, `DataShape`, counts as columnar, as in `HighestDataShape`.
+[`dataframe/rules.test.ts`](../packages/core/src/dataframe/rules.test.ts) checks that each builder's
+result has the type of the node its op makes, and
+[`ir/typefn.test.ts`](../packages/core/src/ir/typefn.test.ts) that each rule's static type matches
+what it computes at runtime.
 
 Some checks need the definitions of a node's children, eg `Window` checks that its function is an
 aggregate or a ranking op. A node holds only its kind, so `make(args, ops?)` looks the kind up in an

@@ -3,6 +3,7 @@ import { isValidDataShape, type DataShape } from './datashape.js'
 import type { Schema } from './schema.js'
 import { defaultOps, registerDefaultOp, type OpSet } from './opset.js'
 import { formatIssues, type StandardSchemaV1 } from './args.js'
+import type { Apply, Const, StaticOf, StaticRule } from './typefn.js'
 
 /** A value that survives `JSON.stringify` and `JSON.parse` unchanged. */
 export type Json =
@@ -108,13 +109,18 @@ export function childNodes(node: Node): Node[] {
 
 type Args = { readonly [name: string]: unknown }
 
-/** A value op node of kind `K` whose args are `A`. */
-export type VOpNode<K extends string, A extends Args> = IVOp<DataType, DataShape, K> & {
+/** A value op node of kind `K` whose args are `A`, with dtype `DT` and shape `DS`. */
+export type VOpNode<
+    K extends string,
+    A extends Args,
+    DT extends DataType = DataType,
+    DS extends DataShape = DataShape,
+> = IVOp<DT, DS, K> & { readonly args: A }
+
+/** A relational op node of kind `K` whose args are `A`, with schema `S`. */
+export type ROpNode<K extends string, A extends Args, S extends Schema = Schema> = IROp<S, K> & {
     readonly args: A
 }
-
-/** A relational op node of kind `K` whose args are `A`. */
-export type ROpNode<K extends string, A extends Args> = IROp<Schema, K> & { readonly args: A }
 
 /**
  * Metadata for documentation, tooling and validation. A definition keeps the literal type of its
@@ -133,8 +139,20 @@ export interface OpMeta {
     readonly ranking?: boolean
 }
 
-/** The definition of a value op: its kind, how to compute its type, and a constructor. */
-export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
+/**
+ * The definition of a value op: its kind, how to compute its type, and a constructor.
+ * `DTF` and `DSF` are its static rules (see `typefn.ts`): the dtype and shape of a node, as
+ * functions of the type of its args.
+ */
+export interface VOpDef<
+    K extends string,
+    A extends Args,
+    M extends OpMeta = OpMeta,
+    DTF extends StaticRule<DataType> = Const<DataType>,
+    DSF extends StaticRule<DataShape> = Const<DataShape>,
+> {
+    /** Phantom: the static rules, which the dataframe builders read. Never set at runtime. */
+    readonly '~rules'?: { readonly dtype: DTF; readonly dshape: DSF }
     readonly kind: K
     readonly meta: OpMeta & M
     /** The shape of the args, which `make` checks before {@link VOpDef.type} runs. */
@@ -148,12 +166,25 @@ export interface VOpDef<K extends string, A extends Args, M extends OpMeta = OpM
      * Build a frozen node. Throws if `args` does not match {@link VOpDef.args} or
      * {@link VOpDef.type} throws. Checks that need the definitions of the children look them up
      * in `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     *
+     * Its static dtype and shape are the op's rules applied to the type of `args`.
      */
-    make(args: A, ops?: OpSet): VOpNode<K, A>
+    make<X extends A>(args: X, ops?: OpSet): VOpNode<K, A, Apply<DTF, X>, Apply<DSF, X>>
 }
 
-/** The definition of a relational op: its kind, how to compute its schema, and a constructor. */
-export interface ROpDef<K extends string, A extends Args, M extends OpMeta = OpMeta> {
+/**
+ * The definition of a relational op: its kind, how to compute its schema, and a constructor.
+ * `SF` is its static rule (see `typefn.ts`): the schema of a node, as a function of the type of
+ * its args.
+ */
+export interface ROpDef<
+    K extends string,
+    A extends Args,
+    M extends OpMeta = OpMeta,
+    SF extends StaticRule<Schema> = Const<Schema>,
+> {
+    /** Phantom: the static rule, which the dataframe builders read. Never set at runtime. */
+    readonly '~rules'?: { readonly schema: SF }
     readonly kind: K
     readonly meta: OpMeta & M
     /** The shape of the args, which `make` checks before {@link ROpDef.schema} runs. */
@@ -167,20 +198,49 @@ export interface ROpDef<K extends string, A extends Args, M extends OpMeta = OpM
      * Build a frozen node. Throws if `args` does not match {@link ROpDef.args} or
      * {@link ROpDef.schema} throws. Checks that need the definitions of the children look them
      * up in `ops`, or in the {@link defaultOps | default op set} if it is not given.
+     *
+     * Its static schema is the op's rule applied to the type of `args`.
      */
-    make(args: A, ops?: OpSet): ROpNode<K, A>
+    make<X extends A>(args: X, ops?: OpSet): ROpNode<K, A, Apply<SF, X>>
+}
+
+// `AnyVOpDef`, `AnyROpDef` and `NodeOf` give `make` no type parameters. Checking a definition
+// against a type whose `make` is generic compares the two generic signatures, which is slow
+// enough, over the hundred rules of a compiler, to exhaust TypeScript's memory.
+
+/** Any value op definition. */
+export interface AnyVOpDef {
+    readonly kind: string
+    readonly meta: OpMeta
+    readonly args: StandardSchemaV1<unknown, any>
+    type(args: any, ops: OpSet): { dtype: DataType; dshape: DataShape }
+    make(args: any, ops?: OpSet): IVOp
+}
+
+/** Any relational op definition. */
+export interface AnyROpDef {
+    readonly kind: string
+    readonly meta: OpMeta
+    readonly args: StandardSchemaV1<unknown, any>
+    schema(args: any, ops: OpSet): Schema
+    make(args: any, ops?: OpSet): IROp
 }
 
 /** Any op definition, value or relational. */
-export type AnyOpDef = VOpDef<string, any, OpMeta> | ROpDef<string, any, OpMeta>
+export type AnyOpDef = AnyVOpDef | AnyROpDef
 
-/** The node type built by an op definition. */
-export type NodeOf<D> =
-    D extends VOpDef<infer K, infer A, OpMeta>
+/**
+ * The node type built by an op definition, for any args: the type a compiler rule or a rewrite
+ * sees. Its dtype, shape or schema is the wide one; `make` gives the static one for given args.
+ */
+export type NodeOf<D> = D extends {
+    readonly kind: infer K extends string
+    readonly args: StandardSchemaV1<unknown, infer A extends Args>
+}
+    ? D extends { type(...a: any[]): unknown }
         ? VOpNode<K, A>
-        : D extends ROpDef<infer K, infer A, OpMeta>
-          ? ROpNode<K, A>
-          : never
+        : ROpNode<K, A>
+    : never
 
 /** A value, or a function that computes it from an op's args and the op set of its children. */
 export type FromArgs<T, A extends Args> = T | ((args: A, ops: OpSet) => T)
@@ -214,28 +274,34 @@ function checkArgs<A>(kind: string, schema: StandardSchemaV1<unknown, A>, args: 
  * `args` validates to. `make` checks the args, then computes `dtype`, then `dshape`; either
  * function throws if the args are invalid in a way `args` cannot express.
  *
+ * Each also gives the static type of the nodes `make` builds (see `typefn.ts`): a constant is
+ * its own type, a function gives its return type, and a function from a combinator such as
+ * `highestDtypeOf('left', 'right')` gives a type computed from the types of the args.
+ *
  * @example
  * ```ts
  * const Upper = defineVOp({
  *     kind: 'upper',
  *     args: object({ operand: vop('string') }),
  *     dtype: DTString(),
- *     dshape: a => a.operand.dshape,
+ *     dshape: shapeOf('operand'),
  * })
- * Upper.make({ operand: name.toOp() })
+ * Upper.make({ operand: name.toOp() }) // an IVOp<DTString> of the operand's shape
  * ```
  */
 export function defineVOp<
     const K extends string,
     A extends Args,
+    const DTS extends FromArgs<DataType, NoInfer<A>>,
+    const DSS extends FromArgs<DataShape, NoInfer<A>>,
     const M extends OpMeta = {},
 >(spec: {
     kind: K
     args: StandardSchemaV1<unknown, A>
-    dtype: FromArgs<DataType, NoInfer<A>>
-    dshape: FromArgs<DataShape, NoInfer<A>>
+    dtype: DTS
+    dshape: DSS
     meta?: M
-}): VOpDef<K, A, M> {
+}): VOpDef<K, A, M, StaticOf<DTS, DataType>, StaticOf<DSS, DataShape>> {
     const meta = (spec.meta ?? {}) as M
     if (meta.aggregate && meta.ranking) {
         throw new Error(`Op '${spec.kind}' cannot be both an aggregate and a ranking op`)
@@ -243,10 +309,10 @@ export function defineVOp<
     // A constant dtype is shared by every node of the op.
     if (typeof spec.dtype !== 'function') Object.freeze(spec.dtype)
     const type = (args: A, ops: OpSet) => ({
-        dtype: resolve(spec.dtype, args, ops),
-        dshape: resolve(spec.dshape, args, ops),
+        dtype: resolve<DataType, A>(spec.dtype, args, ops),
+        dshape: resolve<DataShape, A>(spec.dshape, args, ops),
     })
-    const def: VOpDef<K, A, M> = {
+    const def: VOpDef<K, A, M, StaticOf<DTS, DataType>, StaticOf<DSS, DataShape>> = {
         kind: spec.kind,
         meta,
         args: spec.args,
@@ -259,7 +325,7 @@ export function defineVOp<
                 dtype,
                 dshape,
                 args: Object.freeze({ ...checked }),
-            }) as unknown as VOpNode<K, A>
+            }) as any
         },
     }
     registerDefaultOp(def)
@@ -270,32 +336,34 @@ export function defineVOp<
  * Declare a relational op, and add it to the {@link defaultOps | default op set}, replacing any
  * op of the same kind there. `args` is a Standard Schema for its args, as for {@link defineVOp}.
  * `schema` is a constant or a function of the args, which throws if they are invalid in a way
- * `args` cannot express.
+ * `args` cannot express. Like `dtype` for {@link defineVOp}, it also gives the static schema
+ * of the nodes `make` builds.
  *
  * @example
  * ```ts
  * const Sample = defineROp({
  *     kind: 'sample',
  *     args: object({ source: rop(), n: int() }),
- *     schema: a => a.source.schema,
+ *     schema: schemaOf('source'),
  * })
  * ```
  */
 export function defineROp<
     const K extends string,
     A extends Args,
+    const SS extends FromArgs<Schema, NoInfer<A>>,
     const M extends OpMeta = {},
 >(spec: {
     kind: K
     args: StandardSchemaV1<unknown, A>
-    schema: FromArgs<Schema, NoInfer<A>>
+    schema: SS
     meta?: M
-}): ROpDef<K, A, M> {
+}): ROpDef<K, A, M, StaticOf<SS, Schema>> {
     const meta = (spec.meta ?? {}) as M
     // A constant schema is shared by every node of the op.
     if (typeof spec.schema !== 'function') Object.freeze(spec.schema)
-    const schema = (args: A, ops: OpSet) => resolve(spec.schema, args, ops)
-    const def: ROpDef<K, A, M> = {
+    const schema = (args: A, ops: OpSet) => resolve<Schema, A>(spec.schema, args, ops)
+    const def: ROpDef<K, A, M, StaticOf<SS, Schema>> = {
         kind: spec.kind,
         meta,
         args: spec.args,
@@ -306,7 +374,7 @@ export function defineROp<
                 kind: spec.kind,
                 schema: schema(checked, ops ?? defaultOps()),
                 args: Object.freeze({ ...checked }),
-            }) as unknown as ROpNode<K, A>
+            }) as any
         },
     }
     registerDefaultOp(def)

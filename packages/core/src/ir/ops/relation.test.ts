@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CsvFile, ParquetFile, UnboundRelation, unboundRelation } from './relation.js'
 import { schema } from '../schema.js'
+import type { OpMeta, ROpDef } from '../ir.js'
 
 const sch = schema({ a: 'int32' })
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -29,10 +30,17 @@ describe('unboundRelation()', () => {
     })
 })
 
-describe.each([
+// A generic `make` is not callable on a union of definitions, so both are typed as one.
+type FileSource = ROpDef<
+    'csv_file' | 'parquet_file',
+    Parameters<typeof CsvFile.make>[0],
+    OpMeta,
+    any
+>
+describe.each<[string, FileSource]>([
     ['csv_file', CsvFile],
     ['parquet_file', ParquetFile],
-] as const)('%s', (kind, op) => {
+])('%s', (kind, op) => {
     it('rejects an empty path', () => {
         expect(() => op.make({ path: '', schema: sch })).toThrow(
             `A ${kind} path must be a non-empty string, got ""`,

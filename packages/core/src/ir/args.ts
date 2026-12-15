@@ -16,7 +16,7 @@
  * its depth.
  */
 import { isValidDataType, type DataType, type Typecode } from './datatype.js'
-import { isROp, isVOp, type IROp, type IVOp, type NodeBase } from './ir.js'
+import { isROp, isVOp, type IROp, type IVOp, type NodeBase, type NodeOf } from './ir.js'
 import type { Schema } from './schema.js'
 
 // ---------------------------------------------------------------------------
@@ -318,10 +318,10 @@ export function rop(): ArgSchema<IROp> {
     return leaf('a relational op', isROp)
 }
 
-/** A node made by `def`, ie one whose kind is `def.kind`. */
+/** A node made by `def`, ie one whose kind is `def.kind`, with any dtype, shape or schema. */
 export function nodeOf<D extends { readonly kind: string; make(...args: any[]): NodeBase }>(
     def: D,
-): ArgSchema<ReturnType<D['make']>> {
+): ArgSchema<NodeOf<D>> {
     return make(`a '${def.kind}' node`, (value, path, issues) => {
         const ok = (isVOp(value) || isROp(value)) && (value as NodeBase).kind === def.kind
         if (!ok) {

@@ -5,11 +5,12 @@ import {
     type InferrableJsType,
     type JSTypeFromDtype,
 } from '../datatype.js'
-import { defineROp, type IVOp, type ROpDef, type ROpNode } from '../ir.js'
+import { defineROp, type IVOp, type OpMeta, type ROpDef, type ROpNode } from '../ir.js'
 import { registerDefaultOp, type OpSet } from '../opset.js'
 import { schema, type IntoSchema, type Schema, type SchemaToJS } from '../schema.js'
 import { litOp, NullLiteral } from './lit.js'
 import * as arg from '../args.js'
+import { schemaArgOf } from '../typefn.js'
 
 // Forces TS to display a computed type as a flat object literal in IDE hovers.
 type Prettify<T> = { [K in keyof T]: T[K] } & {}
@@ -59,7 +60,7 @@ const MemTableDef = defineROp({
         schema: arg.schema(),
         rows: arg.array(arg.array(arg.vop())),
     }) as arg.ArgSchema<MemTableArgs>,
-    schema: (a: MemTableArgs) => {
+    schema: schemaArgOf('schema', (a: MemTableArgs) => {
         const columns = Object.keys(a.schema)
         if (columns.length === 0) {
             throw new Error('A mem_table needs at least one column')
@@ -80,8 +81,7 @@ const MemTableDef = defineROp({
                 }
             })
         })
-        return a.schema
-    },
+    }),
 })
 
 /**
@@ -98,7 +98,12 @@ const MemTableDef = defineROp({
  * inferred like `lit()` infers one; inference throws for empty data, a column of only nulls,
  * and a column that mixes JS types.
  */
-export interface MemTableDefinition extends ROpDef<'mem_table', MemTableArgs> {
+export interface MemTableDefinition extends ROpDef<
+    'mem_table',
+    MemTableArgs,
+    OpMeta,
+    NonNullable<(typeof MemTableDef)['~rules']>['schema']
+> {
     make(input: MemTableData, ops?: OpSet): MemTableOp
     make(args: MemTableArgs, ops?: OpSet): MemTableOp
 }

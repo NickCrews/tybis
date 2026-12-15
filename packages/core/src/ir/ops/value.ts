@@ -1,8 +1,22 @@
 import { type DataType } from '../datatype.js'
 import * as dt from '../datatype.js'
-import { highestDataShape } from '../datashape.js'
-import { defineVOp, type FromArgs, type IVOp, type NodeOf } from '../ir.js'
+import { defineVOp, type FromArgs, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import { getOp, opSet, type NodesOf } from '../opset.js'
+import type { Schema } from '../schema.js'
+import {
+    argOf,
+    dtypeOf,
+    highestDtypeOf,
+    intervalOf,
+    quotientDtypeOf,
+    shapeOf,
+    shapeOfEach,
+    typed,
+    widerIntervalOf,
+    type TypeRule,
+    type SchemaAt,
+    type TypeFn,
+} from '../typefn.js'
 import { childVOps, someVOp } from '../walk.js'
 import * as arg from '../args.js'
 
@@ -18,27 +32,29 @@ const BOOLEAN_BINARY = arg.object({ left: arg.vop('boolean'), right: arg.vop('bo
 const STRING_UNARY = arg.object({ operand: arg.vop('string') })
 const INTERVAL_BINARY = arg.object({ left: arg.vop('interval'), right: arg.vop('interval') })
 
-const sameShape = (a: Unary) => a.operand.dshape
-const binaryShape = (a: Binary) => highestDataShape(a.left.dshape, a.right.dshape)
-
-function unary<const K extends string, A extends Unary>(
+/** An op on one value: one result per value of `operand`. */
+function unary<const K extends string, A extends Unary, const DTS extends FromArgs<DataType, A>>(
     kind: K,
     args: arg.ArgSchema<A>,
-    dtype: FromArgs<DataType, A>,
+    dtype: DTS,
 ) {
-    return defineVOp({ kind, args, dtype, dshape: sameShape })
+    return defineVOp({ kind, args, dtype, dshape: shapeOf('operand') })
 }
-function binary<const K extends string, A extends Binary>(
+/** An op on two values: columnar if either is. */
+function binary<const K extends string, A extends Binary, const DTS extends FromArgs<DataType, A>>(
     kind: K,
     args: arg.ArgSchema<A>,
-    dtype: FromArgs<DataType, A>,
+    dtype: DTS,
 ) {
-    return defineVOp({ kind, args, dtype, dshape: binaryShape })
+    return defineVOp({ kind, args, dtype, dshape: shapeOf('left', 'right') })
 }
-function aggregate<const K extends string>(kind: K, dtype: FromArgs<DataType, Unary>) {
+/** An aggregate of one value: one result per group. */
+function aggregate<const K extends string, const DTS extends FromArgs<DataType, Unary>>(
+    kind: K,
+    dtype: DTS,
+) {
     return defineVOp({ kind, args: UNARY, dtype, dshape: 'scalar', meta: { aggregate: true } })
 }
-const highest = (a: Binary) => dt.highestDataType(a.left.dtype, a.right.dtype)
 
 // ---------------------------------------------------------------------------
 // Column reference
@@ -58,7 +74,7 @@ export const ColRef = defineVOp({
         dtype: arg.dtype(),
         side: arg.optional(arg.literal('left', 'right')),
     }),
-    dtype: a => a.dtype,
+    dtype: argOf('dtype'),
     dshape: 'columnar',
 })
 export type ColRefOp = NodeOf<typeof ColRef>
@@ -115,10 +131,10 @@ function ordering<const K extends string>(kind: K) {
     })
 }
 function extreme<const K extends string>(kind: K) {
-    return aggregate(kind, a => {
-        assertOrderable(a.operand.dtype, kind)
-        return a.operand.dtype
-    })
+    return aggregate(
+        kind,
+        dtypeOf('operand', a => assertOrderable(a.operand.dtype, kind)),
+    )
 }
 
 /**
@@ -160,16 +176,16 @@ export type LogicalOrOp = NodeOf<typeof LogicalOr>
 // Arithmetic ops
 // ---------------------------------------------------------------------------
 
-export const Add = binary('add', BINARY, highest)
+export const Add = binary('add', BINARY, highestDtypeOf('left', 'right'))
 export type AddOp = NodeOf<typeof Add>
-export const Sub = binary('sub', BINARY, highest)
+export const Sub = binary('sub', BINARY, highestDtypeOf('left', 'right'))
 export type SubOp = NodeOf<typeof Sub>
-export const Mul = binary('mul', BINARY, highest)
+export const Mul = binary('mul', BINARY, highestDtypeOf('left', 'right'))
 export type MulOp = NodeOf<typeof Mul>
 /** `left / right`. Ints divide to a float64, never truncating. */
-export const Div = binary('div', BINARY, a => dt.quotientDataType(a.left.dtype, a.right.dtype))
+export const Div = binary('div', BINARY, quotientDtypeOf('left', 'right'))
 export type DivOp = NodeOf<typeof Div>
-export const Sum = aggregate('sum', a => a.operand.dtype)
+export const Sum = aggregate('sum', dtypeOf('operand'))
 export type SumOp = NodeOf<typeof Sum>
 export const Mean = aggregate('mean', dt.DTFloat(64))
 export type MeanOp = NodeOf<typeof Mean>
@@ -195,7 +211,7 @@ function stringTest<const K extends string, const Slot extends string>(kind: K, 
         kind,
         args,
         dtype: dt.DTBoolean(),
-        dshape: a => highestDataShape(a.operand.dshape, (a as Record<string, IVOp>)[slot]!.dshape),
+        dshape: shapeOf('operand', slot),
     })
 }
 export const Contains = stringTest('contains', 'pattern')
@@ -213,7 +229,7 @@ export const TemporalToString = defineVOp({
     kind: 'temporal_to_string',
     args: arg.object({ operand: arg.vop('date', 'time', 'timestamp'), format: arg.string() }),
     dtype: dt.DTString(),
-    dshape: sameShape,
+    dshape: shapeOf('operand'),
 })
 export type TemporalToStringOp = NodeOf<typeof TemporalToString>
 
@@ -221,7 +237,7 @@ export type TemporalToStringOp = NodeOf<typeof TemporalToString>
 // Interval ops
 // ---------------------------------------------------------------------------
 
-function intervalOf(kind: string, d: DataType): dt.DTInterval {
+function asInterval(kind: string, d: DataType): dt.DTInterval {
     if (d.typecode !== 'interval') {
         throw new Error(`${kind}: expected an interval, got ${JSON.stringify(d)}`)
     }
@@ -233,7 +249,7 @@ function dateShift<const K extends string>(kind: K) {
         kind,
         args: arg.object({ operand: arg.vop('date'), interval: arg.vop('interval') }),
         dtype: a => {
-            const fields = intervalOf(kind, a.interval.dtype).fields
+            const fields = asInterval(kind, a.interval.dtype).fields
             // The result would be a wall-clock date and time, which tybis has no dtype for.
             if (fields === 'month_day_time') {
                 throw new Error(
@@ -242,7 +258,7 @@ function dateShift<const K extends string>(kind: K) {
             }
             return dt.DTDate()
         },
-        dshape: a => highestDataShape(a.operand.dshape, a.interval.dshape),
+        dshape: shapeOf('operand', 'interval'),
     })
 }
 
@@ -251,7 +267,7 @@ function timestampShift<const K extends string>(kind: K) {
         kind,
         args: arg.object({ operand: arg.vop('timestamp'), interval: arg.vop('interval') }),
         dtype: dt.DTTimestamp(),
-        dshape: a => highestDataShape(a.operand.dshape, a.interval.dshape),
+        dshape: shapeOf('operand', 'interval'),
     })
 }
 
@@ -278,30 +294,18 @@ export type TimestampAddOp = NodeOf<typeof TimestampAdd>
 export const TimestampSub = timestampShift('timestamp_sub')
 export type TimestampSubOp = NodeOf<typeof TimestampSub>
 
-const intervalPair = (a: Binary<dt.DTInterval>, kind: string) =>
-    dt.DTInterval(
-        dt.widerIntervalFields(
-            intervalOf(kind, a.left.dtype).fields,
-            intervalOf(kind, a.right.dtype).fields,
-        ),
-    )
-
 /** The sum of two intervals, part by part. */
-export const IntervalAdd = binary('interval_add', INTERVAL_BINARY, a =>
-    intervalPair(a, 'interval_add'),
-)
+export const IntervalAdd = binary('interval_add', INTERVAL_BINARY, widerIntervalOf('left', 'right'))
 export type IntervalAddOp = NodeOf<typeof IntervalAdd>
 /** The difference of two intervals, part by part. */
-export const IntervalSub = binary('interval_sub', INTERVAL_BINARY, a =>
-    intervalPair(a, 'interval_sub'),
-)
+export const IntervalSub = binary('interval_sub', INTERVAL_BINARY, widerIntervalOf('left', 'right'))
 export type IntervalSubOp = NodeOf<typeof IntervalSub>
 /** An interval times an integer, part by part. */
 export const IntervalMul = defineVOp({
     kind: 'interval_mul',
     args: arg.object({ interval: arg.vop('interval'), factor: arg.vop('int') }),
-    dtype: a => dt.DTInterval(a.interval.dtype.fields),
-    dshape: a => highestDataShape(a.interval.dshape, a.factor.dshape),
+    dtype: intervalOf('interval'),
+    dshape: shapeOf('interval', 'factor'),
 })
 export type IntervalMulOp = NodeOf<typeof IntervalMul>
 
@@ -322,11 +326,8 @@ export const SortKey = defineVOp({
         direction: arg.literal('asc', 'desc'),
         nulls: arg.optional(arg.literal('first', 'last')),
     }),
-    dtype: a => {
-        assertOrderable(a.operand.dtype, 'sort_key')
-        return a.operand.dtype
-    },
-    dshape: sameShape,
+    dtype: dtypeOf('operand', a => assertOrderable(a.operand.dtype, 'sort_key')),
+    dshape: shapeOf('operand'),
 })
 export type SortKeyOp = NodeOf<typeof SortKey>
 
@@ -338,11 +339,10 @@ export type SortKeyOp = NodeOf<typeof SortKey>
 export const Coalesce = defineVOp({
     kind: 'coalesce',
     args: arg.object({ operands: arg.array(arg.vop()), dtype: arg.dtype() }),
-    dtype: a => {
+    dtype: argOf('dtype', (a: { operands: readonly IVOp[]; dtype: DataType }) => {
         if (a.operands.length === 0) throw new Error('coalesce needs at least one operand')
-        return a.dtype
-    },
-    dshape: a => a.operands.map(o => o.dshape).reduce((x, y) => highestDataShape(x, y)),
+    }),
+    dshape: shapeOfEach('operands'),
 })
 export type CoalesceOp = NodeOf<typeof Coalesce>
 
@@ -350,11 +350,14 @@ export type CoalesceOp = NodeOf<typeof Coalesce>
 // Window functions
 // ---------------------------------------------------------------------------
 
+/** A non-nullable int64: a ranking is never null. */
+export type NonNullInt64 = { typecode: 'int'; size: 64; nullable: false }
+
 const ranking = <const K extends string>(kind: K, description: string) =>
     defineVOp({
         kind,
         args: arg.object({}),
-        dtype: dt.DTInt(64, { nullable: false }),
+        dtype: dt.DTInt(64, { nullable: false }) as NonNullInt64,
         dshape: 'scalar',
         meta: { ranking: true, description },
     })
@@ -368,6 +371,8 @@ export type RankOp = NodeOf<typeof Rank>
 export const DenseRank = ranking('dense_rank', "The row's rank in its window, without gaps")
 export type DenseRankOp = NodeOf<typeof DenseRank>
 
+type WindowArgs = { func: IVOp; groupBy: readonly IVOp[]; sortBy: readonly SortKeyOp[] }
+
 /**
  * `func`, an aggregate or a ranking op, evaluated for each row over the rows with the same
  * `groupBy` values, sorted by `sortBy` (`sort_key` ops). One value per row.
@@ -379,7 +384,7 @@ export const Window = defineVOp({
         groupBy: arg.array(arg.vop()),
         sortBy: arg.array(arg.nodeOf(SortKey)),
     }),
-    dtype: (a, ops) => {
+    dtype: dtypeOf('func', (a: WindowArgs, ops) => {
         const meta = getOp(ops, a.func.kind)?.meta
         if (!meta?.aggregate && !meta?.ranking) {
             throw new Error(
@@ -400,8 +405,7 @@ export const Window = defineVOp({
                 throw new Error('groupBy and sortBy cannot contain an aggregate')
             }
         }
-        return a.func.dtype
-    },
+    }),
     dshape: 'columnar',
 })
 export type WindowOp = NodeOf<typeof Window>
@@ -410,17 +414,38 @@ export type WindowOp = NodeOf<typeof Window>
 // Subqueries
 // ---------------------------------------------------------------------------
 
+/** `D` with `nullable: true`. */
+export type Nullable<D> = { [P in keyof D]: P extends 'nullable' ? true : D[P] }
+
+/** The {@link TypeFn} of a scalar subquery's dtype: its one column's, made nullable. */
+/**
+ * The core of a scalar subquery's dtype rule: the one column of the input schema, made
+ * nullable, since the subquery may have no row.
+ */
+export interface NullableColumnOf extends TypeFn<DataType> {
+    readonly out: this['args'] extends infer S extends Schema ? NullableColumn<S> : DataType
+}
+
+/** The dtype of the one column of schema `S`, made nullable. */
+export type NullableColumn<S extends Schema> = string extends keyof S
+    ? DataType
+    : Nullable<S[keyof S]> extends infer D extends DataType
+      ? D
+      : DataType
+
 /** The value of a relation with one column and at most one row; null when it has no row. */
 export const ScalarSubquery = defineVOp({
     kind: 'scalar_subquery',
     args: arg.object({ relation: arg.rop() }),
-    dtype: a => {
-        const dtypes = Object.values(a.relation.schema)
-        if (dtypes.length !== 1) {
-            throw new Error(`A scalar subquery needs one column, got ${dtypes.length}`)
-        }
-        return { ...dtypes[0]!, nullable: true }
-    },
+    dtype: typed<TypeRule<DataType, SchemaAt<'relation'>, NullableColumnOf>>()(
+        (a: { relation: IROp }) => {
+            const dtypes = Object.values(a.relation.schema)
+            if (dtypes.length !== 1) {
+                throw new Error(`A scalar subquery needs one column, got ${dtypes.length}`)
+            }
+            return { ...dtypes[0]!, nullable: true } as DataType
+        },
+    ),
     dshape: 'scalar',
 })
 export type ScalarSubqueryOp = NodeOf<typeof ScalarSubquery>
@@ -436,7 +461,7 @@ export const InSubquery = defineVOp({
         }
         return dt.DTBoolean()
     },
-    dshape: a => a.operand.dshape,
+    dshape: shapeOf('operand'),
 })
 export type InSubqueryOp = NodeOf<typeof InSubquery>
 
