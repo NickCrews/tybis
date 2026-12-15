@@ -228,43 +228,36 @@ export function isValidDataType(datatype: any): datatype is DataType {
     }
 }
 
-type InferDtypeFromShorthand<S extends DTypeShorthands> = S extends 'null'
-    ? DTNull
-    : S extends 'string'
-      ? DTString
-      : S extends 'int'
-        ? DTInt<64>
-        : S extends 'int8'
-          ? DTInt<8>
-          : S extends 'int16'
-            ? DTInt<16>
-            : S extends 'int32'
-              ? DTInt<32>
-              : S extends 'int64'
-                ? DTInt<64>
-                : S extends 'float'
-                  ? DTFloat<64>
-                  : S extends 'float8'
-                    ? DTFloat<8>
-                    : S extends 'float16'
-                      ? DTFloat<16>
-                      : S extends 'float32'
-                        ? DTFloat<32>
-                        : S extends 'float64'
-                          ? DTFloat<64>
-                          : S extends 'boolean'
-                            ? DTBoolean
-                            : S extends 'date'
-                              ? DTDate
-                              : S extends 'time'
-                                ? DTTime
-                                : S extends 'timestamp'
-                                  ? DTTimestamp
-                                  : S extends 'interval'
-                                    ? DTInterval<'month_day_time'>
-                                    : S extends 'uuid'
-                                      ? DTUUID
-                                      : never
+/** The dtype of each shorthand. */
+// A lookup rather than a chain of conditionals, so that `InferDtypeFromShorthand<S>` of a
+// generic `S` is cheap to check against `DataType`.
+interface ShorthandDtypes {
+    null: DTNull
+    string: DTString
+    int: DTInt<64>
+    int8: DTInt<8>
+    int16: DTInt<16>
+    int32: DTInt<32>
+    int64: DTInt<64>
+    float: DTFloat<64>
+    float8: DTFloat<8>
+    float16: DTFloat<16>
+    float32: DTFloat<32>
+    float64: DTFloat<64>
+    boolean: DTBoolean
+    date: DTDate
+    time: DTTime
+    timestamp: DTTimestamp
+    interval: DTInterval<'month_day_time'>
+    uuid: DTUUID
+}
+
+// `extends infer D extends DataType` states that the result is a DataType, which TypeScript
+// does not work out for an indexed access inside the branch of a conditional type.
+type InferDtypeFromShorthand<S extends DTypeShorthands> = ShorthandDtypes[S] extends infer D extends
+    DataType
+    ? D
+    : never
 
 function dtypeFromShorthand<T extends DTypeShorthands>(typecode: T): InferDtypeFromShorthand<T> {
     switch (typecode) {

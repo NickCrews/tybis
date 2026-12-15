@@ -292,11 +292,16 @@ final result by that key; an earlier `sort()` in the pipeline is lost.
 
 ## Type-level costs
 
-- **Variance of `Relation`.** Code that takes any relation (`toSql(relation: Relation<Schema, R>)`) relies
-  on `Relation<X>` being assignable to `Relation<Schema>`. A method with a non-generic parameter typed by
-  `S` breaks that, so `on` is a type parameter (`On extends JoinOn<S, R>`). A method whose return type
-  reduces to `never` for `S = any` breaks it too: `asScalar()`'s dtype falls back to `DataType`. Every new
-  method on `Relation` has to be written with this in mind.
+- **Variance of `Relation`.** `Relation` is declared covariant in its schema and its requirement tokens
+  (`Relation<out S, out R>`), so `Relation<X, 'from'>` is assignable to `Relation<Schema, string>`, and
+  TypeScript checks that by comparing type arguments rather than every member. Without the annotation it
+  measured `S` and `R` as invariant and compared the whole class structurally on every such call, which
+  dominated the typecheck of code that passes relations to helpers (`toSql`, `toPrql`, test helpers).
+  TypeScript verifies the annotation and cannot prove covariance through a conditional type of `S` or
+  `R`, so a method that needs one reads the schema or tokens from its `this`: the joins take
+  `this: Relation<L, R>` and use `L`, `asScalar()` checks `this: Relation<L, R> & OneColumnCheck<L>`, and
+  `compile()` checks `this: Self & SupportCheck<ReqOf<Self>, C>`. A new method that breaks this makes the
+  annotation a compile error.
 - **Generic mapped schemas are not provably a `Schema`.** `JoinSchema` ends in
   `T extends Schema ? T : never` to restate the constraint.
 - **Hover readability.** Chained outer joins show nested `Nullable<Nullable<DTFloat<64>>>` in hovers rather
