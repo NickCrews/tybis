@@ -1,6 +1,7 @@
 import { schema, type InferSchema, type IntoSchema, type Schema } from '../schema.js'
-import { defineROp, type IVOp, type NodeOf } from '../ir.js'
+import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import { opSet, type NodesOf } from '../opset.js'
+import { exprSchemaOf, extendSchemaOf, schemaArgOf, schemaOf, withCheck } from '../typefn.js'
 import { MemTable } from './memtable.js'
 import { SortKey } from './value.js'
 import * as arg from '../args.js'
@@ -11,20 +12,13 @@ import * as arg from '../args.js'
  */
 export type TablePath = readonly [string, ...string[]]
 
-type Exprs = { readonly [name: string]: IVOp }
 const EXPRS = arg.record(arg.vop())
-
-function exprSchema(exprs: Exprs): Schema {
-    const s: Schema = {}
-    for (const [k, v] of Object.entries(exprs)) s[k] = v.dtype
-    return s
-}
 
 /** The rows of a table. */
 export const From = defineROp({
     kind: 'from',
     args: arg.object({ path: arg.nonEmptyArray(arg.string()), schema: arg.schema() }),
-    schema: a => {
+    schema: schemaArgOf('schema', (a: { path: TablePath; schema: Schema }) => {
         for (const part of a.path) {
             if (part === '') {
                 throw new Error(
@@ -32,8 +26,7 @@ export const From = defineROp({
                 )
             }
         }
-        return a.schema
-    },
+    }),
 })
 export type FromOp = NodeOf<typeof From>
 
@@ -47,14 +40,13 @@ export type FromOp = NodeOf<typeof From>
 export const UnboundRelation = defineROp({
     kind: 'unbound_relation',
     args: arg.object({ id: arg.string(), schema: arg.schema() }),
-    schema: a => {
+    schema: schemaArgOf('schema', (a: { id: string; schema: Schema }) => {
         if (typeof a.id !== 'string' || a.id === '') {
             throw new Error(
                 `A placeholder id must be a non-empty string, got ${JSON.stringify(a.id)}`,
             )
         }
-        return a.schema
-    },
+    }),
 })
 export type UnboundRelationOp = NodeOf<typeof UnboundRelation>
 
@@ -66,7 +58,8 @@ export function unboundRelation<S extends IntoSchema>(
     sch: S,
     id: string = globalThis.crypto.randomUUID(),
 ): UnboundRelationOp & { readonly schema: InferSchema<S> } {
-    return UnboundRelation.make({ id, schema: schema(sch) }) as UnboundRelationOp & {
+    // The rule gives `InferSchema<S>` for a known `S`; here `S` is generic, so TypeScript defers it.
+    return UnboundRelation.make({ id, schema: schema(sch) }) as unknown as UnboundRelationOp & {
         readonly schema: InferSchema<S>
     }
 }
@@ -116,7 +109,7 @@ const OPTION_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
  * Checks shared by every file source, beyond its args schema: a non-empty path, at least one
  * column, and backend options named by identifiers.
  */
-function fileSchema(kind: string, path: string, sch: Schema, backend?: BackendOptions): Schema {
+function checkFile(kind: string, path: string, sch: Schema, backend?: BackendOptions): void {
     if (path === '') {
         throw new Error(`A ${kind} path must be a non-empty string, got ""`)
     }
@@ -132,7 +125,6 @@ function fileSchema(kind: string, path: string, sch: Schema, backend?: BackendOp
             }
         }
     }
-    return sch
 }
 
 /** The rows of a CSV file, read when the query runs, with the columns of `schema`. */
@@ -150,12 +142,12 @@ export const CsvFile = defineROp({
             }),
         ),
     }),
-    schema: a => {
+    schema: schemaArgOf('schema', (a: { path: string; schema: Schema; options?: CsvOptions }) => {
         if (a.options?.delimiter === '') {
             throw new Error('A csv_file delimiter must be a non-empty string')
         }
-        return fileSchema('csv_file', a.path, a.schema, a.options?.backend)
-    },
+        checkFile('csv_file', a.path, a.schema, a.options?.backend)
+    }),
 })
 export type CsvFileOp = NodeOf<typeof CsvFile>
 
@@ -167,7 +159,9 @@ export const ParquetFile = defineROp({
         schema: arg.schema(),
         options: arg.optional(arg.object({ backend: BACKEND_OPTIONS })),
     }),
-    schema: a => fileSchema('parquet_file', a.path, a.schema, a.options?.backend),
+    schema: schemaArgOf('schema', (a: { path: string; schema: Schema; options?: ParquetOptions }) =>
+        checkFile('parquet_file', a.path, a.schema, a.options?.backend),
+    ),
 })
 export type ParquetFileOp = NodeOf<typeof ParquetFile>
 
@@ -175,7 +169,7 @@ export type ParquetFileOp = NodeOf<typeof ParquetFile>
 export const Filter = defineROp({
     kind: 'filter',
     args: arg.object({ source: arg.rop(), condition: arg.vop('boolean') }),
-    schema: args => args.source.schema,
+    schema: schemaOf('source'),
 })
 export type FilterOp = NodeOf<typeof Filter>
 
@@ -183,10 +177,7 @@ export type FilterOp = NodeOf<typeof Filter>
 export const Derive = defineROp({
     kind: 'derive',
     args: arg.object({ source: arg.rop(), exprs: EXPRS }),
-    schema: args => ({
-        ...args.source.schema,
-        ...exprSchema(args.exprs),
-    }),
+    schema: extendSchemaOf('source', 'exprs'),
 })
 export type DeriveOp = NodeOf<typeof Derive>
 
@@ -194,7 +185,7 @@ export type DeriveOp = NodeOf<typeof Derive>
 export const Select = defineROp({
     kind: 'select',
     args: arg.object({ source: arg.rop(), exprs: EXPRS }),
-    schema: args => exprSchema(args.exprs),
+    schema: exprSchemaOf('exprs'),
 })
 export type SelectOp = NodeOf<typeof Select>
 
@@ -202,10 +193,7 @@ export type SelectOp = NodeOf<typeof Select>
 export const Group = defineROp({
     kind: 'group',
     args: arg.object({ source: arg.rop(), keys: EXPRS, aggs: EXPRS }),
-    schema: args => ({
-        ...exprSchema(args.keys),
-        ...exprSchema(args.aggs),
-    }),
+    schema: exprSchemaOf('keys', 'aggs'),
 })
 export type GroupOp = NodeOf<typeof Group>
 
@@ -213,7 +201,7 @@ export type GroupOp = NodeOf<typeof Group>
 export const Sort = defineROp({
     kind: 'sort',
     args: arg.object({ source: arg.rop(), keys: arg.array(arg.nodeOf(SortKey)) }),
-    schema: args => args.source.schema,
+    schema: schemaOf('source'),
 })
 export type SortOp = NodeOf<typeof Sort>
 
@@ -221,12 +209,11 @@ export type SortOp = NodeOf<typeof Sort>
 export const Take = defineROp({
     kind: 'take',
     args: arg.object({ source: arg.rop(), n: arg.int() }),
-    schema: args => {
-        if (args.n < 0) {
-            throw new Error('take requires a non-negative integer for n, got ' + args.n)
+    schema: schemaOf('source', (a: { source: IROp; n: number }) => {
+        if (a.n < 0) {
+            throw new Error('take requires a non-negative integer for n, got ' + a.n)
         }
-        return args.source.schema
-    },
+    }),
 })
 export type TakeOp = NodeOf<typeof Take>
 
@@ -247,12 +234,11 @@ export const Join = defineROp({
         outputs: EXPRS,
         how: arg.literal('inner', 'left', 'right', 'full', 'cross'),
     }),
-    schema: args => {
-        if ((args.how === 'cross') !== (args.on === undefined)) {
+    schema: withCheck(exprSchemaOf('outputs'), (a: { how: JoinHow; on?: IVOp }) => {
+        if ((a.how === 'cross') !== (a.on === undefined)) {
             throw new Error('A cross join has no predicate, and every other join has one')
         }
-        return exprSchema(args.outputs)
-    },
+    }),
 })
 export type JoinOp = NodeOf<typeof Join>
 
@@ -262,7 +248,7 @@ const EXISTS_ARGS = arg.object({ left: arg.rop(), right: arg.rop(), on: arg.vop(
 export const SemiJoin = defineROp({
     kind: 'semi_join',
     args: EXISTS_ARGS,
-    schema: args => args.left.schema,
+    schema: schemaOf('left'),
 })
 export type SemiJoinOp = NodeOf<typeof SemiJoin>
 
@@ -270,7 +256,7 @@ export type SemiJoinOp = NodeOf<typeof SemiJoin>
 export const AntiJoin = defineROp({
     kind: 'anti_join',
     args: EXISTS_ARGS,
-    schema: args => args.left.schema,
+    schema: schemaOf('left'),
 })
 export type AntiJoinOp = NodeOf<typeof AntiJoin>
 

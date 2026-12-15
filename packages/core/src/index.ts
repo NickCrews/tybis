@@ -57,6 +57,57 @@ export {
     type TypecodeReq,
 } from './ir/compilers/base.js'
 export * as ops from './ir/ops/index.js'
+// The `dtype`, `dshape` and `schema` specs of op definitions, with their static types, and the
+// type-level pieces for writing new ones.
+export {
+    typed,
+    withCheck,
+    shapeOf,
+    shapeOfEach,
+    dtypeOf,
+    argOf,
+    schemaArgOf,
+    highestDtypeOf,
+    quotientDtypeOf,
+    widerIntervalOf,
+    intervalOf,
+    schemaOf,
+    exprSchemaOf,
+    extendSchemaOf,
+} from './ir/typefn.js'
+export { highestDataType, quotientDataType } from './ir/datatype.js'
+export { highestDataShape } from './ir/datashape.js'
+export type {
+    TypeFn,
+    Apply,
+    StaticRule,
+    TypeRule,
+    Const,
+    At,
+    Same,
+    Typed,
+    StaticOf,
+    RuleOut,
+    DtypesAt,
+    ShapesAt,
+    ShapesInArrayAt,
+    ArgAt,
+    SchemaAt,
+    RecordsAt,
+    SchemaAndRecordAt,
+    HighestShape,
+    HighestDtype,
+    HighestDtypeOf,
+    QuotientDtypeOf,
+    WiderIntervalOf,
+    IntervalOf,
+    AsSchema,
+    DtypeOfValue,
+    ExprSchema,
+    ExprSchemaOf,
+    ExtendSchemaOf,
+} from './ir/typefn.js'
+export type { NullableColumnOf } from './ir/ops/value.js'
 export {
     REQ,
     SUPPORTS,

@@ -2,7 +2,14 @@ import type * as dt from '../../ir/datatype.js'
 import type { DataType } from '../../ir/datatype.js'
 import { type IVOp } from '../../ir/ir.js'
 import { defaultOps, getOp, type OpSet } from '../../ir/opset.js'
-import { Coalesce, ColRef, Eq, LogicalAnd, type JoinSide } from '../../ir/ops/value.js'
+import {
+    Coalesce,
+    ColRef,
+    Eq,
+    LogicalAnd,
+    type JoinSide,
+    type Nullable,
+} from '../../ir/ops/value.js'
 import type { DtypesComparableTo } from '../value/compare.js'
 import { isComparable } from '../value/compare.js'
 import { someVOp } from '../../ir/walk.js'
@@ -15,8 +22,7 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 /** The joins that take a predicate and keep columns from both sides. */
 export type PairJoinHow = 'inner' | 'left' | 'right' | 'full'
 
-/** `D` with `nullable: true`. */
-export type Nullable<D> = { [P in keyof D]: P extends 'nullable' ? true : D[P] }
+export type { Nullable }
 
 type MaybeNullable<D, B extends boolean> = B extends true ? Nullable<D> : D
 
