@@ -817,6 +817,12 @@ export function max<DT extends DataType, E extends IVExpr<DT>>(
 export function lit<
     JS extends AcceptableJsVal<DT>,
     DT extends dt.IntoDtype | undefined = undefined,
->(value: JS, dtype?: DT): LitExpr<ExplicitOrInferredDtype<JS, NoInfer<DT>>> {
+>(
+    value: JS,
+    dtype?: DT,
+    // `NoInfer`: `JS` and `DT` come from the arguments only. Inferring them also from the type
+    // the result is passed to, eg a `VExpr<any, any>` parameter, which is a union of every
+    // expression class, costs the type checker over 100ms per call.
+): NoInfer<LitExpr<ExplicitOrInferredDtype<JS, DT>>> {
     return wrap(litOp(value, dtype))
 }
