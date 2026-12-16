@@ -15,7 +15,7 @@ import { RawSql } from './ops'
  * @param dshape The expected data shape of the result.
  * @returns A VExpr representing the raw SQL expression.
  */
-export function sql<DT extends DataType, DS extends DataShape>(
+export function sql<const DT extends DataType, DS extends DataShape>(
     rawSql: string,
     dtype: DT,
     dshape: DS,

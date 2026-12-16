@@ -51,6 +51,7 @@ export type IntoDataShape =
     | IVOp<any, any>
     | InferrableJsType
     | IntervalParts
+    | bigint
 
 export type InferDataShape<T extends IntoDataShape> = T extends DataShape
     ? T
@@ -58,7 +59,7 @@ export type InferDataShape<T extends IntoDataShape> = T extends DataShape
       ? DS
       : T extends IVOp<any, infer DS>
         ? DS
-        : T extends InferrableJsType | IntervalParts
+        : T extends InferrableJsType | IntervalParts | bigint
           ? 'scalar'
           : never
 
