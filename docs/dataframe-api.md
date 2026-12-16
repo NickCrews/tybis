@@ -261,6 +261,22 @@ orders.filter(r => r.amount.gt(100))
 orders.filter(r => r.amount.gt(50).and(r.is_paid.eq(true)))
 ```
 
+### `.isIn([...values])`
+
+`expr.isIn(values)` is whether the value equals one of `values`: JS values, which become literals of the
+expression's dtype, or expressions of a comparable dtype. A value of an incomparable dtype is a type error.
+
+```typescript
+orders.filter(r => r.status.isIn(['shipped', 'delivered']))
+orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
+```
+
+It compiles to SQL's `x IN (a, b)` and PRQL's `x | in [a, b]`, with SQL's null semantics: when nothing
+matches and the value or one of `values` is null, the result is null, so both of the filters above drop a row
+whose `status` is null. An empty list is false for every row and compiles to `FALSE`, since `IN ()` is
+invalid in most dialects. Intervals have no `isIn`; see [intervals.md](./intervals.md#equality-and-order).
+`.isIn(relation)` tests membership in a subquery instead; see [Subqueries](#subqueries-asscalar-and-isinrelation).
+
 ## `.sort(keys)`
 
 The plain-object form maps column names to `'asc'`, `'desc'`, or `{ dir, nulls }`; key order is sort priority.

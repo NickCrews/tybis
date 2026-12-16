@@ -389,6 +389,15 @@ export const ANSI_RULES = [
         ops.InSubquery,
         (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(op.args.relation)})`,
     ),
+    // `IN ()` is invalid in most dialects; with no values, in_values is false.
+    sqlKit.on(ops.InValues, (op, c) =>
+        op.args.values.length === 0
+            ? ['FALSE']
+            : f`${c.compile(op.args.operand)} IN (${joinSql(
+                  op.args.values.map(v => c.compile(v)),
+                  ', ',
+              )})`,
+    ),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),
     sqlKit.on(ops.FloatLiteral, op => {

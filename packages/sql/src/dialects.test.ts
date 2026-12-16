@@ -328,6 +328,35 @@ describe('temporal_to_string() — per-dialect functions', () => {
     })
 })
 
+describe('isIn([...values]) in every dialect', () => {
+    const dialects = { duckdbSql, postgresSql, mysqlSql, sqliteSql }
+    const sqlOf = (q: ty.Relation<any, any>) =>
+        Object.fromEntries(Object.entries(dialects).map(([k, d]) => [k, q.compile(d).sql]))
+
+    it('compiles to IN (...)', () => {
+        const q = t.filter(r => r.name.isIn(['ann', 'bo']).and(r.id.isIn([1, 2])))
+        expect(sqlOf(q)).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "users" WHERE ("name" IN ($1, $2)) AND ("id" IN (1, 2))",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE (\`name\` IN (?, ?)) AND (\`id\` IN (1, 2))",
+            "postgresSql": "SELECT * FROM "users" WHERE ("name" IN ($1, $2)) AND ("id" IN (1, 2))",
+            "sqliteSql": "SELECT * FROM "users" WHERE ("name" IN (?, ?)) AND ("id" IN (1, 2))",
+          }
+        `)
+    })
+
+    it('compiles an empty list to FALSE', () => {
+        expect(sqlOf(t.filter(r => r.id.isIn([])))).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "users" WHERE FALSE",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE FALSE",
+            "postgresSql": "SELECT * FROM "users" WHERE FALSE",
+            "sqliteSql": "SELECT * FROM "users" WHERE FALSE",
+          }
+        `)
+    })
+})
+
 describe('Table paths', () => {
     const sch = { id: 'int32' } as const
     it('quotes each part and joins with dots', () => {

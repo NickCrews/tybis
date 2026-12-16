@@ -441,6 +441,49 @@ export const InSubquery = defineVOp({
 export type InSubqueryOp = NodeOf<typeof InSubquery>
 
 // ---------------------------------------------------------------------------
+// Membership in a list of values
+// ---------------------------------------------------------------------------
+
+const isNumeric = (d: DataType) => d.typecode === 'int' || d.typecode === 'float'
+
+/**
+ * Whether `operand` equals one of `values`; SQL's `x IN (a, b, c)`. The values may be any
+ * value ops, usually literals. Each must have the operand's typecode, both must be numeric,
+ * or the value must be a null.
+ *
+ * With SQL's semantics it is null, not false, when nothing matches and the operand or a
+ * value is null. With no values it is false for every row, null operands included: SQL's
+ * `IN ()` is invalid in most dialects, and a filter on a list that may be empty should keep
+ * no rows rather than fail.
+ */
+export const InValues = defineVOp({
+    kind: 'in_values',
+    args: arg.object({ operand: arg.vop(), values: arg.array(arg.vop()) }),
+    dtype: a => {
+        const target = a.operand.dtype
+        // The backend's IN compares intervals with its own equality, not tybis's.
+        if (target.typecode === 'interval') {
+            throw new Error('in_values: intervals are not supported')
+        }
+        for (const v of a.values) {
+            const d = v.dtype
+            const ok =
+                d.typecode === 'null' ||
+                d.typecode === target.typecode ||
+                (isNumeric(d) && isNumeric(target))
+            if (!ok) {
+                throw new Error(
+                    `in_values: cannot compare ${JSON.stringify(target)} to ${JSON.stringify(d)}`,
+                )
+            }
+        }
+        return dt.DTBoolean()
+    },
+    dshape: a => highestDataShape(a.operand.dshape, ...a.values.map(v => v.dshape)),
+})
+export type InValuesOp = NodeOf<typeof InValues>
+
+// ---------------------------------------------------------------------------
 // The core value ops
 // ---------------------------------------------------------------------------
 
@@ -498,6 +541,7 @@ export const CORE_VOPS = opSet(
     DenseRank,
     ScalarSubquery,
     InSubquery,
+    InValues,
 )
 
 /** A node of a core value op: a union to `switch` on by `kind`. */

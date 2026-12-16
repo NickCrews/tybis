@@ -309,6 +309,21 @@ describe('PrqlCompiler — comparison ops', () => {
         `)
     })
 
+    it('isIn([...values])', () => {
+        const q = table.filter(r => r.name.isIn(['a', 'b']).and(r.f64a.isIn([r.f64b.add(1), 2])))
+        expect(toPrql(q)).toMatchInlineSnapshot(`
+          "from data
+          filter ((name | in ["a", "b"])) && ((f64a | in [f64b + 1, 2]))"
+        `)
+    })
+
+    it('isIn([]) of no values', () => {
+        expect(toPrql(table.filter(r => r.f64a.isIn([])))).toMatchInlineSnapshot(`
+          "from data
+          filter (f64a | in [])"
+        `)
+    })
+
     it('gt', () => {
         const q = table.derive(r => ({ is_greater: r.f64a.gt(5) }))
         expect(toPrql(q)).toMatchInlineSnapshot(`

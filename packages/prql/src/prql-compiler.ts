@@ -154,6 +154,12 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Ge, infix('>=')),
     prqlKit.on(ops.Lt, infix('<')),
     prqlKit.on(ops.Le, infix('<=')),
+    // prqlc compiles `in []` to false, as in_values defines it.
+    prqlKit.on(
+        ops.InValues,
+        (op, c) =>
+            `(${c.compile(op.args.operand)} | in [${op.args.values.map(v => c.compile(v)).join(', ')}])`,
+    ),
     prqlKit.on(ops.IsNotNull, (op, c) => `${c.compile(op.args.operand)} != null`),
     prqlKit.on(ops.IsNull, (op, c) => `${c.compile(op.args.operand)} == null`),
 

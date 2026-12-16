@@ -207,6 +207,34 @@ describe('subqueries, run on SQLite', () => {
     })
 })
 
+describe('isIn([...values]), run on SQLite', () => {
+    const items = ty.table('items', { id: 'int64', tag: 'string' })
+    const db = sqliteDb({
+        items: [
+            { id: 1, tag: 'a' },
+            { id: 2, tag: 'b' },
+            { id: 3, tag: null },
+        ],
+    })
+    const ids = (q: ty.Relation<any, any>) => db.run(q.sort({ id: 'asc' })).map(r => r.id)
+
+    it('keeps the rows whose value is in the list', () => {
+        expect(ids(items.filter(r => r.tag.isIn(['a', 'c'])))).toEqual([1])
+        expect(ids(items.filter(r => r.id.isIn([2, 3])))).toEqual([2, 3])
+    })
+
+    it('keeps no rows for an empty list', () => {
+        expect(ids(items.filter(r => r.id.isIn([])))).toEqual([])
+        expect(
+            db.run(items.derive(r => ({ e: r.tag.isIn([]) })).sort({ id: 'asc' })).map(r => r.e),
+        ).toEqual([0, 0, 0])
+    })
+
+    it('is null for a null operand, so .not() drops that row too', () => {
+        expect(ids(items.filter(r => r.tag.isIn(['a']).not()))).toEqual([2])
+    })
+})
+
 describe('window functions, run on SQLite', () => {
     const events = ty.table('events', { id: 'int64', customer_id: 'int64', amount: 'float64' })
     const db = sqliteDb({

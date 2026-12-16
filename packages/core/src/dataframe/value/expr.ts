@@ -264,6 +264,14 @@ type InSubqueryCheck<S extends Schema, DT extends DataType> =
             : { 'isIn(): the subquery column is not comparable to this value': never }
         : { 'isIn() needs a relation with exactly one column': never }
 
+/**
+ * What `isIn([...])` accepts in its list: what `.eq()` does. Intervals have no `isIn`, since
+ * the backend's `IN` compares them with its own equality, not tybis's.
+ */
+type InValuesItem<DT extends DataType> = DT extends dt.DTInterval
+    ? never
+    : cmp.IntoValueComparableTo<DT>
+
 // ---------------------------------------------------------------------------
 // Abstract Expression classes (public-facing API)
 // ---------------------------------------------------------------------------
@@ -344,6 +352,17 @@ export class GenericVExpr<
         return aggregate(ops.Max.make({ operand: this.toOp() }))
     }
     /**
+     * Whether this value equals one of `values`: JS values, which become literals of this
+     * value's dtype, or expressions of a comparable dtype. It compiles to SQL's
+     * `x IN (a, b, c)`, so it is null, not false, when nothing matches and this value or one
+     * of `values` is null. With no values it is false for every row.
+     * @example orders.filter(r => r.status.isIn(['shipped', 'delivered']))
+     * @example orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
+     */
+    isIn<const V extends readonly InValuesItem<DT>[]>(
+        values: V,
+    ): Bool<Shape2<DS, V[number]>, R | 'in_values' | ArgReq<V[number], DT>>
+    /**
      * Whether this value equals a value of `subquery`, a relation with one column of a
      * comparable dtype. It compiles to SQL's `IN (subquery)`, so it is null, not false, when
      * nothing matches and the subquery holds a null, and `.not()` of it then drops the row;
@@ -352,7 +371,16 @@ export class GenericVExpr<
      */
     isIn<Sub extends SubqueryLike>(
         subquery: Sub & InSubqueryCheck<Sub['schema'], DT>,
-    ): Bool<DS, R | 'in_subquery' | ReqOf<Sub>> {
+    ): Bool<DS, R | 'in_subquery' | ReqOf<Sub>>
+    isIn(arg: SubqueryLike | readonly InValuesItem<DT>[]): BooleanExpr {
+        if (Array.isArray(arg)) {
+            const target = this.dtype()
+            const values = (arg as readonly InValuesItem<DT>[]).map(v =>
+                cmp.coerceToComparable(target, v),
+            )
+            return wrap(ops.InValues.make({ operand: this.toOp(), values }))
+        }
+        const subquery = arg as SubqueryLike
         const sch = subquery.schema
         const names = Object.keys(sch)
         if (names.length !== 1) {
