@@ -21,9 +21,11 @@ The dataframe API is a typed front end that builds the IR: its functions check a
 their arguments' types, and leave validation and query rewriting to `ir/`.
 
 That front end is more than syntax sugar. Method chaining is sugar: a free function that built the
-same node would be equivalent. Typed construction is not: schemas, dtypes and requirement tokens
-exist only in the static types the builders compute, never in the nodes. A tree that was not built
-through the front end, such as one read from JSON, has no static schema, and its tokens are `string`.
+same node would be equivalent. Typed construction is not: requirement tokens exist only in the
+static types the builders compute, never in the nodes. Static dtypes, shapes and schemas come from
+the op definitions (see [Static types](#static-types)), so `Add.make(...)` called directly has the
+same static dtype as `a.add(b)`. A tree that was not built in TypeScript, such as one read from
+JSON, has no static schema, and its tokens are `string`.
 New ops should be added as functions first, with a method only where autocomplete on a core type
 is worth it.
 
@@ -62,20 +64,69 @@ An op is declared once:
 export const Add = defineVOp({
     kind: 'add',
     args: arg.object({ left: arg.vop(), right: arg.vop() }),
-    dtype: a => ...,
-    dshape: a => ...,
+    type: a => ({
+        dtype: highestDataType(dtypeOf(a, 'left'), dtypeOf(a, 'right')),
+        dshape: highestDataShape(dshapeOf(a, 'left'), dshapeOf(a, 'right')),
+    }),
     meta: { description: '...' },
 })
-Add.make({ left, right }) // a frozen node; `args` is checked and `dtype` and `dshape` run here, and any throws
+Add.make({ left, right }) // a frozen node; `args` is checked and `type` runs here, and any throws
 ```
 
-`dtype` and `dshape` are each a constant or a function of the args, eg `dtype: DTBoolean()`.
-`args` is a schema for the args, and the args type of `make`, the `dtype` and `dshape` functions and
+`type` is a function from the args to the node's dtype and shape. Instead of `type`, an op can give
+`dtype` and `dshape`, each a constant, a function of the args, or a rule from
+[`typefn.ts`](../packages/core/src/ir/typefn.ts), eg `dtype: DTBoolean()`.
+`args` is a schema for the args, and the args type of `make`, of these functions and of
 `NodeOf` is inferred from it. `defineROp` is the same for relational ops, with `schema`, a constant or
-a function of the args, in place of `dtype` and `dshape`. `meta` holds a description
+a function of the args, in place of `type`. `meta` holds a description
 and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
 Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. Meta stays on the definition,
 not on nodes. `NodeOf<typeof Add>` is the node type, with typed `args`.
+
+### Static types
+
+A node's static dtype, shape or schema follows from the static types of its args. Each op's rule
+for it is written once, in its definition, in one of two forms.
+
+**A `type` or `schema` function.** TypeScript makes the arrow generic in its args, bounded by the
+args schema, so its return type is a function of the args' types. Reading `a.left.dtype` would give
+the bound, `DataType`; the helpers in [`argtypes.ts`](../packages/core/src/ir/argtypes.ts) (`dtypeOf`,
+`dshapeOf`, `schemaOf`, `argOf`, `exprsSchema`, `extendSchema`) keep the arg's own type. Functions
+such as `highestDataType` and `quotientDataType` give precise types too. The type for given args
+is `ReturnType<typeof Add.type<{ left: IVOp<DTInt<32>>; right: IVOp<DTFloat<64>> }>>`, which is how
+the dataframe builders type `add()`. `Add.make` is typed with the wide dtype and shape, since
+TypeScript keeps a function's type parameter only when the function is passed as an argument;
+`makerOf(Add, Add.type)` (`rmakerOf` for relational ops) gives a constructor typed by `type`, which
+`ops` exports as `add`. This is the form for third-party ops:
+[`thirdparty-op.test.ts`](../packages/core/src/thirdparty-op.test.ts) defines one from the public
+exports.
+
+A function returning a type computed by a deep conditional type, such as `QuotientDataType`,
+should keep its declared bound simple, as `AsNumeric<...>` does for `quotientDataType`: checking a
+wrapped result (eg `{ ...dtype, nullable: true }`) against `DataType` otherwise expands every branch
+of the conditional, which can triple the typecheck time of a package.
+
+**A constant or a rule.** A constant spec gives its own type and a plain function gives its
+return type. The rules in [`typefn.ts`](../packages/core/src/ir/typefn.ts), eg
+`highestDtypeOf('left', 'right')`, `shapeOf('operand')` or `exprSchemaOf('keys', 'aggs')`, are
+runtime functions that also carry a type-level function of the args, so `make` itself gives a
+precise type. A rule that needs a check its arg schema cannot express takes it as a last argument,
+or through `withCheck`.
+
+A rule has two parts: a selector, which reads the op's inputs from the type of its args (eg the
+dtypes of `left` and `right`, as a union), and a core, a type-level function of those inputs (eg
+`HighestDtypeOf`). `make` applies both. A definition exposes its rules in the type-only member
+`~rules`, and the dataframe builders apply an op's core to the inputs they already hold, eg
+`RuleOut<typeof ops.Eq, 'dshape', DS | InferDataShape<O>>`.
+
+A few builders state a type directly where the op's rule only passes one through, so the type
+can pick an expression class or keep `Relation` covariant: `filter`, `sort`, `take`, `semiJoin`
+and `antiJoin` keep `S`, and date shifts and `.over()` keep the operand's dtype. A shape not known
+statically, `DataShape`, counts as columnar, as in `HighestDataShape`.
+[`dataframe/rules.test.ts`](../packages/core/src/dataframe/rules.test.ts) checks that each builder's
+result has the type of the node its op makes, and
+[`ir/typefn.test.ts`](../packages/core/src/ir/typefn.test.ts) that each rule's static type matches
+what it computes at runtime.
 
 Some checks need the definitions of a node's children, eg `Window` checks that its function is an
 aggregate or a ranking op. A node holds only its kind, so `make(args, ops?)` looks the kind up in an

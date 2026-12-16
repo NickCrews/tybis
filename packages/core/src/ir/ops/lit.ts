@@ -2,6 +2,7 @@ import { inferDtypeFromJs, type DataType, type InferrableJsType } from '../datat
 import * as dt from '../datatype.js'
 import { defineVOp, type IVOp, type NodeOf } from '../ir.js'
 import * as arg from '../args.js'
+import { argOf } from '../typefn.js'
 
 // ---------------------------------------------------------------------------
 // Literals
@@ -22,7 +23,7 @@ function ensureIntLiteralValue(value: IntoIntLiteralValue): number {
 export const IntLiteral = defineVOp({
     kind: 'int_literal',
     args: arg.object({ value: arg.int(), dtype: arg.dtype('int') }),
-    dtype: a => a.dtype,
+    dtype: argOf('dtype'),
     dshape: 'scalar',
 })
 export type IntLiteralOp = NodeOf<typeof IntLiteral>
@@ -49,7 +50,7 @@ const isNumber = (v: unknown): v is number => typeof v === 'number'
 export const FloatLiteral = defineVOp({
     kind: 'float_literal',
     args: arg.object({ value: arg.custom(isNumber, 'a number'), dtype: arg.dtype('float') }),
-    dtype: a => a.dtype,
+    dtype: argOf('dtype'),
     dshape: 'scalar',
 })
 export type FloatLiteralOp = NodeOf<typeof FloatLiteral>
@@ -297,15 +298,14 @@ export const IntervalLiteral = defineVOp({
         micros: arg.int(),
         dtype: arg.dtype('interval'),
     }),
-    dtype: a => {
+    dtype: argOf('dtype', (a: dt.IntervalValue & { dtype: dt.DTInterval }) => {
         checkIntervalValue(a)
         if (!intervalFits(a, a.dtype.fields)) {
             throw new Error(
                 `Interval {months: ${a.months}, days: ${a.days}, micros: ${a.micros}} does not fit fields '${a.dtype.fields}'`,
             )
         }
-        return a.dtype
-    },
+    }),
     dshape: 'scalar',
 })
 export type IntervalLiteralOp = NodeOf<typeof IntervalLiteral>

@@ -1,5 +1,6 @@
 import { type DataType } from '../../ir/datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from '../../ir/schema.js'
+import type { AsSchema, RuleOut, StaticRule } from '../../ir/typefn.js'
 import type { IROp } from '../../ir/ir.js'
 import {
     AntiJoin,
@@ -25,7 +26,6 @@ import {
     type JoinKey,
     type JoinSchema,
     type KeysOf,
-    type Nullable,
     type PairJoinHow,
     type SuffixClash,
 } from './join.js'
@@ -88,51 +88,54 @@ function buildCols<S extends Schema>(sch: S, side?: JoinSide): Cols<S> {
 // Schema-shape helpers
 // ---------------------------------------------------------------------------
 
-// Forces TS to display a computed type as a flat object literal in IDE hovers,
-// rather than the raw `A & B` / `Omit<...> & { ... }` expression.
-type Prettify<T> = { [K in keyof T]: T[K] } & {}
-
-type AggResultSchema<A extends Record<string, IVExpr<any, 'scalar'>>> = {
-    [K in keyof A]: A[K] extends IVExpr<infer T, 'scalar'> ? T : never
-}
-
 // Maps each aggregation name that collides with a group key to an error message,
 // which then appears in the type error for that property.
 type NoKeyCollisions<A, KS extends Schema> = {
     [K in keyof A & keyof KS & string]: `Aggregation '${K}' has the same name as a group key`
 }
 
-type DeriveSchema<S extends Schema, D extends Record<string, IVExpr<any, any>>> = Prettify<
-    Omit<S, keyof D> & {
-        [K in keyof D]: D[K] extends IVExpr<infer T, any> ? T : never
-    }
->
-
 type SelectInput<S extends Schema, D> = {
     [K in keyof D]: K extends keyof S ? IVExpr<any, any> | boolean : IVExpr<any, any>
 }
 
+/** The schema op `D`'s rule gives for the inputs `In`. */
+type SchemaBy<
+    D extends { readonly '~rules'?: { readonly schema: StaticRule<Schema> } },
+    In,
+> = RuleOut<D, 'schema', In>
+
 /**
- * The schema of a select-style mapping: the dtype of each expression, and the dtype in `S` of
- * each kept column.
+ * The values of a select-style mapping, as the `Select` rule reads them: each expression, and
+ * the dtype in `S` of each kept column.
  */
 // Kept columns come from `Pick<S, ...>`, not `K extends keyof S ? S[K] : never`, so that
 // TypeScript can verify that `Relation` is covariant in `S`.
-type SelectSchema<S extends Schema, D> = Prettify<
-    {
-        [K in keyof D as D[K] extends IVExpr<any, any> ? K : never]: D[K] extends IVExpr<
-            infer T,
-            any
-        >
-            ? T
-            : never
-    } & Pick<S, KeptKeys<D> & keyof S>
->
+type SelectValues<S extends Schema, D> = {
+    [K in keyof D as D[K] extends IVExpr<any, any> ? K : never]: D[K]
+} & Pick<S, KeptKeys<D> & keyof S>
 
 /** The keys of a select-style mapping that keep an existing column: those set to `true`. */
 type KeptKeys<D> = {
     [K in keyof D]: D[K] extends false ? never : D[K] extends boolean ? K : never
 }[keyof D]
+
+/** A value op with the dtype and shape of `V`, a dtype or an expression. */
+type OpOfValue<V> = V extends DataType
+    ? IVOp<V>
+    : V extends IVExpr<infer D, infer DS>
+      ? IVOp<D, DS>
+      : IVOp
+/** The value ops of a record of dtypes and expressions. */
+type OpsOf<V> = { [K in keyof V]: OpOfValue<V[K]> }
+
+/** The schema of a select-style mapping. */
+type SelectSchema<S extends Schema, D> = AsSchema<
+    ReturnType<typeof Select.schema<{ source: IROp<S>; exprs: OpsOf<SelectValues<S, D>> }>>
+>
+/** The schema of `S` with the columns of `D` added. */
+type DeriveSchema<S extends Schema, D> = AsSchema<
+    ReturnType<typeof Derive.schema<{ source: IROp<S>; exprs: OpsOf<D> }>>
+>
 
 /** The `dtype:*` tokens of every column of `S`. */
 export type SchemaReq<S extends Schema> = { [K in keyof S]: DtReq<S[K]> }[keyof S]
@@ -154,8 +157,7 @@ type OneColumnCheck<S extends Schema> =
         : { 'asScalar() needs a relation with exactly one column': never }
 
 /** The dtype of a one-column relation used as a value: nullable, since there may be no row. */
-type ScalarDtype<S extends Schema> =
-    Nullable<S[keyof S]> extends infer D extends DataType ? D : DataType
+type ScalarDtype<S extends Schema> = RuleOut<typeof ScalarSubquery, 'dtype', S>
 
 /** The `on` argument of a join: a predicate over both sides, or shared key column names. */
 type JoinOn<L extends Schema, R extends Schema> =
@@ -329,7 +331,7 @@ export class Relation<out S extends Schema = Schema, out R extends string = stri
      */
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: A | ((r: Cols<S>) => A),
-    ): Relation<Prettify<AggResultSchema<A>>, R | 'group' | ReqOfRecord<A>> {
+    ): Relation<SchemaBy<typeof Group, A>, R | 'group' | ReqOfRecord<A>> {
         return new GroupedRelation<S, {}, R>(this, {}, {}).agg(input as any) as any
     }
 
@@ -662,13 +664,13 @@ export class GroupedRelation<S extends Schema, KS extends Schema, R extends stri
      */
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: A & NoKeyCollisions<A, KS>,
-    ): Relation<Prettify<KS & AggResultSchema<A>>, R | 'group' | ReqOfRecord<A>>
+    ): Relation<SchemaBy<typeof Group, KS & A>, R | 'group' | ReqOfRecord<A>>
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: (r: Cols<S>) => A & NoKeyCollisions<A, KS>,
-    ): Relation<Prettify<KS & AggResultSchema<A>>, R | 'group' | ReqOfRecord<A>>
+    ): Relation<SchemaBy<typeof Group, KS & A>, R | 'group' | ReqOfRecord<A>>
     agg<A extends Record<string, IVExpr<any, 'scalar'>>>(
         input: A | ((r: Cols<S>) => A),
-    ): Relation<Prettify<KS & AggResultSchema<A>>, R | 'group' | ReqOfRecord<A>> {
+    ): Relation<SchemaBy<typeof Group, KS & A>, R | 'group' | ReqOfRecord<A>> {
         const aggregations = typeof input === 'function' ? input(this._source.cols) : input
 
         for (const [key, expr] of Object.entries(aggregations)) {
