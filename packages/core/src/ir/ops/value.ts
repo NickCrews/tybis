@@ -86,6 +86,20 @@ export type CountStarOp = NodeOf<typeof CountStar>
 export const Count = aggregate('count', dt.DTInt(64))
 export type CountOp = NodeOf<typeof Count>
 
+/**
+ * Counts the distinct non-null values of `operand`, like SQL's COUNT(DISTINCT x).
+ *
+ * Intervals are rejected: Postgres and DuckDB find 1 month and 30 days the same value under
+ * DISTINCT, while `eq` finds them different (see `Eq`).
+ */
+export const CountDistinct = aggregate('count_distinct', a => {
+    if (a.operand.dtype.typecode === 'interval') {
+        throw new Error('count_distinct: intervals have no distinctness that agrees with eq')
+    }
+    return dt.DTInt(64)
+})
+export type CountDistinctOp = NodeOf<typeof CountDistinct>
+
 // ---------------------------------------------------------------------------
 // Comparison ops
 // ---------------------------------------------------------------------------
@@ -461,6 +475,7 @@ export const CORE_VOPS = opSet(
     IsNull,
     CountStar,
     Count,
+    CountDistinct,
     Eq,
     Gt,
     Ge,

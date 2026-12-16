@@ -125,6 +125,17 @@ describe('VOp output - column ref / count / raw_sql', () => {
       ]
     `)
     })
+    it('countDistinct(expr)', () => {
+        expect(compileVal(t.cols.s.countDistinct())).toMatchInlineSnapshot(`
+          [
+            "COUNT(DISTINCT ",
+            [
+              ""s"",
+            ],
+            ")",
+          ]
+        `)
+    })
     it('raw_sql passthrough', () => {
         const e = sqlExpr('my_udf(col)', ty.dtype('string'), 'columnar')
         expect(compileVal(e)).toMatchInlineSnapshot(`

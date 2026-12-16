@@ -410,6 +410,7 @@ export const ANSI_RULES = [
     sqlKit.on(ops.IsNotNull, (op, c) => f`${c.compile(op.args.operand)} IS NOT NULL`),
     sqlKit.on(ops.CountStar, () => ['COUNT(*)']),
     sqlKit.on(ops.Count, (op, c) => f`COUNT(${c.compile(op.args.operand)})`),
+    sqlKit.on(ops.CountDistinct, (op, c) => f`COUNT(DISTINCT ${c.compile(op.args.operand)})`),
     sqlKit.on(RawSql, op => [op.args.rawSql]),
 
     sqlKit.on(ops.Eq, (op, c) => infix(c, op, '=')),

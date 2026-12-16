@@ -200,8 +200,8 @@ which DuckDB, SQLite and Postgres accept. Parameters keep their order.
 
 ### Where the window spec lives
 
-On the expression: `aggregate.over({ groupBy, sortBy })`. Aggregate methods (`count`, `sum`, `mean`,
-`min`, `max`) return an `AggregateExpr<DT>`, which is a `VExpr<DT, 'scalar'>` with an `over()` method.
+On the expression: `aggregate.over({ groupBy, sortBy })`. Aggregate methods (`count`, `countDistinct`,
+`sum`, `mean`, `min`, `max`) return an `AggregateExpr<DT>`, which is a `VExpr<DT, 'scalar'>` with an `over()` method.
 An expression built from an aggregate is a plain `VExpr`, so `r.amount.sum().add(1).over()` and
 `r.amount.add(1).over()` are type errors (`Property 'over' does not exist on type 'NumericExpr<...>'`).
 
@@ -279,6 +279,8 @@ PRQL's default differs (a sorted window covers the whole group), so the PRQL com
 **SQL.** `<func> OVER (PARTITION BY ... ORDER BY ...)`. Level boundaries: a filter after a derive that
 computes a window starts a new level (otherwise the WHERE would shrink the window's rows); a window
 derived after `take()` starts a new level (the window must see only the taken rows).
+`countDistinct()` under a window compiles to `COUNT(DISTINCT x) OVER (...)` on DuckDB; Postgres, MySQL and
+SQLite do not allow `DISTINCT` in a window function, so their compilers throw.
 
 **PRQL.** Each windowed derivation is its own step,
 `group {<group>} (sort {<sort>} | window range:..0 (derive {name = <func>}))`, with `group`, `sort`

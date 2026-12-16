@@ -5,6 +5,7 @@ export {
     IsNull,
     CountStar,
     Count,
+    CountDistinct,
     Eq,
     Gt,
     Ge,

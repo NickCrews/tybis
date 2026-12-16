@@ -39,15 +39,16 @@ describe('aggregate.over()', () => {
         })
     })
 
-    it('is available on count(), min, max, sum and mean', () => {
+    it('is available on count(), countDistinct(), min, max, sum and mean', () => {
         const kinds = [
             ty.count(),
+            orders.cols.customer_id.countDistinct(),
             orders.cols.amount.min(),
             orders.cols.amount.max(),
             orders.cols.amount.sum(),
             orders.cols.amount.mean(),
         ].map(a => (a.over().toOp().args['func'] as ty.Node).kind)
-        expect(kinds).toEqual(['count_star', 'min', 'max', 'sum', 'mean'])
+        expect(kinds).toEqual(['count_star', 'count_distinct', 'min', 'max', 'sum', 'mean'])
     })
 
     it('is not available on a non-aggregate', () => {

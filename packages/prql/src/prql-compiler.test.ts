@@ -82,6 +82,11 @@ describe('PrqlCompiler value ops', () => {
             expect(compile(ty.count(t.cols.s))).toBe('count s')
         })
 
+        it('countDistinct(expr) compiles to "count_distinct <expr>"', () => {
+            const t = ty.table('t', { s: 'string' })
+            expect(compile(ty.countDistinct(t.cols.s))).toBe('count_distinct s')
+        })
+
         it('sql() compiles to a PRQL s-string', () => {
             const e = sql('my_udf(col)', { typecode: 'string', nullable: true }, 'columnar')
             expect(compile(e)).toBe('s"my_udf(col)"')

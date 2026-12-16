@@ -297,9 +297,17 @@ orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
 
 ## Aggregate functions
 
-`count`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `SUM`, `AVG`, `MIN` and `MAX`.
+`count`, `countDistinct`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `COUNT(DISTINCT ...)`,
+`SUM`, `AVG`, `MIN` and `MAX`.
 Each is both a function and a method: `ty.sum(r.amount)` is `r.amount.sum()`.
-`ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`.
+`ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`;
+`ty.countDistinct(expr)` counts its distinct non-null values and returns an int64.
+
+```typescript
+orders.groupBy({ region: true }).agg(r => ({ customers: r.customer_id.countDistinct() }))
+```
+
+`countDistinct` rejects intervals: SQL's `DISTINCT` finds 1 month and 30 days equal, while `eq` does not.
 
 An aggregate is allowed only in `agg()`, unless it has a window (`.over()`, below).
 

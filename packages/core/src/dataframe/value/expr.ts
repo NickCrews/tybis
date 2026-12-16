@@ -337,6 +337,12 @@ export class GenericVExpr<
     count(): AggregateExpr<dt.DTInt<64>, R | 'count' | DtReq<dt.DTInt>> {
         return aggregate(ops.Count.make({ operand: this.toOp() }))
     }
+    /** The number of distinct non-null values, like SQL's COUNT(DISTINCT x). Not for intervals. */
+    countDistinct(
+        this: IVExpr<cmp.OrderableDataType>,
+    ): AggregateExpr<dt.DTInt<64>, R | 'count_distinct' | DtReq<dt.DTInt>> {
+        return aggregate(ops.CountDistinct.make({ operand: this.toOp() }))
+    }
     min(this: IVExpr<cmp.OrderableDataType>): AggregateExpr<DT, R | 'min'> {
         return aggregate(ops.Min.make({ operand: this.toOp() }))
     }
@@ -761,6 +767,18 @@ export function count<E extends IVExpr>(expr: E): Int64Scalar<'count' | ReqOf<E>
 export function count(expr?: IVExpr): Int64Scalar<string> {
     if (expr === undefined) return aggregate(ops.CountStar.make({}))
     return aggregate(ops.Count.make({ operand: expr.toOp() }))
+}
+
+/**
+ * Counts the distinct non-null values of an expression, analogous to SQL's COUNT(DISTINCT x).
+ * Equivalent to `expr.countDistinct()`. Returns an int64 scalar expression. Intervals are
+ * rejected, since SQL's DISTINCT finds 1 month and 30 days equal and `eq` does not.
+ * @example orders.groupBy({ region: true }).agg(r => ({ customers: ty.countDistinct(r.customer_id) }))
+ */
+export function countDistinct<E extends IVExpr<cmp.OrderableDataType>>(
+    expr: E,
+): Int64Scalar<'count_distinct' | ReqOf<E>> {
+    return aggregate(ops.CountDistinct.make({ operand: expr.toOp() }))
 }
 
 /**
