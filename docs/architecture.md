@@ -64,40 +64,60 @@ An op is declared once:
 export const Add = defineVOp({
     kind: 'add',
     args: arg.object({ left: arg.vop(), right: arg.vop() }),
-    dtype: highestDtypeOf('left', 'right'),
-    dshape: shapeOf('left', 'right'),
+    type: a => ({
+        dtype: highestDataType(dtypeOf(a, 'left'), dtypeOf(a, 'right')),
+        dshape: highestDataShape(dshapeOf(a, 'left'), dshapeOf(a, 'right')),
+    }),
     meta: { description: '...' },
 })
-Add.make({ left, right }) // a frozen node; `args` is checked and `dtype` and `dshape` run here, and any throws
+Add.make({ left, right }) // a frozen node; `args` is checked and `type` runs here, and any throws
 ```
 
-`dtype` and `dshape` are each a constant, a function of the args, or a rule from
+`type` is a function from the args to the node's dtype and shape. Instead of `type`, an op can give
+`dtype` and `dshape`, each a constant, a function of the args, or a rule from
 [`typefn.ts`](../packages/core/src/ir/typefn.ts), eg `dtype: DTBoolean()`.
-`args` is a schema for the args, and the args type of `make`, the `dtype` and `dshape` functions and
+`args` is a schema for the args, and the args type of `make`, of these functions and of
 `NodeOf` is inferred from it. `defineROp` is the same for relational ops, with `schema`, a constant or
-a function of the args, in place of `dtype` and `dshape`. `meta` holds a description
+a function of the args, in place of `type`. `meta` holds a description
 and the flags `aggregate` (valid in `agg()` or under a window) and `ranking` (valid only under a window).
 Its type is kept literal, so `Sum.meta.aggregate` is `true` in the type. Meta stays on the definition,
 not on nodes. `NodeOf<typeof Add>` is the node type, with typed `args`.
 
 ### Static types
 
-`make` returns a node whose static dtype, shape or schema follows from the static types of its
-args. A constant spec gives its own type and a plain function gives its return type. The rules
-in [`typefn.ts`](../packages/core/src/ir/typefn.ts), eg `highestDtypeOf('left', 'right')`,
-`shapeOf('operand')` or `extendSchemaOf('source', 'exprs')`, are runtime functions that also
-carry a type-level function of the args, so `Add.make({ left: int32, right: float64 })` is
-statically a float64. A rule that needs a check its arg schema cannot express takes it as a
-last argument, or through `withCheck`.
+A node's static dtype, shape or schema follows from the static types of its args. Each op's rule
+for it is written once, in its definition, in one of two forms.
+
+**A `type` or `schema` function.** TypeScript makes the arrow generic in its args, bounded by the
+args schema, so its return type is a function of the args' types. Reading `a.left.dtype` would give
+the bound, `DataType`; the helpers in [`argtypes.ts`](../packages/core/src/ir/argtypes.ts) (`dtypeOf`,
+`dshapeOf`, `schemaOf`, `argOf`, `exprsSchema`, `extendSchema`) keep the arg's own type. Functions
+such as `highestDataType` and `quotientDataType` give precise types too. The type for given args
+is `ReturnType<typeof Add.type<{ left: IVOp<DTInt<32>>; right: IVOp<DTFloat<64>> }>>`, which is how
+the dataframe builders type `add()`. `Add.make` is typed with the wide dtype and shape, since
+TypeScript keeps a function's type parameter only when the function is passed as an argument;
+`makerOf(Add, Add.type)` (`rmakerOf` for relational ops) gives a constructor typed by `type`, which
+`ops` exports as `add`. This is the form for third-party ops:
+[`thirdparty-op.test.ts`](../packages/core/src/thirdparty-op.test.ts) defines one from the public
+exports.
+
+A function returning a type computed by a deep conditional type, such as `QuotientDataType`,
+should keep its declared bound simple, as `AsNumeric<...>` does for `quotientDataType`: checking a
+wrapped result (eg `{ ...dtype, nullable: true }`) against `DataType` otherwise expands every branch
+of the conditional, which can triple the typecheck time of a package.
+
+**A constant or a rule.** A constant spec gives its own type and a plain function gives its
+return type. The rules in [`typefn.ts`](../packages/core/src/ir/typefn.ts), eg
+`highestDtypeOf('left', 'right')`, `shapeOf('operand')` or `exprSchemaOf('keys', 'aggs')`, are
+runtime functions that also carry a type-level function of the args, so `make` itself gives a
+precise type. A rule that needs a check its arg schema cannot express takes it as a last argument,
+or through `withCheck`.
 
 A rule has two parts: a selector, which reads the op's inputs from the type of its args (eg the
 dtypes of `left` and `right`, as a union), and a core, a type-level function of those inputs (eg
 `HighestDtypeOf`). `make` applies both. A definition exposes its rules in the type-only member
-`~rules`, and the dataframe builders apply an op's core to the inputs they already hold:
-`add()` returns a `NumericExpr<RuleOut<typeof ops.Add, 'dtype', DT | ValueDtype<O>>, ...>`, so
-each op's rule is written once, in its definition. Builders don't build an args type and apply
-the whole rule to it: TypeScript compares expression and relation types often, and those larger
-types cost the `sql` package's typecheck about twice the instantiations.
+`~rules`, and the dataframe builders apply an op's core to the inputs they already hold, eg
+`RuleOut<typeof ops.Eq, 'dshape', DS | InferDataShape<O>>`.
 
 A few builders state a type directly where the op's rule only passes one through, so the type
 can pick an expression class or keep `Relation` covariant: `filter`, `sort`, `take`, `semiJoin`

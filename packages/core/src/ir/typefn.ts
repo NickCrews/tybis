@@ -33,6 +33,10 @@
  *
  * A constant, such as `dtype: dt.DTBoolean()`, needs no helper: its own type is the static type. A
  * plain function also works, but its static type is only its declared return type.
+ *
+ * The other way to give an op exact types is a `type` function read through the helpers in
+ * `argtypes.ts`, which needs no type-level rule; see `defineVOp`. The core `Add`, `Div`,
+ * `Sum`, `ColRef`, `Select` and `Derive` are written that way.
  */
 import * as dt from './datatype.js'
 import type { DataType } from './datatype.js'
@@ -171,6 +175,9 @@ declare const STATIC: unique symbol
  * static type of a `dtype`, `dshape` or `schema` spec.
  */
 export type Typed<Fn, F extends StaticRule<unknown>> = Fn & { readonly [STATIC]: F }
+
+/** A function made by {@link typed} or a helper here, which carries its static rule. */
+export type AnyTyped = { readonly [STATIC]: StaticRule<unknown> }
 
 /**
  * Tag the runtime function `fn` with the static rule `F`, for an output type that none of the

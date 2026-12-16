@@ -3,7 +3,7 @@ import * as dt from '../../ir/datatype.js'
 import type { DataShape } from '../../ir/datashape.js'
 import type { RuleOut, StaticRule } from '../../ir/typefn.js'
 import * as ops from '../../ir/ops/value.js'
-import type { IVOp } from '../../ir/ir.js'
+import type { IVOp, VType } from '../../ir/ir.js'
 import {
     IVExpr,
     isVExpr,
@@ -425,6 +425,30 @@ type Arith<
     R | D['kind'] | ArgReq<O, ValueDtype<O>> | DtReq<NumericDtypeBy<D, DT | ValueDtype<O>>>
 >
 
+/** A value op with the dtype and shape of `O`, a number or an expression. */
+type OpOf<O extends NumArg> = IVOp<
+    Extract<ValueDtype<O>, DataType>,
+    Extract<InferDataShape<O>, DataShape>
+>
+/** The args of a binary op on a value of dtype `DT` and shape `DS`, and `O`. */
+type BinArgs<DT extends DataType, DS extends DataShape, O extends NumArg> = {
+    left: IVOp<DT, DS>
+    right: OpOf<O>
+}
+/** The expression of arithmetic op `K` whose node has the dtype and shape `T`. */
+type ArithOf<K extends string, T extends VType, R extends string, O extends NumArg> = NumericExpr<
+    Extract<T['dtype'], dt.NumericDataType>,
+    T['dshape'],
+    R | K | ArgReq<O, ValueDtype<O>> | DtReq<Extract<T['dtype'], dt.NumericDataType>>
+>
+type AddType<DT extends DataType, DS extends DataShape, O extends NumArg> = ReturnType<
+    typeof ops.Add.type<BinArgs<DT, DS, O>>
+>
+type DivType<DT extends DataType, DS extends DataShape, O extends NumArg> = ReturnType<
+    typeof ops.Div.type<BinArgs<DT, DS, O>>
+>
+type SumDtype<DT extends DataType> = ReturnType<typeof ops.Sum.type<{ operand: IVOp<DT> }>>['dtype']
+
 /** {@link DtypeBy} for an op whose dtype is numeric. */
 type NumericDtypeBy<D extends ValueOpDef, In> = Extract<DtypeBy<D, In>, dt.NumericDataType>
 
@@ -433,7 +457,7 @@ export class NumericExpr<
     DS extends DataShape = DataShape,
     R extends string = string,
 > extends GenericVExpr<DT, DS, R> {
-    add<O extends NumArg>(other: O): Arith<typeof ops.Add, DT, DS, R, O> {
+    add<O extends NumArg>(other: O): ArithOf<'add', AddType<DT, DS, O>, R, O> {
         return wrap(ops.Add.make({ left: this.toOp(), right: toOpValue(other) }))
     }
     sub<O extends NumArg>(other: O): Arith<typeof ops.Sub, DT, DS, R, O> {
@@ -443,10 +467,10 @@ export class NumericExpr<
         return wrap(ops.Mul.make({ left: this.toOp(), right: toOpValue(other) }))
     }
     /** `this / other`. Ints divide to a float64, never truncating. */
-    div<O extends NumArg>(other: O): Arith<typeof ops.Div, DT, DS, R, O> {
+    div<O extends NumArg>(other: O): ArithOf<'div', DivType<DT, DS, O>, R, O> {
         return wrap(ops.Div.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    sum(): AggregateExpr<DtypeBy<typeof ops.Sum, DT>, R | 'sum'> {
+    sum(): AggregateExpr<SumDtype<DT>, R | 'sum'> {
         return aggregate(ops.Sum.make({ operand: this.toOp() }))
     }
     mean(): AggregateExpr<DtypeBy<typeof ops.Mean, DT>, R | 'mean' | DtReq<dt.DTFloat>> {
@@ -808,7 +832,7 @@ export function count(expr?: IVExpr): Int64Scalar<string> {
  */
 export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): AggregateExpr<DtypeBy<typeof ops.Sum, DT>, 'sum' | ReqOf<E>> {
+): AggregateExpr<SumDtype<DT>, 'sum' | ReqOf<E>> {
     return aggregate(ops.Sum.make({ operand: expr.toOp() }))
 }
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { expectTypeOf } from 'expect-type'
 import * as ty from '../index.js'
 import * as ops from '../ir/ops/value.js'
-import { Derive, Group, Select } from '../ir/ops/relation.js'
+import { derive, Group, select } from '../ir/ops/relation.js'
 import type { IROp } from '../ir/ir.js'
 
 const t = ty.table('t', { i: 'int32', f: 'float64', s: 'string', n: 'int64' })
@@ -16,7 +16,7 @@ const tOp = t._op as IROp<typeof t.schema>
 describe('value builders agree with their ops', () => {
     it('add', () => {
         const e = r.i.add(r.f)
-        const op = ops.Add.make({ left: r.i.toOp(), right: r.f.toOp() })
+        const op = ops.add({ left: r.i.toOp(), right: r.f.toOp() })
         expectTypeOf(e.toOp().dtype).toEqualTypeOf(op.dtype)
         expectTypeOf(e.toOp().dshape).toEqualTypeOf(op.dshape)
         expect(e.toOp().dtype).toEqual(op.dtype)
@@ -32,7 +32,7 @@ describe('value builders agree with their ops', () => {
 
     it('div', () => {
         const e = r.i.div(r.n)
-        const op = ops.Div.make({ left: r.i.toOp(), right: r.n.toOp() })
+        const op = ops.div({ left: r.i.toOp(), right: r.n.toOp() })
         expectTypeOf(e.toOp().dtype).toEqualTypeOf(op.dtype)
         expect(e.toOp().dtype).toEqual(op.dtype)
     })
@@ -46,7 +46,7 @@ describe('value builders agree with their ops', () => {
 
     it('sum', () => {
         const e = r.i.sum()
-        const op = ops.Sum.make({ operand: r.i.toOp() })
+        const op = ops.sum({ operand: r.i.toOp() })
         expectTypeOf(e.toOp().dtype).toEqualTypeOf(op.dtype)
         expectTypeOf(e.toOp().dshape).toEqualTypeOf(op.dshape)
         expect(e.toOp().dtype).toEqual(op.dtype)
@@ -64,7 +64,7 @@ describe('value builders agree with their ops', () => {
 describe('relation builders agree with their ops', () => {
     it('derive', () => {
         const rel = t.derive({ s: r.i, g: r.f.add(1) })
-        const op = Derive.make({
+        const op = derive({
             source: tOp,
             exprs: { s: r.i.toOp(), g: r.f.add(1).toOp() },
         })
@@ -74,7 +74,7 @@ describe('relation builders agree with their ops', () => {
 
     it('select', () => {
         const rel = t.select({ x: r.i, f: true })
-        const op = Select.make({ source: tOp, exprs: { x: r.i.toOp(), f: r.f.toOp() } })
+        const op = select({ source: tOp, exprs: { x: r.i.toOp(), f: r.f.toOp() } })
         expectTypeOf(rel.schema).toEqualTypeOf(op.schema)
         expect(rel.schema).toEqual(op.schema)
     })

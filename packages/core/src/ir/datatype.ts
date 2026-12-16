@@ -393,36 +393,55 @@ type MatchesIgnoringNullable<E, T> = E extends unknown
         ? true
         : false
     : never
-type AnyIs<DTs extends DataType[], T> =
-    true extends MatchesIgnoringNullable<DTs[number], T> ? true : false
+type AnyIs<U, T> = true extends MatchesIgnoringNullable<U, T> ? true : false
 
+/**
+ * The widest numeric dtype of `DTs`, eg `[DTInt<32>, DTFloat<64>]` gives `DTFloat<64>`. An input
+ * typed only as `DataType` could be any numeric dtype, so it gives `NumericDataType`.
+ */
 export type HighestDataType<DTs extends DataType[]> = DTs extends []
     ? never
-    : AnyIs<DTs, { typecode: 'float'; size: 64 }> extends true
+    : HighestOf<DTs[number]>
+
+/**
+ * {@link HighestDataType} of the union `U` of dtypes. It is its own alias so that a declaration
+ * file names it, eg `HighestOf<DtypeAt<X, 'left'> | DtypeAt<X, 'right'>>`, rather than spelling
+ * out every branch.
+ */
+export type HighestOf<U> = DataType extends U
+    ? NumericDataType
+    : AnyIs<U, { typecode: 'float'; size: 64 }> extends true
       ? DTFloat<64>
-      : AnyIs<DTs, { typecode: 'float'; size: 32 }> extends true
+      : AnyIs<U, { typecode: 'float'; size: 32 }> extends true
         ? DTFloat<32>
-        : AnyIs<DTs, { typecode: 'float'; size: 16 }> extends true
+        : AnyIs<U, { typecode: 'float'; size: 16 }> extends true
           ? DTFloat<16>
-          : AnyIs<DTs, { typecode: 'float'; size: 8 }> extends true
+          : AnyIs<U, { typecode: 'float'; size: 8 }> extends true
             ? DTFloat<8>
-            : AnyIs<DTs, { typecode: 'int'; size: 64 }> extends true
+            : AnyIs<U, { typecode: 'int'; size: 64 }> extends true
               ? DTInt<64>
-              : AnyIs<DTs, { typecode: 'int'; size: 32 }> extends true
+              : AnyIs<U, { typecode: 'int'; size: 32 }> extends true
                 ? DTInt<32>
-                : AnyIs<DTs, { typecode: 'int'; size: 16 }> extends true
+                : AnyIs<U, { typecode: 'int'; size: 16 }> extends true
                   ? DTInt<16>
-                  : AnyIs<DTs, { typecode: 'int'; size: 8 }> extends true
+                  : AnyIs<U, { typecode: 'int'; size: 8 }> extends true
                     ? DTInt<8>
                     : never
+
+/**
+ * `T`, which is numeric. Wrapping a computed dtype in this makes `NumericDataType` its bound, so
+ * checking that a type built from it, eg `T & { nullable: true }`, is a `DataType` does not expand
+ * every branch of the conditional type that computes `T`.
+ */
+export type AsNumeric<T> = [T] extends [infer H extends NumericDataType] ? H : NumericDataType
 
 export function highestDataType<First extends DataType, Rest extends DataType[]>(
     dtype1: First,
     ...rest: Rest
-): HighestDataType<[First, ...Rest]> {
+): AsNumeric<HighestDataType<[First, ...Rest]>> {
     if (rest.length === 0) {
         if (isValidDataType(dtype1)) {
-            return dtype1 as HighestDataType<[First, ...Rest]>
+            return dtype1 as AsNumeric<HighestDataType<[First, ...Rest]>>
         } else {
             throw new Error(`Invalid DataType: ${dtype1}`)
         }
@@ -449,10 +468,14 @@ export function highestDataType<First extends DataType, Rest extends DataType[]>
     const intsPresent = ints.length > 0
 
     if (floatsPresent) {
-        return DTFloat(highestFloatSize as 8 | 16 | 32 | 64) as HighestDataType<[First, ...Rest]>
+        return DTFloat(highestFloatSize as 8 | 16 | 32 | 64) as AsNumeric<
+            HighestDataType<[First, ...Rest]>
+        >
     }
     if (intsPresent) {
-        return DTInt(highestIntSize as 8 | 16 | 32 | 64) as HighestDataType<[First, ...Rest]>
+        return DTInt(highestIntSize as 8 | 16 | 32 | 64) as AsNumeric<
+            HighestDataType<[First, ...Rest]>
+        >
     }
 
     throw new Error(`Cannot determine highest type for non-numeric types`)
@@ -468,9 +491,16 @@ export type QuotientDataType<DTs extends DataType[]> = [HighestDataType<DTs>] ex
 export function quotientDataType<A extends DataType, B extends DataType>(
     a: A,
     b: B,
-): QuotientDataType<[A, B]> {
+): AsNumeric<QuotientDataType<[A, B]>> {
     const highest: DataType = highestDataType(a, b)
-    return (highest.typecode === 'int' ? DTFloat(64) : highest) as QuotientDataType<[A, B]>
+    return (highest.typecode === 'int' ? DTFloat(64) : highest) as AsNumeric<
+        QuotientDataType<[A, B]>
+    >
+}
+
+/** `dtype`, made nullable. Its type keeps the type of `dtype`, eg a `DTFloat<32>`. */
+export function asNullable<D extends DataType>(dtype: D): D & { nullable: true } {
+    return { ...dtype, nullable: true }
 }
 
 export function eq(a: DataType, b: DataType): boolean {

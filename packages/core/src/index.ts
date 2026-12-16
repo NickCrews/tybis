@@ -75,7 +75,7 @@ export {
     exprSchemaOf,
     extendSchemaOf,
 } from './ir/typefn.js'
-export { highestDataType, quotientDataType } from './ir/datatype.js'
+export { asNullable, highestDataType, quotientDataType } from './ir/datatype.js'
 export { highestDataShape } from './ir/datashape.js'
 export type {
     TypeFn,
@@ -124,6 +124,8 @@ export {
 export {
     defineVOp,
     defineROp,
+    makerOf,
+    rmakerOf,
     isNode,
     isVOp,
     isROp,
@@ -135,12 +137,19 @@ export {
     type NodeOf,
     type VOpDef,
     type ROpDef,
+    type TypedVOpDef,
+    type TypedROpDef,
+    type VType,
+    type VTypeFn,
+    type SchemaFn,
     type VOpNode,
     type ROpNode,
     type Json,
     type OpMeta,
     type FromArgs,
 } from './ir/ir.js'
+// Helpers for the `type` and `schema` functions of op definitions.
+export * as argtypes from './ir/argtypes.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
 export { type IntervalParts } from './ir/ops/lit.js'
 export { CORE_OPS, CORE_VOPS, CORE_ROPS, CORE_SOURCE_ROPS, type BuiltinOp } from './ir/ops/core.js'

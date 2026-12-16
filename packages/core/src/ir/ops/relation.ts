@@ -1,10 +1,11 @@
 import { schema, type InferSchema, type IntoSchema, type Schema } from '../schema.js'
-import { defineROp, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { defineROp, rmakerOf, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import { opSet, type NodesOf } from '../opset.js'
-import { exprSchemaOf, extendSchemaOf, schemaArgOf, schemaOf, withCheck } from '../typefn.js'
+import { exprSchemaOf, schemaArgOf, schemaOf, withCheck } from '../typefn.js'
 import { MemTable } from './memtable.js'
 import { SortKey } from './value.js'
 import * as arg from '../args.js'
+import * as at from '../argtypes.js'
 
 /**
  * The location of a table: zero or more namespace parts (eg catalog, schema)
@@ -177,17 +178,21 @@ export type FilterOp = NodeOf<typeof Filter>
 export const Derive = defineROp({
     kind: 'derive',
     args: arg.object({ source: arg.rop(), exprs: EXPRS }),
-    schema: extendSchemaOf('source', 'exprs'),
+    schema: a => at.extendSchema(at.schemaOf(a, 'source'), at.argOf(a, 'exprs')),
 })
 export type DeriveOp = NodeOf<typeof Derive>
+/** Builds a {@link Derive} node, typed with the schema of its args. */
+export const derive = rmakerOf(Derive, Derive.schema)
 
 /** The columns of `exprs`, computed from `source`. */
 export const Select = defineROp({
     kind: 'select',
     args: arg.object({ source: arg.rop(), exprs: EXPRS }),
-    schema: exprSchemaOf('exprs'),
+    schema: a => at.exprsSchema(at.argOf(a, 'exprs')),
 })
 export type SelectOp = NodeOf<typeof Select>
+/** Builds a {@link Select} node, typed with the schema of its args. */
+export const select = rmakerOf(Select, Select.schema)
 
 /** One row per distinct value of `keys`, with the aggregations `aggs` over each group. */
 export const Group = defineROp({

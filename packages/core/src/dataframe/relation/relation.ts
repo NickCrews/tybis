@@ -1,6 +1,6 @@
 import { type DataType } from '../../ir/datatype.js'
 import { schema, type Schema, type InferSchema, type IntoSchema } from '../../ir/schema.js'
-import type { RuleOut, StaticRule } from '../../ir/typefn.js'
+import type { AsSchema, RuleOut, StaticRule } from '../../ir/typefn.js'
 import type { IROp } from '../../ir/ir.js'
 import {
     AntiJoin,
@@ -119,8 +119,23 @@ type KeptKeys<D> = {
     [K in keyof D]: D[K] extends false ? never : D[K] extends boolean ? K : never
 }[keyof D]
 
+/** A value op with the dtype and shape of `V`, a dtype or an expression. */
+type OpOfValue<V> = V extends DataType
+    ? IVOp<V>
+    : V extends IVExpr<infer D, infer DS>
+      ? IVOp<D, DS>
+      : IVOp
+/** The value ops of a record of dtypes and expressions. */
+type OpsOf<V> = { [K in keyof V]: OpOfValue<V[K]> }
+
 /** The schema of a select-style mapping. */
-type SelectSchema<S extends Schema, D> = SchemaBy<typeof Select, SelectValues<S, D>>
+type SelectSchema<S extends Schema, D> = AsSchema<
+    ReturnType<typeof Select.schema<{ source: IROp<S>; exprs: OpsOf<SelectValues<S, D>> }>>
+>
+/** The schema of `S` with the columns of `D` added. */
+type DeriveSchema<S extends Schema, D> = AsSchema<
+    ReturnType<typeof Derive.schema<{ source: IROp<S>; exprs: OpsOf<D> }>>
+>
 
 /** The `dtype:*` tokens of every column of `S`. */
 export type SchemaReq<S extends Schema> = { [K in keyof S]: DtReq<S[K]> }[keyof S]
@@ -302,7 +317,7 @@ export class Relation<out S extends Schema = Schema, out R extends string = stri
      */
     derive<D extends Record<string, IVExpr<any, any>>>(
         input: D | ((r: Cols<S>) => D),
-    ): Relation<SchemaBy<typeof Derive, [S, D]>, R | 'derive' | ReqOfRecord<D>> {
+    ): Relation<DeriveSchema<S, D>, R | 'derive' | ReqOfRecord<D>> {
         const derivations = typeof input === 'function' ? input(this.cols) : input
         const exprs: Record<string, IVOp> = {}
         for (const [k, v] of Object.entries(derivations)) exprs[k] = v.toOp()

@@ -1,6 +1,6 @@
 import { type DataType } from '../datatype.js'
 import * as dt from '../datatype.js'
-import { defineVOp, type FromArgs, type IROp, type IVOp, type NodeOf } from '../ir.js'
+import { defineVOp, makerOf, type FromArgs, type IROp, type IVOp, type NodeOf } from '../ir.js'
 import { getOp, opSet, type NodesOf } from '../opset.js'
 import type { Schema } from '../schema.js'
 import {
@@ -8,7 +8,6 @@ import {
     dtypeOf,
     highestDtypeOf,
     intervalOf,
-    quotientDtypeOf,
     shapeOf,
     shapeOfEach,
     typed,
@@ -19,6 +18,8 @@ import {
 } from '../typefn.js'
 import { childVOps, someVOp } from '../walk.js'
 import * as arg from '../args.js'
+import * as at from '../argtypes.js'
+import { highestDataShape } from '../datashape.js'
 
 import * as litOps from './lit.js'
 
@@ -74,10 +75,11 @@ export const ColRef = defineVOp({
         dtype: arg.dtype(),
         side: arg.optional(arg.literal('left', 'right')),
     }),
-    dtype: argOf('dtype'),
-    dshape: 'columnar',
+    type: a => ({ dtype: at.argOf(a, 'dtype'), dshape: 'columnar' as const }),
 })
 export type ColRefOp = NodeOf<typeof ColRef>
+/** Builds a {@link ColRef} node, typed with the dtype in its args. */
+export const colRef = makerOf(ColRef, ColRef.type)
 
 // ---------------------------------------------------------------------------
 // Generic operations
@@ -176,17 +178,42 @@ export type LogicalOrOp = NodeOf<typeof LogicalOr>
 // Arithmetic ops
 // ---------------------------------------------------------------------------
 
-export const Add = binary('add', BINARY, highestDtypeOf('left', 'right'))
+export const Add = defineVOp({
+    kind: 'add',
+    args: BINARY,
+    type: a => ({
+        dtype: dt.highestDataType(at.dtypeOf(a, 'left'), at.dtypeOf(a, 'right')),
+        dshape: highestDataShape(at.dshapeOf(a, 'left'), at.dshapeOf(a, 'right')),
+    }),
+})
 export type AddOp = NodeOf<typeof Add>
+/** Builds an {@link Add} node, typed with the dtype and shape of its args. */
+export const add = makerOf(Add, Add.type)
 export const Sub = binary('sub', BINARY, highestDtypeOf('left', 'right'))
 export type SubOp = NodeOf<typeof Sub>
 export const Mul = binary('mul', BINARY, highestDtypeOf('left', 'right'))
 export type MulOp = NodeOf<typeof Mul>
 /** `left / right`. Ints divide to a float64, never truncating. */
-export const Div = binary('div', BINARY, quotientDtypeOf('left', 'right'))
+export const Div = defineVOp({
+    kind: 'div',
+    args: BINARY,
+    type: a => ({
+        dtype: dt.quotientDataType(at.dtypeOf(a, 'left'), at.dtypeOf(a, 'right')),
+        dshape: highestDataShape(at.dshapeOf(a, 'left'), at.dshapeOf(a, 'right')),
+    }),
+})
 export type DivOp = NodeOf<typeof Div>
-export const Sum = aggregate('sum', dtypeOf('operand'))
+/** Builds a {@link Div} node, typed with the dtype and shape of its args. */
+export const div = makerOf(Div, Div.type)
+export const Sum = defineVOp({
+    kind: 'sum',
+    args: UNARY,
+    type: a => ({ dtype: at.dtypeOf(a, 'operand'), dshape: 'scalar' as const }),
+    meta: { aggregate: true },
+})
 export type SumOp = NodeOf<typeof Sum>
+/** Builds a {@link Sum} node, typed with the dtype of its operand. */
+export const sum = makerOf(Sum, Sum.type)
 export const Mean = aggregate('mean', dt.DTFloat(64))
 export type MeanOp = NodeOf<typeof Mean>
 

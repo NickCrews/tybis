@@ -444,7 +444,7 @@ a typical op.
 
 **Examples.**
 
-- A `defineVOp({ kind, args, dtype, dshape })` plus a typed builder function, about 8 lines;
+- A `defineVOp({ kind, args, type })` plus a typed builder function, about 8 lines;
   family helpers such as `binary('add', ...)` bring common shapes to one line.
 
 **Why it matters.** Friction at the op-definition site multiplies
