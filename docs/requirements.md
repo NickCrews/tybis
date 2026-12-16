@@ -89,7 +89,7 @@ some op in the tree is a _type_ error (and a runtime error).
 **Examples.**
 
 - `compile(tree, sqliteSql)` where `tree` contains a
-  `ArrayLengthOp` produces a TS compile-time error (sqlite doesn't have an array datatype).
+  `list_length` op produces a TS compile-time error (sqlite doesn't have an array datatype).
 - Lint and CI reject the code before it ships.
 
 **Why it matters.** Similar to the core point of ibis, with datatype/schema tracking,

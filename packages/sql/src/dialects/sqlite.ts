@@ -62,6 +62,7 @@ function sqliteCompileDtype(dtype: DataType): string {
         case 'null':
         case 'decimal':
         case 'custom':
+        case 'list':
             throw new Error(`SQLite has no type for the ${dtype.typecode} dtype`)
     }
 }
@@ -110,5 +111,7 @@ export const sqliteSql = sqlDialect(
             shift(c.compile(op.args.operand), op.args.interval, -1, 'timestamp'),
         ),
     ],
-    ALL_TYPECODES.filter((tc): tc is Exclude<Typecode, 'decimal'> => tc !== 'decimal'),
+    ALL_TYPECODES.filter(
+        (tc): tc is Exclude<Typecode, 'decimal' | 'list'> => tc !== 'decimal' && tc !== 'list',
+    ),
 )

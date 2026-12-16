@@ -33,7 +33,7 @@ in a schema you can write the shorthand instead.
 Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
 
-Arrays, structs and maps are planned.
+Structs and maps are planned.
 
 ## Intervals
 
@@ -84,6 +84,50 @@ ty.cast(r.price, 'float64')
 ty.cast(r.amount_text, ty.DTDecimal(10, 2))
 ty.cast(r.id, 'string')
 ```
+
+## Lists
+
+A list column holds a variable-length list of values of one dtype, like Postgres's `T[]` and DuckDB's `LIST`.
+Its dtype is `ty.DTList(element)`, where `element` is a dtype or a shorthand, eg `ty.DTList('string')`.
+
+```typescript
+const people = ty.table('people', { id: 'int64', team: 'string', tags: ty.DTList('string') })
+people.filter(r => r.tags.hasAny(['volunteer', 'donor']))
+people.groupBy({ team: true }).agg(r => ({ ids: r.id.collect() }))
+```
+
+| Expression                     | Result                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `list.hasAny(values)`          | `boolean`: whether the list has an element equal to one of `values`                   |
+| `list.hasAll(values)`          | `boolean`: whether the list has an element equal to each of `values`                  |
+| `list.length()`                | `int64`: the number of elements, nulls included; 0 for an empty list                  |
+| `x.collect()`, `ty.collect(x)` | an aggregate: the values of `x` in each group as a list, nulls included, in any order |
+| `ty.list(values, element)`     | a list literal of JS values, eg `ty.list(['a', 'b'], 'string')`                       |
+
+`values` is an array of JS values, which become literals of the list's element dtype, or a list expression whose
+elements compare with the list's, eg a list of `int32` with a list of `float64`. Null elements match nothing: `hasAny`
+is false for no values, and `hasAll` ignores null values, so it is true for no values. Both are null when either
+list is null. `collect()` is null when there are no rows, as in `agg()` over an empty relation, and works under a
+window like any aggregate.
+
+Lists have no order, so `min()`, `max()` and sorting by a list are type errors, and `eq()` does not take a list.
+`memTable()` cannot hold a list column, and lists of intervals cannot be compared.
+
+Only DuckDB and Postgres have a list type. For SQLite, MySQL and PRQL, a relation that reads or makes a list,
+including a `table()` with a list column, is a type error, and throws `sqlite cannot compile: dtype:list` if the
+types were bypassed.
+
+| Op               | DuckDB                    | Postgres                          |
+| ---------------- | ------------------------- | --------------------------------- |
+| `hasAny(values)` | `list_has_any(x, values)` | `x && values`                     |
+| `hasAll(values)` | `list_has_all(x, values)` | `x @> array_remove(values, NULL)` |
+| `length()`       | `len(x)`                  | `cardinality(x)`                  |
+| `collect()`      | `array_agg(x)`            | `array_agg(x)`                    |
+| `ty.list(...)`   | `CAST(ARRAY[...] AS T[])` | `CAST(ARRAY[...] AS T[])`         |
+
+On Postgres a list of strings is `TEXT[]`: its array operators do not compare a `TEXT[]` with a `VARCHAR[]`, so a
+column compared with a list literal should be `TEXT[]`. Postgres has no arrays of arrays, so a list of lists throws,
+and `collect()` of a list column builds a 2-D array, which needs every list to have the same length.
 
 ## Sources
 
@@ -366,8 +410,8 @@ orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
 
 ## Aggregate functions
 
-`count`, `countDistinct`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `COUNT(DISTINCT ...)`,
-`SUM`, `AVG`, `MIN` and `MAX`.
+`count`, `countDistinct`, `sum`, `mean`, `min`, `max` and `collect`, like SQL's `COUNT`,
+`COUNT(DISTINCT ...)`, `SUM`, `AVG`, `MIN`, `MAX` and `array_agg`.
 Each is both a function and a method: `ty.sum(r.amount)` is `r.amount.sum()`.
 `ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`;
 `ty.countDistinct(expr)` counts its distinct non-null values and returns an int64.

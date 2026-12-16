@@ -1,5 +1,5 @@
 import { ops, type DataType, type IVOp } from '@tybis/core'
-import { sqlDialect, sqlKit } from '../compiler.js'
+import { NO_LIST_TYPECODES, sqlDialect, sqlKit } from '../compiler.js'
 import { constantInterval, negateInterval } from '../interval.js'
 import { f, param, type Sql } from '../types.js'
 import { noDistinctWindows } from './no-distinct-windows.js'
@@ -59,6 +59,7 @@ function mysqlCompileDtype(dtype: DataType): string {
         case 'interval':
         case 'null':
         case 'custom':
+        case 'list':
             throw new Error(`MySQL has no type for the ${dtype.typecode} dtype`)
     }
 }
@@ -115,4 +116,5 @@ export const mysqlSql = sqlDialect(
             shift(c.compile(op.args.operand), op.args.interval, -1),
         ),
     ],
+    NO_LIST_TYPECODES,
 )

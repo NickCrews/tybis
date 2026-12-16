@@ -22,6 +22,8 @@ export {
     ANSI_SYNTAX,
     SOURCE_ALIAS,
     ansiCompileDtype,
+    listRules,
+    NO_LIST_TYPECODES,
     sqlStringLiteral,
     finalize,
     sqlDialect,

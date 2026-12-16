@@ -210,7 +210,8 @@ R = own kind | `dtype:${typecode}` of its output | R of each child
 
 For example, `t.filter(r => r.ts.gt(lit(new Date())))` has tokens like
 `'from' | 'filter' | 'gt' | 'col_ref' | 'lit' | 'dtype:timestamp' | 'dtype:boolean' | ...`.
-A table requires the `dtype:` token of every column, since `SELECT *` returns them.
+A table requires the `dtype:` token of every column, since `SELECT *` returns them. A list's dtype
+needs `dtype:list` and its element's tokens, eg `'dtype:list' | 'dtype:uuid'`.
 
 Builders compute `R` as the tree is built, so op authors don't thread it by hand, and
 `ReqOf<typeof query>` shows it. The union can over-approximate (a rewrite can remove an op and leave its token), which is safe.
@@ -268,7 +269,10 @@ Source: [`packages/sql/src`](../packages/sql/src).
   quoting, and `compileDtype`, the dialect's type for a dtype as written in `CAST(x AS <type>)`. Rules
   return `Sql`, an array of string fragments and `Param`s, so parameters travel with their fragment;
   `finish` (`finalize`) numbers them for the dialect's placeholder style.
-- `ANSI_RULES` cover every core value op; a type-level assertion next to the list fails if a core op has no rule.
+- `ANSI_RULES` cover every core value op but the list ops; a type-level assertion next to the list fails if a
+  core op has no rule. The list ops (`ops.LIST_KINDS`) compile only on dialects with a list type: DuckDB and
+  Postgres add them with `listRules(...)`, which is a type error if one is missing, and SQLite and MySQL pass
+  `NO_LIST_TYPECODES` as their dtypes, so a tree with a list is rejected by its `dtype:list` token.
 - `sqlPlanner` is a lowering that turns the relational DAG into `sql_select` nodes, one per SELECT level.
   From the root, it follows `source` back through single-input ops to a leaf or a join, and merges that
   run into as few levels as SQL allows. An op starts a new level when SQL cannot express it in the current
@@ -291,7 +295,8 @@ Source: [`packages/sql/src`](../packages/sql/src).
   since a literal only says whether a value is a string, a number or NULL. `ANSI_SYNTAX` has the standard
   types, which Postgres uses; DuckDB, MySQL (whose `CAST` takes fewer names, eg `SIGNED`) and SQLite (its
   storage classes, eg `TEXT` for dates) have their own.
-- `sqlDialect(name, syntax, overrides)` builds a dialect from the ANSI rules, the planner and the overrides.
+- `sqlDialect(name, syntax, overrides, dtypes?)` builds a dialect from the ANSI rules, the planner, the
+  overrides and its dtypes, every one unless given.
   `duckdbSql`, `postgresSql`, `mysqlSql` and `sqliteSql` are built this way.
 - `RawSql` (`sql(text, dtype, dshape)`) is an op only the SQL compilers handle.
 
@@ -303,8 +308,8 @@ Source: [`packages/prql/src`](../packages/prql/src).
 already a run of single-input steps. A join's inputs are written inline as parenthesized pipelines, so a
 shared input is written once per side.
 
-It has no rules for semi and anti joins, subqueries or `unbound_relation`, so `toPrql` of a relation that uses one
-is a type error. A `mem_table` becomes a relation literal, `from [{...}, ...]`. `csv_file` and
+It has no rules for semi and anti joins, subqueries, the list ops or `unbound_relation`, and does not support
+the list dtype, so `toPrql` of a relation that uses one is a type error. A `mem_table` becomes a relation literal, `from [{...}, ...]`. `csv_file` and
 `parquet_file` call DuckDB's `read_csv` and `read_parquet` in an s-string, since PRQL's own functions take
 no schema, so the PRQL emitted for them runs only on DuckDB.
 

@@ -332,8 +332,11 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Take, (op, c) => `${c.compile(op.args.source)}\ntake ${op.args.n}`),
 ] as const
 
-/** The core value ops PRQL cannot express, which therefore have no rule. */
-type Inexpressible = 'scalar_subquery' | 'in_subquery' | 'decimal_literal'
+/**
+ * The core value ops PRQL cannot express, which therefore have no rule. PRQL has no list type,
+ * so the list ops are among them.
+ */
+type Inexpressible = 'scalar_subquery' | 'in_subquery' | 'decimal_literal' | ops.ListKind
 /** Compile error here if any other core value op has no rule. */
 const _exhaustive: [
     Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | Inexpressible>,
@@ -346,8 +349,10 @@ void _exhaustive
 export const prqlCompiler = prqlKit.compiler({
     name: 'prql',
     options: {},
-    // PRQL has no decimal type.
-    dtypes: ALL_TYPECODES.filter((tc): tc is Exclude<Typecode, 'decimal'> => tc !== 'decimal'),
+    // PRQL has no decimal or list type.
+    dtypes: ALL_TYPECODES.filter(
+        (tc): tc is Exclude<Typecode, 'decimal' | 'list'> => tc !== 'decimal' && tc !== 'list',
+    ),
     rules: PRQL_RULES,
 })
 

@@ -46,6 +46,13 @@ export {
     InSubquery,
     InValues,
     inValuesCandidates,
+    ListValue,
+    ListLength,
+    ListHasAny,
+    ListHasAll,
+    Collect,
+    LIST_KINDS,
+    type ListKind,
     type JoinSide,
     type NullsOrder,
 } from './value.js'

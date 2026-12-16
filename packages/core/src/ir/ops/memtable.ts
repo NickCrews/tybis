@@ -141,6 +141,11 @@ function argsFromJs(data: MemTableData['data'], sch: IntoSchema | undefined): Me
                 `memTable() column '${name}' has a custom dtype, which has no JS value representation`,
             )
         }
+        if (finalSchema[name]!.typecode === 'list') {
+            throw new Error(
+                `memTable() column '${name}' has a list dtype, which memTable() cannot hold`,
+            )
+        }
     }
     const nRows = columnArrays[names[0]!]!.length
     const rows: IVOp[][] = []

@@ -177,6 +177,22 @@ export interface DTCustom {
 export function DTCustom(meta: unknown, opts?: { nullable?: boolean }): DTCustom {
     return { typecode: 'custom', meta, nullable: opts?.nullable ?? true }
 }
+/**
+ * A variable-length list whose elements all have dtype `element`, like Postgres's `T[]` and
+ * DuckDB's `LIST`. The list itself and each element may be null.
+ */
+export interface DTList<E extends DataType = DataType> {
+    typecode: 'list'
+    element: E
+    nullable: boolean
+}
+/** A list of `element`, a dtype or a shorthand, eg `DTList('string')`. */
+export function DTList<const E extends IntoDtype>(
+    element: E,
+    opts?: { nullable?: boolean },
+): DTList<InferDtype<E>> {
+    return { typecode: 'list', element: dtype(element), nullable: opts?.nullable ?? true }
+}
 
 export type NumericDataType = DTInt | DTFloat | DTDecimal
 
@@ -193,6 +209,7 @@ export type DataType =
     | DTInterval
     | DTUUID
     | DTCustom
+    | DTList
 
 /** The `typecode` of a {@link DataType}. */
 export type Typecode = DataType['typecode']
@@ -211,10 +228,11 @@ export const ALL_TYPECODES = [
     'interval',
     'uuid',
     'custom',
+    'list',
 ] as const satisfies readonly Typecode[]
 
 type DTypeShorthands =
-    | Exclude<DataType['typecode'], 'custom'>
+    | Exclude<DataType['typecode'], 'custom' | 'list'>
     | 'int8'
     | 'int16'
     | 'int32'
@@ -261,11 +279,30 @@ export function isValidDataType(datatype: any): datatype is DataType {
             return isDecimalPrecisionAndScale(datatype.precision, datatype.scale)
         case 'custom':
             return 'meta' in datatype
+        case 'list':
+            return isValidDataType(datatype.element)
         default: {
             const _exhaustiveCheck = typecode satisfies never
             return false
         }
     }
+}
+
+/** `d`, with `nullable: true` wherever it, or a list's element, does not say. */
+function withNullable(d: DataType): DataType {
+    const element = d.typecode === 'list' ? withNullable(d.element) : undefined
+    if ('nullable' in d && (element === undefined || element === (d as DTList).element)) return d
+    return {
+        ...d,
+        ...(element && { element }),
+        nullable: 'nullable' in d ? d.nullable : true,
+    } as DataType
+}
+
+/** Whether `d` and, for a list, its element say whether they are nullable. */
+export function hasNullability(d: DataType): boolean {
+    if (typeof d.nullable !== 'boolean') return false
+    return d.typecode === 'list' ? hasNullability(d.element) : true
 }
 
 /** The dtype of each shorthand. */
@@ -387,7 +424,9 @@ type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString
                         ? null
                         : DT extends DTCustom
                           ? unknown
-                          : never
+                          : DT extends DTList<infer E>
+                            ? JSTypeFromDtype<E>[]
+                            : never
 
 export type InferrableJsType = string | number | boolean | Date | null
 
@@ -428,10 +467,7 @@ export type InferDtype<DT extends IntoDtype> = DT extends DataType
         : never
 
 export function dtype<T extends IntoDtype>(thing: T): InferDtype<T> {
-    if (isValidDataType(thing)) {
-        if ('nullable' in thing) return thing as InferDtype<T>
-        return Object.assign({}, thing as object, { nullable: true }) as InferDtype<T>
-    }
+    if (isValidDataType(thing)) return withNullable(thing) as InferDtype<T>
     if (typeof thing === 'string')
         return dtypeFromShorthand(thing as DTypeShorthands) as InferDtype<T>
     if (isVOp(thing)) return thing.dtype as InferDtype<T>
@@ -612,6 +648,9 @@ export function eq(a: DataType, b: DataType): boolean {
     }
     if (a.typecode === 'decimal' && b.typecode === 'decimal') {
         return a.precision === b.precision && a.scale === b.scale
+    }
+    if (a.typecode === 'list' && b.typecode === 'list') {
+        return eq(a.element, b.element)
     }
     return true
 }

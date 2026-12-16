@@ -11,6 +11,7 @@ const orders = ty.table(['shop', 'orders'], {
 const customers = ty.table('customers', { id: 'int64', name: 'string', since: 'date' })
 const vips = ty.memTable([{ id: 1 }, { id: 2 }], { id: 'int64' })
 const refunds = ty.csvFile('refunds.csv', { order_id: 'int64' }, { header: true })
+const people = ty.table('people', { id: 'int64', tags: ty.DTList('string') })
 
 /** Queries with each shape of op (leaves, single-input ops, joins, windows, subqueries), built through the dataframe API. */
 const queries = {
@@ -41,6 +42,10 @@ const queries = {
             .and(r.amount.isIn([r.customer_id, 1.5]))
             .or(r.id.isIn([])),
     ),
+    lists: people
+        .filter(r => r.tags.hasAny(['a', null]).and(r.tags.hasAll(r.tags)))
+        .groupBy({ tags: true })
+        .agg(r => ({ ids: r.id.collect(), n: r.tags.length().max() })),
 }
 
 describe('parse() of queries built with the dataframe API', () => {

@@ -513,6 +513,8 @@ export function litOp<
             }) as unknown as R
         case 'custom':
             throw new Error(`Cannot create literal of custom dtype`)
+        case 'list':
+            throw new Error(`Cannot create a literal of list dtype; use ty.list()`)
         default:
             throw new Error(`Unsupported JS value type: ${tc satisfies never}`)
     }
