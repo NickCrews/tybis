@@ -208,3 +208,13 @@ export const repeats = memTable(
     ],
     { id: 'int64', g: 'string', x: 'int64' },
 )
+
+/** Tags with a null, for membership in a fixed list. */
+export const tags = memTable(
+    [
+        { id: 1, tag: 'a' },
+        { id: 2, tag: 'b' },
+        { id: 3, tag: null },
+    ],
+    { id: 'int64', tag: 'string' },
+)

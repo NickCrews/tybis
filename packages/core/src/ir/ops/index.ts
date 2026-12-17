@@ -44,6 +44,8 @@ export {
     DenseRank,
     ScalarSubquery,
     InSubquery,
+    InValues,
+    inValuesCandidates,
     type JoinSide,
     type NullsOrder,
 } from './value.js'

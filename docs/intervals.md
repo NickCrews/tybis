@@ -119,7 +119,7 @@ Intervals have no order. `gt`, `ge`, `lt`, `le`, `min`, `max`, `asc`, `desc` and
 errors where the static types allow, and errors at runtime. Whether 1 month is longer than 30 days depends on the
 month, so no order agrees with what intervals do; see [Why no order](#why-no-order).
 
-`isIn` rejects intervals, since the backend's `IN` would compare them with its own equality. Grouping by an
+`isIn`, of a list or a subquery, rejects intervals, since the backend's `IN` would compare them with its own equality. Grouping by an
 interval does use the backend's equality: on Postgres and DuckDB, one group holds both 1 month and 30 days.
 
 ## Backends

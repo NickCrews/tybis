@@ -209,6 +209,19 @@ describe('subqueries', () => {
     })
 })
 
+describe('isIn([...values]) with a scalar subquery in the list', () => {
+    it('the planner turns the subquery into a SELECT inside the IN list', () => {
+        const avg = orders.agg(r => ({ avg: r.amount.mean() })).asScalar()
+        const q = orders.filter(r => r.amount.isIn([avg, 0]))
+        expect(both(q)).toMatchInlineSnapshot(`
+          {
+            "duckdb": "SELECT * FROM "orders" WHERE "amount" IN ((SELECT AVG("amount") AS "avg" FROM "orders"), 0)",
+            "sqlite": "SELECT * FROM "orders" WHERE "amount" IN ((SELECT AVG("amount") AS "avg" FROM "orders"), 0)",
+          }
+        `)
+    })
+})
+
 describe('window functions', () => {
     const events = ty.table('events', {
         customer_id: 'int64',

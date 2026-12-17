@@ -19,6 +19,7 @@ import {
     prices,
     repeats,
     spans,
+    tags,
     words,
 } from '../fixtures.js'
 
@@ -377,6 +378,33 @@ const decimalCases: Case[] = [
     aggCase('value/sum/decimal', prices, r => r.price.sum(), '12.45'),
 ]
 
+/**
+ * `isIn([...values])` follows SQL's `IN`: null for a null operand, nulls in the list never
+ * match, and no match against a list holding a null is null.
+ */
+const inValuesCases: Case[] = [
+    valueCase('value/in-values', tags, r => r.tag.isIn(['a', 'c']), [true, false, null]),
+    valueCase('value/in-values/empty', tags, r => r.tag.isIn([]), [false, false, null]),
+    valueCase('value/in-values/null-in-list', tags, r => r.tag.isIn(['a', null]), [
+        true,
+        false,
+        null,
+    ]),
+    valueCase('value/in-values/only-null', tags, r => r.tag.isIn([null]), [false, false, null]),
+    valueCase('value/in-values/null-at-runtime', tags, r => lit('z').isIn([r.tag]), [
+        false,
+        false,
+        null,
+    ]),
+    valueCase('value/in-values/not', tags, r => r.tag.isIn(['a']).not(), [false, true, null]),
+    valueCase('value/in-values/not-empty', tags, r => r.tag.isIn([]).not(), [true, true, null]),
+    valueCase('value/in-values/int-with-floats', tags, r => r.id.isIn([2.0, lit(3.5)]), [
+        false,
+        true,
+        false,
+    ]),
+]
+
 /** `cast` between ints, floats, decimals and strings. */
 const castCases: Case[] = [
     valueCase('value/cast/string-to-int', castable, r => cast(r.s, 'int64'), [42, -3, null]),
@@ -417,5 +445,6 @@ export const valueCases: readonly Case[] = [
     ...stringCases,
     ...decimalCases,
     ...castCases,
+    ...inValuesCases,
     ...aggregateCases,
 ]

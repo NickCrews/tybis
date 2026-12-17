@@ -491,6 +491,54 @@ export const InSubquery = defineVOp({
 export type InSubqueryOp = NodeOf<typeof InSubquery>
 
 // ---------------------------------------------------------------------------
+// Membership in a list of values
+// ---------------------------------------------------------------------------
+
+const isNumeric = (d: DataType) => d.typecode === 'int' || d.typecode === 'float'
+
+/**
+ * Whether `operand` equals one of `values`; SQL's `x IN (a, b, c)`. The values may be any
+ * value ops, usually literals. Each must have the operand's typecode, both must be numeric,
+ * or the value must have the null dtype, such as a null literal.
+ *
+ * Values of the null dtype are ignored, so `2 IN (1, null)` is false, not SQL's null. A null
+ * operand gives null, also when no values are left; otherwise, with no values, it is false.
+ * A value of another dtype that is null at runtime, such as a nullable column, follows SQL:
+ * when nothing matches, the result is null.
+ */
+export const InValues = defineVOp({
+    kind: 'in_values',
+    args: arg.object({ operand: arg.vop(), values: arg.array(arg.vop()) }),
+    dtype: a => {
+        const target = a.operand.dtype
+        // The backend's IN compares intervals with its own equality, not tybis's.
+        if (target.typecode === 'interval') {
+            throw new Error('in_values: intervals are not supported')
+        }
+        for (const v of a.values) {
+            const d = v.dtype
+            const ok =
+                d.typecode === 'null' ||
+                d.typecode === target.typecode ||
+                (isNumeric(d) && isNumeric(target))
+            if (!ok) {
+                throw new Error(
+                    `in_values: cannot compare ${JSON.stringify(target)} to ${JSON.stringify(d)}`,
+                )
+            }
+        }
+        return dt.DTBoolean()
+    },
+    dshape: a => highestDataShape(a.operand.dshape, ...a.values.map(v => v.dshape)),
+})
+export type InValuesOp = NodeOf<typeof InValues>
+
+/** The values of an `in_values` that are not ignored: those not of the null dtype. */
+export function inValuesCandidates(op: InValuesOp): readonly IVOp[] {
+    return op.args.values.filter(v => v.dtype.typecode !== 'null')
+}
+
+// ---------------------------------------------------------------------------
 // The core value ops
 // ---------------------------------------------------------------------------
 
@@ -551,6 +599,7 @@ export const CORE_VOPS = opSet(
     DenseRank,
     ScalarSubquery,
     InSubquery,
+    InValues,
 )
 
 /** A node of a core value op: a union to `switch` on by `kind`. */
