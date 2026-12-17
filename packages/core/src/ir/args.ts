@@ -15,7 +15,7 @@
  * schema that re-validated whole subtrees would make building or parsing a tree quadratic in
  * its depth.
  */
-import { isValidDataType, type DataType, type Typecode } from './datatype.js'
+import { hasNullability, isValidDataType, type DataType, type Typecode } from './datatype.js'
 import { isROp, isVOp, type IROp, type IVOp, type NodeBase } from './ir.js'
 import type { Schema } from './schema.js'
 
@@ -283,7 +283,7 @@ export function dtype<const TC extends readonly Typecode[] = []>(
         expected,
         v =>
             isValidDataType(v) &&
-            typeof v.nullable === 'boolean' &&
+            hasNullability(v) &&
             (typecodes.length === 0 || typecodes.includes(v.typecode)),
     )
 }

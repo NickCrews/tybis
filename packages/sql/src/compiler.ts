@@ -90,6 +90,7 @@ export function ansiCompileDtype(dtype: DataType): string {
             return 'UUID'
         case 'null':
         case 'custom':
+        case 'list':
             throw new Error(`SQL has no type for the ${dtype.typecode} dtype`)
     }
 }
@@ -524,22 +525,63 @@ export const ANSI_RULES = [
     ),
 ] as const
 
-/** Every value op kind the ANSI rules must handle. */
-type CoreVOpKind = BuiltinVOp['kind'] | 'raw_sql'
+/** Every value op kind the ANSI rules must handle. The list ops are left to dialects with lists. */
+type CoreVOpKind = Exclude<BuiltinVOp['kind'], ops.ListKind> | 'raw_sql'
 /** Compile error here if a core op has no ANSI rule. */
 const _exhaustive: [Exclude<CoreVOpKind, KindsOf<typeof ANSI_RULES>>] extends [never]
     ? true
     : Exclude<CoreVOpKind, KindsOf<typeof ANSI_RULES>> = true
 void _exhaustive
 
+/** Every typecode but `list`, for a dialect with no list type, such as SQLite and MySQL. */
+export const NO_LIST_TYPECODES = ALL_TYPECODES.filter(
+    (tc): tc is Exclude<Typecode, 'list'> => tc !== 'list',
+)
+
+type AnySqlRule = Rule<AnyOpDef, Sql, SqlSyntax>
+
 /**
- * Build a SQL dialect compiler: the ANSI rules, the planner, the dialect's overrides, and the
- * dtypes it supports, every dtype unless given.
+ * The rules of a dialect with a list type: `rules` and the shared list rules. `list_value` is
+ * `CAST(ARRAY[...] AS <type>)`, since a literal element is often an untyped parameter, and
+ * `collect` is `array_agg`; `rules` has the rest, which differ by dialect. If a list op has
+ * no rule, the result is an object that names the missing kinds, which cannot be spread into
+ * a dialect's rules: a type error.
+ */
+export function listRules<const Rs extends readonly AnySqlRule[]>(
+    rules: Rs,
+): [Exclude<ops.ListKind, KindsOf<[...typeof SHARED_LIST_RULES, ...Rs]>>] extends [never]
+    ? readonly [...typeof SHARED_LIST_RULES, ...Rs]
+    : { missing: Exclude<ops.ListKind, KindsOf<[...typeof SHARED_LIST_RULES, ...Rs]>> } {
+    return [...SHARED_LIST_RULES, ...rules] as never
+}
+const SHARED_LIST_RULES = [
+    sqlKit.on(ops.ListValue, (op, c) => {
+        const elements = joinSql(
+            op.args.elements.map(e => c.compile(e)),
+            ', ',
+        )
+        return f`CAST(ARRAY[${elements}] AS ${[c.options.compileDtype(op.dtype)]})`
+    }),
+    sqlKit.on(ops.Collect, (op, c) => f`array_agg(${c.compile(op.args.operand)})`),
+    sqlKit.on(ops.ListElement, op => [listElementSql(op.args.name)]),
+] as const
+
+/**
+ * The SQL name of a list lambda's element, eg `_tybis_e1`. The prefix keeps it apart from the
+ * columns the lambda may read, which an element of the same name would hide.
+ */
+export function listElementSql(name: string): string {
+    return `_tybis_${name}`
+}
+
+/**
+ * Build a SQL dialect compiler: the ANSI rules, the planner, the dialect's dtypes (every one
+ * unless given) and the dialect's overrides.
  */
 export function sqlDialect<
     const Name extends string,
-    const Rs extends readonly Rule<AnyOpDef, Sql, SqlSyntax>[],
-    const TC extends Typecode = (typeof ALL_TYPECODES)[number],
+    const Rs extends readonly AnySqlRule[],
+    const TC extends Typecode = Typecode,
 >(
     name: Name,
     syntax: SqlSyntax,

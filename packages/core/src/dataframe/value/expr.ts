@@ -16,12 +16,15 @@ import type { IROp } from '../../ir/ir.js'
 import type { Schema } from '../../ir/schema.js'
 import * as cmp from './compare.js'
 import { isVOp } from '../../ir/ir.js'
+import { rewrite } from '../../ir/replace.js'
+import { walkVOp } from '../../ir/walk.js'
 import {
     AcceptableJsVal,
     ExplicitOrInferredDtype,
     DecimalLiteral,
     decimalDtypeOf,
     decimalLiteralValue,
+    type LiteralValueCoercibleTo,
     IntervalLiteral,
     intervalFieldsOf,
     intervalValueOf,
@@ -109,9 +112,11 @@ export type VExpr<
                   ? UUIDExpr<DS, R>
                   : DT extends dt.DTInterval
                     ? IntervalExpr<DT, DS, R>
-                    : DT extends { typecode: 'custom' }
-                      ? GenericVExpr<DT, DS, R>
-                      : never
+                    : DT extends dt.DTList
+                      ? ListExpr<DT, DS, R>
+                      : DT extends { typecode: 'custom' }
+                        ? GenericVExpr<DT, DS, R>
+                        : never
 
 /**
  * Wrap an op in the expression class for its data type.
@@ -137,6 +142,7 @@ export function vOpToVExpr<DT extends DataType, DS extends DataShape, R extends 
     if (d.typecode === 'timestamp') return new TimestampExpr(op as IVOp<dt.DTTimestamp, DS>) as Out
     if (d.typecode === 'uuid') return new UUIDExpr(op as IVOp<dt.DTUUID, DS>) as Out
     if (d.typecode === 'interval') return new IntervalExpr(op as IVOp<dt.DTInterval, DS>) as Out
+    if (d.typecode === 'list') return new ListExpr(op as IVOp<dt.DTList, DS>) as Out
     if (d.typecode === 'custom') return new GenericVExpr(op) as Out
     throw new Error(`Unsupported dtype in vOpToVExpr: ${d as never satisfies never}`)
 }
@@ -371,6 +377,15 @@ export class GenericVExpr<
     }
     max(this: IVExpr<cmp.OrderableDataType>): AggregateExpr<DT, R | 'max'> {
         return aggregate(ops.Max.make({ operand: this.toOp() }))
+    }
+    /**
+     * The values in each group as a list, in no particular order; SQL's `array_agg`. Nulls are
+     * kept, so a group of only nulls gives `[null, ...]`. With no rows it is null, not `[]`, as
+     * in `agg()` over an empty relation.
+     * @example orders.groupBy({ customer_id: true }).agg(r => ({ skus: r.sku.collect() }))
+     */
+    collect(): AggregateExpr<dt.DTList<DT>, R | 'collect' | 'dtype:list'> {
+        return aggregate(ops.Collect.make({ operand: this.toOp() }))
     }
     /**
      * Whether this value equals one of `values`: JS values, which become literals of this
@@ -837,6 +852,193 @@ export class UUIDExpr<
     DS extends DataShape = DataShape,
     R extends string = string,
 > extends GenericVExpr<dt.DTUUID, DS, R> {}
+
+// ---------------------------------------------------------------------------
+// List expressions
+// ---------------------------------------------------------------------------
+
+/** A JS value for a list element of dtype `E`, or null. */
+type ElementValue<E extends DataType> = LiteralValueCoercibleTo<E> | null
+
+/** A list to test against: JS values of the element dtype, or a list expression. */
+type ListArg<E extends DataType> = readonly ElementValue<E>[] | IVExpr<dt.DTList, any>
+type ListArgShape<O> = O extends IVExpr<any, infer S> ? S : 'scalar'
+type ListArgReq<O, E extends DataType> = O extends IVExpr<any, any> ? ReqOf<O> : ListLitReq<E>
+/** The tokens of a list of JS values with element dtype `E`. */
+type ListLitReq<E extends DataType> = 'list_value' | DtReq<dt.DTList<E>> | LitReq<E>
+
+type ListTest<
+    DS extends DataShape,
+    R extends string,
+    K extends string,
+    E extends DataType,
+    O,
+> = Bool<HighestDataShape<[DS, ListArgShape<O>]>, R | K | ListArgReq<O, E>>
+
+/** A `list_value` op of JS values, each converted to `element`, or a null literal. */
+function listLitOp(values: readonly unknown[], element: DataType): ops.ListValueOp {
+    return ops.ListValue.make({
+        elements: values.map(v => (v === null ? litOp(null) : litOp(v as never, element))),
+        dtype: dt.DTList(element),
+    })
+}
+
+/** The expression a lambda over a list of `DT` gets for each element. */
+export type ListElementExpr<DT extends dt.DTList> = VExpr<
+    DT['element'],
+    'scalar',
+    'list_element' | DtReq<DT['element']>
+>
+
+/**
+ * Call `fn` with the element of a list of `element` and return the element op and the body,
+ * with the element named `e<n>`, n one more than the largest n of the lambdas inside the body.
+ * So a lambda inside the body never has the same name as this one, and the name depends only
+ * on the shape of the body, keeping the tree's JSON deterministic.
+ */
+function lambdaOf(
+    element: DataType,
+    fn: (e: never) => IVExpr,
+): { element: ops.ListElementOp; body: IVOp } {
+    // Named e0 until the body is built; the inner lambdas of `fn` name theirs e1 and up.
+    const pending = ops.ListElement.make({ name: 'e0', dtype: element })
+    const body = fn(vOpToVExpr(pending) as never)
+    if (!isVExpr(body)) {
+        throw new Error(`A list lambda must return an expression, got ${String(body)}`)
+    }
+    let inner = 0
+    walkVOp(body.toOp(), o => {
+        if (o.kind === ops.ListElement.kind) {
+            inner = Math.max(inner, Number((o.args['name'] as string).slice(1)))
+        }
+    })
+    const named = ops.ListElement.make({ name: `e${inner + 1}`, dtype: element })
+    const bound = rewrite(body.toOp(), n => (n === pending ? named : undefined)) as IVOp
+    return { element: named, body: bound }
+}
+
+function listArgOp(values: ListArg<DataType>, element: DataType): IVOp {
+    return Array.isArray(values) ? listLitOp(values, element) : (values as IVExpr<dt.DTList>).toOp()
+}
+
+/**
+ * A list: Postgres's `T[]`, DuckDB's `LIST`. Only dialects with a list type compile list
+ * expressions; for the others, such as SQLite, they are a type error.
+ */
+export class ListExpr<
+    DT extends dt.DTList = dt.DTList,
+    DS extends DataShape = DataShape,
+    R extends string = string,
+> extends GenericVExpr<DT, DS, R> {
+    /**
+     * The number of elements. Null elements count, so `[null]` has length 1; an empty list has
+     * length 0, and a null list a null length.
+     */
+    length(): NumericExpr<dt.DTInt<64>, DS, R | 'list_length' | 'dtype:int'> {
+        return wrap(ops.ListLength.make({ operand: this.toOp() }))
+    }
+    /**
+     * Whether some non-null element of this list equals some non-null element of `values`.
+     * Null elements never match, so `[1, null].hasAny([null])` is false. False when either
+     * list is empty or holds only nulls; null when either list is null.
+     * @example people.filter(r => r.tags.hasAny(['volunteer', 'donor']))
+     */
+    hasAny<const O extends ListArg<DT['element']>>(
+        values: O,
+    ): ListTest<DS, R, 'list_has_any', DT['element'], O> {
+        const op = listArgOp(values as ListArg<DataType>, this.dtype().element)
+        return wrap(ops.ListHasAny.make({ operand: this.toOp(), values: op as IVOp<dt.DTList> }))
+    }
+    /**
+     * Whether each non-null element of `values` equals some element of this list. Null values
+     * are ignored, so `hasAll([])` and `hasAll([null])` are true, even for an empty list; null
+     * elements of this list match nothing. Null when either list is null.
+     * @example people.filter(r => r.tags.hasAll(['volunteer', 'donor']))
+     */
+    hasAll<const O extends ListArg<DT['element']>>(
+        values: O,
+    ): ListTest<DS, R, 'list_has_all', DT['element'], O> {
+        const op = listArgOp(values as ListArg<DataType>, this.dtype().element)
+        return wrap(ops.ListHasAll.make({ operand: this.toOp(), values: op as IVOp<dt.DTList> }))
+    }
+    /**
+     * The elements for which `predicate` is true, in their order. An element for which it is
+     * false or null is dropped, as in `.filter()` of a relation, so null elements are dropped
+     * unless the predicate handles them, eg with `isNull()`. No match gives `[]`; a null list
+     * gives null. `predicate` may read the row's columns, but not aggregate.
+     * @example r.tags.filter(t => t.startsWith('vol'))
+     */
+    filter<B extends IVExpr<dt.DTBoolean, any>>(
+        predicate: (element: ListElementExpr<DT>) => B,
+    ): ListExpr<DT, HighestDataShape<[DS, InferDataShape<B>]>, R | 'list_filter' | ReqOf<B>> {
+        const { element, body } = lambdaOf(this.dtype().element, predicate as never)
+        return wrap(
+            ops.ListFilter.make({
+                operand: this.toOp(),
+                element,
+                predicate: body as IVOp<dt.DTBoolean>,
+            }),
+        )
+    }
+    /**
+     * `fn` of each element, in order: a list of the same length. Null elements are passed to
+     * `fn` like any other, so `[1, null].map(x => x.mul(2))` is `[2, null]`. An empty list gives
+     * `[]`; a null list gives null. `fn` may read the row's columns, but not aggregate.
+     * @example r.scores.map(s => s.mul(100))
+     */
+    map<B extends IVExpr>(
+        fn: (element: ListElementExpr<DT>) => B,
+    ): ListExpr<
+        dt.DTList<B extends IVExpr<infer D, any> ? D : never>,
+        HighestDataShape<[DS, InferDataShape<B>]>,
+        R | 'list_map' | 'dtype:list' | ReqOf<B>
+    > {
+        const { element, body } = lambdaOf(this.dtype().element, fn as never)
+        return wrap(ops.ListMap.make({ operand: this.toOp(), element, body }))
+    }
+    /**
+     * The elements in ascending (the default) or descending order, duplicates kept. Null
+     * elements go last in either direction unless `nulls` says otherwise, as in `.sort()` of a
+     * relation. An empty list gives `[]`; a null list gives null.
+     * @example r.tags.sort()
+     * @example r.scores.sort('desc', { nulls: 'first' })
+     */
+    sort(
+        this: ListExpr<dt.DTList<cmp.OrderableDataType>, DS, R>,
+        direction: 'asc' | 'desc' = 'asc',
+        opts?: { nulls?: ops.NullsOrder },
+    ): ListExpr<DT, DS, R | 'list_sort'> {
+        return wrap(
+            ops.ListSort.make({
+                operand: this.toOp(),
+                direction,
+                ...(opts?.nulls === undefined ? {} : { nulls: opts.nulls }),
+            }),
+        )
+    }
+}
+
+/**
+ * A list literal of JS values, each converted to the element dtype `element`.
+ * @example ty.list(['volunteer', 'donor'], 'string')
+ */
+export function list<const E extends dt.IntoDtype>(
+    values: readonly NoInfer<ElementValue<dt.InferDtype<E>>>[],
+    element: E,
+): ListExpr<dt.DTList<dt.InferDtype<E>>, 'scalar', ListLitReq<dt.InferDtype<E>>> {
+    return wrap(listLitOp(values, dt.dtype(element)))
+}
+
+/**
+ * The values of an expression in each group as a list, in no particular order; SQL's
+ * `array_agg`. Nulls are kept, and with no rows it is null, not `[]`. Equivalent to
+ * `expr.collect()`.
+ */
+export function collect<DT extends DataType, E extends IVExpr<DT>>(
+    expr: E & IVExpr<DT>,
+): AggregateExpr<dt.DTList<DT>, 'collect' | 'dtype:list' | ReqOf<E>> {
+    return aggregate(ops.Collect.make({ operand: expr.toOp() }))
+}
 
 /** A reference to the column `name` of type `dtype`, outside any relation. */
 export function col<N extends string, DT extends IntoDtype>(

@@ -29,11 +29,12 @@ in a schema you can write the shorthand instead.
 | `interval`                                               | months, days and microseconds; see [intervals.md](./intervals.md)                 |
 | `null`                                                   |                                                                                   |
 | `custom`                                                 | an opaque backend type; object form only                                          |
+| `ty.DTList(element)`                                     | a list of `element`; JS value: an array; see [Lists](#lists)                      |
 
 Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
 
-Arrays, structs and maps are planned.
+Structs and maps are planned.
 
 ## Intervals
 
@@ -84,6 +85,29 @@ ty.cast(r.price, 'float64')
 ty.cast(r.amount_text, ty.DTDecimal(10, 2))
 ty.cast(r.id, 'string')
 ```
+
+## Lists
+
+A list column holds a variable-length list of values of one dtype; its dtype is `ty.DTList(element)`.
+
+```typescript
+const people = ty.table('people', { id: 'int64', team: 'string', tags: ty.DTList('string') })
+people.filter(r => r.tags.hasAny(['volunteer', 'donor']))
+people.derive(r => ({ vtags: r.tags.filter(t => t.startsWith('v')).sort() }))
+people.groupBy({ team: true }).agg(r => ({ ids: r.id.collect() }))
+```
+
+| Expression                                   | Result                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| `list.hasAny(values)`, `list.hasAll(values)` | `boolean`; null elements never match                                   |
+| `list.length()`                              | `int64`; null elements count                                           |
+| `list.filter(x => p)`, `list.map(x => e)`    | a list, in the list's order; `filter` drops elements where `p` is null |
+| `list.sort(direction?, { nulls? })`          | a list; nulls last by default                                          |
+| `x.collect()`, `ty.collect(x)`               | an aggregate list of `x`, nulls kept, in no particular order           |
+| `ty.list(values, element)`                   | a list literal, eg `ty.list(['a', 'b'], 'string')`                     |
+
+Only DuckDB and Postgres have lists; for other targets they are a type error. The full spec, with how each op
+handles null and empty lists, is in [lists.md](./lists.md).
 
 ## Sources
 
@@ -366,8 +390,8 @@ orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
 
 ## Aggregate functions
 
-`count`, `countDistinct`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `COUNT(DISTINCT ...)`,
-`SUM`, `AVG`, `MIN` and `MAX`.
+`count`, `countDistinct`, `sum`, `mean`, `min`, `max` and `collect`, like SQL's `COUNT`,
+`COUNT(DISTINCT ...)`, `SUM`, `AVG`, `MIN`, `MAX` and `array_agg`.
 Each is both a function and a method: `ty.sum(r.amount)` is `r.amount.sum()`.
 `ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`;
 `ty.countDistinct(expr)` counts its distinct non-null values and returns an int64.

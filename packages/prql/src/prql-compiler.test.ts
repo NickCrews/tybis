@@ -1091,3 +1091,12 @@ describe('PrqlCompiler — casts and decimals', () => {
         expect(() => toPrql(q)).toThrow(/dtype:decimal/)
     })
 })
+
+describe('PrqlCompiler — lists', () => {
+    it('rejects a list, which PRQL has no type for', () => {
+        const t = ty.table('people', { id: 'int64', tags: ty.DTList('string') })
+        const q = t.filter(r => r.tags.hasAny(['a']))
+        // @ts-expect-error cannot compile: dtype:list | list_has_any | list_value
+        expect(() => toPrql(q)).toThrow('prql cannot compile: dtype:list')
+    })
+})

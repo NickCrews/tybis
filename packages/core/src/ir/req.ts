@@ -1,4 +1,4 @@
-import type { DataType } from './datatype.js'
+import type { DataType, DTList, Typecode } from './datatype.js'
 
 /**
  * Requirement tokens.
@@ -23,8 +23,17 @@ export interface HasReq<R extends string> {
 /** The requirement tokens of `T`: an expression or relation, or `string` if `T` carries none. */
 export type ReqOf<T> = T extends HasReq<infer R> ? (string extends R ? string : R) : string
 
-/** The token for each data type in `DT`, eg `'dtype:int'`. */
-export type DtReq<DT extends DataType> = DT extends DataType ? `dtype:${DT['typecode']}` : never
+/**
+ * The token for each data type in `DT`, eg `'dtype:int'`. A list needs its element's tokens too,
+ * eg `'dtype:list' | 'dtype:uuid'`.
+ */
+export type DtReq<DT extends DataType> =
+    DT extends DTList<infer E>
+        ? // A list of any dtype needs every token; this also stops the recursion at `DataType`.
+          'dtype:list' | (DataType extends E ? `dtype:${Typecode}` : DtReq<E>)
+        : DT extends DataType
+          ? `dtype:${DT['typecode']}`
+          : never
 
 /** Every `dtype:*` token. */
 export type AnyDtReq = DtReq<DataType>

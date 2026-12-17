@@ -6,7 +6,14 @@ import {
     type ParquetOptions,
     type Schema,
 } from '@tybis/core'
-import { ANSI_SYNTAX, sqlDialect, sqlKit, sqlStringLiteral } from '../compiler.js'
+import {
+    ANSI_SYNTAX,
+    listElementSql,
+    listRules,
+    sqlDialect,
+    sqlKit,
+    sqlStringLiteral,
+} from '../compiler.js'
 import { f, param } from '../types.js'
 
 /** The DuckDB type for a dtype, eg for `CAST` or `read_csv(columns = ...)`. */
@@ -34,6 +41,8 @@ export function duckdbTypeName(dtype: DataType): string {
             return 'INTERVAL'
         case 'uuid':
             return 'UUID'
+        case 'list':
+            return `${duckdbTypeName(dtype.element)}[]`
         case 'null':
         case 'custom':
             throw new Error(`DuckDB has no type for the ${dtype.typecode} dtype`)
@@ -123,5 +132,33 @@ export const duckdbSql = sqlDialect(
             ops.TemporalToString,
             (op, c) => f`strftime(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
         ),
+        ...listRules([
+            sqlKit.on(ops.ListLength, (op, c) => f`len(${c.compile(op.args.operand)})`),
+            sqlKit.on(
+                ops.ListHasAny,
+                (op, c) =>
+                    f`list_has_any(${c.compile(op.args.operand)}, ${c.compile(op.args.values)})`,
+            ),
+            // `list_has_all` ignores nulls in its second list.
+            sqlKit.on(
+                ops.ListHasAll,
+                (op, c) =>
+                    f`list_has_all(${c.compile(op.args.operand)}, ${c.compile(op.args.values)})`,
+            ),
+            sqlKit.on(ops.ListFilter, (op, c) => {
+                const name = listElementSql(op.args.element.args.name)
+                return f`list_filter(${c.compile(op.args.operand)}, lambda ${[name]}: ${c.compile(op.args.predicate)})`
+            }),
+            sqlKit.on(ops.ListMap, (op, c) => {
+                const name = listElementSql(op.args.element.args.name)
+                return f`list_transform(${c.compile(op.args.operand)}, lambda ${[name]}: ${c.compile(op.args.body)})`
+            }),
+            // The null order is always written: DuckDB's default depends on a setting.
+            sqlKit.on(ops.ListSort, (op, c) => {
+                const direction = op.args.direction === 'desc' ? 'DESC' : 'ASC'
+                const nulls = op.args.nulls === 'first' ? 'NULLS FIRST' : 'NULLS LAST'
+                return f`list_sort(${c.compile(op.args.operand)}, '${[direction]}', '${[nulls]}')`
+            }),
+        ]),
     ],
 )

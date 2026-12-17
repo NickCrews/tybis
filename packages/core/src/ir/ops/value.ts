@@ -1,6 +1,6 @@
 import { type DataType } from '../datatype.js'
 import * as dt from '../datatype.js'
-import { highestDataShape } from '../datashape.js'
+import { highestDataShape, type DataShape } from '../datashape.js'
 import { defineVOp, type FromArgs, type IVOp, type NodeOf } from '../ir.js'
 import { getOp, opSet, type NodesOf } from '../opset.js'
 import { childVOps, someVOp } from '../walk.js'
@@ -118,6 +118,10 @@ export type CountDistinctOp = NodeOf<typeof CountDistinct>
 function assertOrderable(dtype: DataType, what: string): void {
     if (dtype.typecode === 'interval') {
         throw new Error(`${what}: intervals have no order`)
+    }
+    // Backends order lists differently, eg by length first or element by element.
+    if (dtype.typecode === 'list') {
+        throw new Error(`${what}: lists have no order`)
     }
 }
 function ordering<const K extends string>(kind: K) {
@@ -539,6 +543,191 @@ export function inValuesCandidates(op: InValuesOp): readonly IVOp[] {
 }
 
 // ---------------------------------------------------------------------------
+// List ops
+// ---------------------------------------------------------------------------
+
+function listOf(kind: string, d: DataType): dt.DTList {
+    if (d.typecode !== 'list') {
+        throw new Error(`${kind}: expected a list, got ${JSON.stringify(d)}`)
+    }
+    return d
+}
+
+/**
+ * Whether values of dtypes `a` and `b` can be compared for equality, as list elements are:
+ * the same typecode, both numeric, or either the null dtype. Intervals are rejected, since
+ * the backends compare them with their own equality, not tybis's.
+ */
+function assertElementsComparable(kind: string, a: DataType, b: DataType): void {
+    if (a.typecode === 'interval' || b.typecode === 'interval') {
+        throw new Error(`${kind}: lists of intervals are not supported`)
+    }
+    if (a.typecode === 'null' || b.typecode === 'null') return
+    const numeric = (d: DataType) =>
+        d.typecode === 'int' || d.typecode === 'float' || d.typecode === 'decimal'
+    if (numeric(a) && numeric(b)) return
+    if (a.typecode === 'list' && b.typecode === 'list') {
+        return assertElementsComparable(kind, a.element, b.element)
+    }
+    if (a.typecode !== b.typecode) {
+        throw new Error(
+            `${kind}: cannot compare elements of dtype ${JSON.stringify(a)} and ${JSON.stringify(b)}`,
+        )
+    }
+}
+
+/** A list of the values of `elements`, in order, of list dtype `dtype`, eg SQL's `ARRAY[1, 2]`. */
+export const ListValue = defineVOp({
+    kind: 'list_value',
+    args: arg.object({ elements: arg.array(arg.vop()), dtype: arg.dtype('list') }),
+    dtype: a => {
+        for (const e of a.elements) assertElementsComparable('list_value', a.dtype.element, e.dtype)
+        return a.dtype
+    },
+    dshape: a => a.elements.reduce<DataShape>((s, e) => highestDataShape(s, e.dshape), 'scalar'),
+})
+export type ListValueOp = NodeOf<typeof ListValue>
+
+const LIST_UNARY = arg.object({ operand: arg.vop('list') })
+const LIST_BINARY = arg.object({ operand: arg.vop('list'), values: arg.vop('list') })
+
+/**
+ * The number of elements of `operand`. Null elements count, so `[null]` has length 1; an empty
+ * list has length 0, and a null list has a null length.
+ */
+export const ListLength = unary('list_length', LIST_UNARY, dt.DTInt(64))
+export type ListLengthOp = NodeOf<typeof ListLength>
+
+function listTest<const K extends string>(kind: K) {
+    return defineVOp({
+        kind,
+        args: LIST_BINARY,
+        dtype: a => {
+            assertElementsComparable(
+                kind,
+                listOf(kind, a.operand.dtype).element,
+                listOf(kind, a.values.dtype).element,
+            )
+            return dt.DTBoolean()
+        },
+        dshape: a => highestDataShape(a.operand.dshape, a.values.dshape),
+    })
+}
+/**
+ * Whether some non-null element of `operand` equals some non-null element of `values`. Null
+ * elements never match, so `[1, null]` has any of `[null]` is false. False when either list
+ * is empty or has only nulls; null when either list is null. Duplicates make no difference.
+ */
+export const ListHasAny = listTest('list_has_any')
+export type ListHasAnyOp = NodeOf<typeof ListHasAny>
+/**
+ * Whether each non-null element of `values` equals some element of `operand`. Null elements of
+ * `values` are ignored, so `values` of `[]` or `[null]` give true, even for an empty `operand`;
+ * null elements of `operand` match nothing. Null when either list is null. Duplicates make no
+ * difference: `[1]` has all of `[1, 1]`.
+ */
+export const ListHasAll = listTest('list_has_all')
+export type ListHasAllOp = NodeOf<typeof ListHasAll>
+
+/**
+ * The values of `operand` in each group, as a list, in no particular order. Null values are
+ * kept, so a group whose values are all null gives a list of nulls, not null or `[]`. With no
+ * rows the result is null, not `[]`: `agg()` over an empty relation, or a window that holds no
+ * rows. Under a window with `sortBy`, each row gets the values of the rows up to its peers.
+ */
+export const Collect = aggregate('collect', a => dt.DTList(a.operand.dtype))
+export type CollectOp = NodeOf<typeof Collect>
+
+/**
+ * The element of a list that a lambda of {@link ListFilter} or {@link ListMap} is evaluated
+ * for. `name` binds it to the lambda whose `element` arg is the same node; the dataframe API
+ * names it `e<n>`, where n is one more than the largest n of the lambdas nested inside, so a
+ * nested lambda never hides an outer one. It is a scalar: one value per element of each row.
+ */
+export const ListElement = defineVOp({
+    kind: 'list_element',
+    args: arg.object({ name: arg.string(), dtype: arg.dtype() }),
+    dtype: a => a.dtype,
+    dshape: 'scalar',
+})
+export type ListElementOp = NodeOf<typeof ListElement>
+
+/** The shared checks of a lambda: its element's dtype, and no aggregate or window in `body`. */
+function checkLambda(
+    kind: string,
+    a: { operand: IVOp<dt.DTList>; element: ListElementOp; body: IVOp },
+    ops: Parameters<typeof getOp>[0],
+): void {
+    const element = listOf(kind, a.operand.dtype).element
+    if (!dt.eq(element, a.element.dtype) || element.nullable !== a.element.dtype.nullable) {
+        throw new Error(
+            `${kind}: the element has dtype ${JSON.stringify(a.element.dtype)}, but the list's elements are ${JSON.stringify(element)}`,
+        )
+    }
+    if (someVOp(a.body, o => o.kind === 'window' || Boolean(getOp(ops, o.kind)?.meta.aggregate))) {
+        throw new Error(`${kind}: the lambda cannot contain an aggregate or a window function`)
+    }
+}
+
+/**
+ * The elements of `operand` for which `predicate` is true, in their order. An element for which
+ * it is false or null is dropped, as in a WHERE clause. An empty or no-match result is `[]`;
+ * a null list gives null.
+ */
+export const ListFilter = defineVOp({
+    kind: 'list_filter',
+    args: arg.object({
+        operand: arg.vop('list'),
+        element: arg.nodeOf(ListElement),
+        predicate: arg.vop('boolean'),
+    }),
+    dtype: (a, ops) => {
+        checkLambda('list_filter', { ...a, body: a.predicate }, ops)
+        return a.operand.dtype
+    },
+    dshape: a => highestDataShape(a.operand.dshape, a.predicate.dshape),
+})
+export type ListFilterOp = NodeOf<typeof ListFilter>
+
+/**
+ * `body` evaluated for each element of `operand`, in order: a list of the same length. Null
+ * elements are passed to `body` like any other. An empty list gives `[]`; a null list gives null.
+ */
+export const ListMap = defineVOp({
+    kind: 'list_map',
+    args: arg.object({
+        operand: arg.vop('list'),
+        element: arg.nodeOf(ListElement),
+        body: arg.vop(),
+    }),
+    dtype: (a, ops) => {
+        checkLambda('list_map', a, ops)
+        return dt.DTList(a.body.dtype)
+    },
+    dshape: a => highestDataShape(a.operand.dshape, a.body.dshape),
+})
+export type ListMapOp = NodeOf<typeof ListMap>
+
+/**
+ * The elements of `operand`, sorted, duplicates kept. Without `nulls`, null elements sort last
+ * in either direction, as for a sort key. An empty list gives `[]`; a null list gives null.
+ */
+export const ListSort = defineVOp({
+    kind: 'list_sort',
+    args: arg.object({
+        operand: arg.vop('list'),
+        direction: arg.literal('asc', 'desc'),
+        nulls: arg.optional(arg.literal('first', 'last')),
+    }),
+    dtype: a => {
+        assertOrderable(listOf('list_sort', a.operand.dtype).element, 'list_sort')
+        return a.operand.dtype
+    },
+    dshape: sameShape,
+})
+export type ListSortOp = NodeOf<typeof ListSort>
+
+// ---------------------------------------------------------------------------
 // The core value ops
 // ---------------------------------------------------------------------------
 
@@ -600,7 +789,30 @@ export const CORE_VOPS = opSet(
     ScalarSubquery,
     InSubquery,
     InValues,
+    ListValue,
+    ListLength,
+    ListHasAny,
+    ListHasAll,
+    Collect,
+    ListElement,
+    ListFilter,
+    ListMap,
+    ListSort,
 )
+
+/** The kinds of the list ops, which only dialects with a list type compile. */
+export const LIST_KINDS = [
+    ListValue.kind,
+    ListLength.kind,
+    ListHasAny.kind,
+    ListHasAll.kind,
+    Collect.kind,
+    ListElement.kind,
+    ListFilter.kind,
+    ListMap.kind,
+    ListSort.kind,
+] as const
+export type ListKind = (typeof LIST_KINDS)[number]
 
 /** A node of a core value op: a union to `switch` on by `kind`. */
 export type BuiltinVOp = NodesOf<typeof CORE_VOPS>

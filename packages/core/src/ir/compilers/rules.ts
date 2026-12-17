@@ -1,4 +1,4 @@
-import type { Typecode } from '../datatype.js'
+import type { DataType, Typecode } from '../datatype.js'
 import { childNodes, isROp, isVOp, type Node, type AnyOpDef, type NodeOf } from '../ir.js'
 import {
     REQ,
@@ -197,9 +197,14 @@ function rootNode(tree: Compilable): Node {
     return tree as Node
 }
 
+/** The typecode of `d`, and of its element if it is a list, as {@link DtReq} has them. */
+function dtypeTypecodes(d: DataType): Typecode[] {
+    return d.typecode === 'list' ? ['list', ...dtypeTypecodes(d.element)] : [d.typecode]
+}
+
 function typecodesOf(node: Node): Typecode[] {
-    if (isVOp(node)) return [node.dtype.typecode]
-    if (isROp(node)) return Object.values(node.schema).map(d => d.typecode)
+    if (isVOp(node)) return dtypeTypecodes(node.dtype)
+    if (isROp(node)) return Object.values(node.schema).flatMap(dtypeTypecodes)
     return []
 }
 

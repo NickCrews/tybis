@@ -13,6 +13,12 @@ pnpm example penguins-filter                  # print an example's PRQL and SQL
 pnpm --filter @tybis/examples test -u          # rewrite the examples' expected output after an intended change
 ```
 
+## Tests against databases
+
+Some SQL tests run the compiled queries: on SQLite with `node:sqlite`, and on DuckDB (`@duckdb/node-api`) and
+Postgres (PGlite, Postgres compiled to WebAssembly) in process, so they need no server. The helpers are in
+[`packages/sql/src/test-utils`](../packages/sql/src/test-utils).
+
 ## Examples
 
 Each folder in `packages/examples` has an `example.ts`, whose default export is the relation to compile,
