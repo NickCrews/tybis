@@ -19,12 +19,16 @@ import { isVOp } from '../../ir/ir.js'
 import {
     AcceptableJsVal,
     ExplicitOrInferredDtype,
+    DecimalLiteral,
+    decimalDtypeOf,
+    decimalLiteralValue,
     IntervalLiteral,
     intervalFieldsOf,
     intervalValueOf,
     litOp,
     type IntervalFieldsOf,
     type IntervalParts,
+    type IntoDecimalLiteralValue,
 } from '../../ir/ops/lit.js'
 
 // ---------------------------------------------------------------------------
@@ -36,23 +40,25 @@ type LitKind<DT extends DataType> = DT extends dt.DTInt
     ? 'int_literal'
     : DT extends dt.DTFloat
       ? 'float_literal'
-      : DT extends dt.DTString
-        ? 'string_literal'
-        : DT extends dt.DTBoolean
-          ? 'boolean_literal'
-          : DT extends dt.DTNull
-            ? 'null_literal'
-            : DT extends dt.DTTimestamp
-              ? 'timestamp_literal'
-              : DT extends dt.DTDate
-                ? 'date_literal'
-                : DT extends dt.DTTime
-                  ? 'time_literal'
-                  : DT extends dt.DTInterval
-                    ? 'interval_literal'
-                    : DT extends dt.DTUUID
-                      ? 'uuid_literal'
-                      : never
+      : DT extends dt.DTDecimal
+        ? 'decimal_literal'
+        : DT extends dt.DTString
+          ? 'string_literal'
+          : DT extends dt.DTBoolean
+            ? 'boolean_literal'
+            : DT extends dt.DTNull
+              ? 'null_literal'
+              : DT extends dt.DTTimestamp
+                ? 'timestamp_literal'
+                : DT extends dt.DTDate
+                  ? 'date_literal'
+                  : DT extends dt.DTTime
+                    ? 'time_literal'
+                    : DT extends dt.DTInterval
+                      ? 'interval_literal'
+                      : DT extends dt.DTUUID
+                        ? 'uuid_literal'
+                        : never
 
 /** The tokens of a literal of type `DT`. */
 export type LitReq<DT extends DataType> = LitKind<DT> | DtReq<DT>
@@ -123,6 +129,7 @@ export function vOpToVExpr<DT extends DataType, DS extends DataShape, R extends 
     if (d.typecode === 'string') return new StringExpr(op as IVOp<dt.DTString, DS>) as Out
     if (d.typecode === 'int') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as Out
     if (d.typecode === 'float') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as Out
+    if (d.typecode === 'decimal') return new NumericExpr(op as IVOp<dt.NumericDataType, DS>) as Out
     if (d.typecode === 'boolean') return new BooleanExpr(op as IVOp<dt.DTBoolean, DS>) as Out
     if (d.typecode === 'date') return new DateExpr(op as IVOp<dt.DTDate, DS>) as Out
     if (d.typecode === 'time') return new TimeExpr(op as IVOp<dt.DTTime, DS>) as Out
@@ -387,7 +394,43 @@ export class NullExpr<
 > extends GenericVExpr<dt.DTNull, DS, R> {}
 
 // ---------------------------------------------------------------------------
-// Numeric expressions (int32, int64, float32, float64)
+// Casts
+// ---------------------------------------------------------------------------
+
+/** The dtypes `cast()` converts to: ints, floats, decimals and strings. */
+export type CastTarget =
+    | dt.NumericDataType
+    | dt.DTString
+    | 'int'
+    | 'int8'
+    | 'int16'
+    | 'int32'
+    | 'int64'
+    | 'float'
+    | 'float32'
+    | 'float64'
+    | 'decimal'
+    | 'string'
+
+/**
+ * `expr` converted to the dtype `to`, like SQL's `CAST`: ints, floats, decimals and strings
+ * convert to each other. How a value that does not fit is rounded, or whether it is an error,
+ * is up to the backend, and so is a string that is not a number.
+ * @example ty.cast(r.price, 'float64')
+ * @example ty.cast(r.amount_text, ty.DTDecimal(10, 2))
+ */
+export function cast<
+    E extends IVExpr<dt.NumericDataType | dt.DTString>,
+    const T extends CastTarget,
+>(
+    expr: E,
+    to: T,
+): VExpr<dt.InferDtype<T>, InferDataShape<E>, ReqOf<E> | 'cast' | DtReq<dt.InferDtype<T>>> {
+    return wrap(ops.Cast.make({ operand: expr.toOp(), to: dt.dtype(to) }))
+}
+
+// ---------------------------------------------------------------------------
+// Numeric expressions (ints, floats and decimals)
 // ---------------------------------------------------------------------------
 
 type NumArg = number | IVExpr<dt.NumericDataType, any>
@@ -427,7 +470,8 @@ export class NumericExpr<
     > {
         return wrap(ops.Div.make({ left: this.toOp(), right: toOpValue(other) }))
     }
-    sum(): AggregateExpr<DT, R | 'sum'> {
+    /** The sum. A decimal sum has the most digits, {@link dt.DECIMAL_MAX_PRECISION}, and the same scale. */
+    sum(): AggregateExpr<dt.SumDataType<DT>, R | 'sum'> {
         return aggregate(ops.Sum.make({ operand: this.toOp() }))
     }
     mean(): AggregateExpr<dt.DTFloat<64>, R | 'mean' | DtReq<dt.DTFloat>> {
@@ -707,6 +751,26 @@ export function interval<const P extends IntervalParts>(
 }
 
 // ---------------------------------------------------------------------------
+// Decimal literals
+// ---------------------------------------------------------------------------
+
+/**
+ * A decimal literal. Without `dtype`, its precision and scale are the narrowest that hold the
+ * digits as written, so `'12.50'` is DECIMAL(4, 2). `value` is a string of digits, a `bigint`
+ * or a safe integer; a fractional `number` is refused, since most decimal fractions, eg 0.1,
+ * have no exact `number`.
+ * @example ty.decimal('19.99')
+ * @example ty.decimal('5', { typecode: 'decimal', precision: 10, scale: 2, nullable: true }) // 5.00
+ */
+export function decimal<const D extends dt.DTDecimal = dt.DTDecimal>(
+    value: IntoDecimalLiteralValue,
+    dtype?: D,
+): NumericExpr<D, 'scalar', LitReq<dt.DTDecimal>> {
+    const d = dtype ? (dt.dtype(dtype) as dt.DTDecimal) : decimalDtypeOf(value)
+    return wrap(DecimalLiteral.make({ value: decimalLiteralValue(value, d), dtype: d }))
+}
+
+// ---------------------------------------------------------------------------
 // UUID expressions
 // ---------------------------------------------------------------------------
 
@@ -769,7 +833,7 @@ export function count(expr?: IVExpr): Int64Scalar<string> {
  */
 export function sum<DT extends dt.NumericDataType, E extends IVExpr<DT>>(
     expr: E & IVExpr<DT>,
-): AggregateExpr<DT, 'sum' | ReqOf<E>> {
+): AggregateExpr<dt.SumDataType<DT>, 'sum' | ReqOf<E>> {
     return aggregate(ops.Sum.make({ operand: expr.toOp() }))
 }
 

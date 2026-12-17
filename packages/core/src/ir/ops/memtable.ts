@@ -278,6 +278,9 @@ function checkCellValue(value: unknown, dtype: DataType, where: string): void {
         case 'float':
             if (typeof value !== 'number') fail('a number')
             return
+        case 'decimal':
+            if (typeof value !== 'string') fail("a string of digits, eg '12.50'")
+            return
         case 'date':
             if (typeof value !== 'string' || !ISO_DATE.test(value))
                 fail("an ISO date string 'YYYY-MM-DD'")

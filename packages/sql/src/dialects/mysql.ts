@@ -24,6 +24,9 @@ function shift(operand: Sql, interval: IVOp, sign: 1 | -1): Sql {
     return out
 }
 
+/** The most digits after the point a MySQL `DECIMAL` holds. */
+const MYSQL_MAX_DECIMAL_SCALE = 30
+
 /**
  * The MySQL type for a dtype in `CAST`, which takes fewer type names than a column declaration:
  * eg `SIGNED`, not `BIGINT`.
@@ -39,6 +42,13 @@ function mysqlCompileDtype(dtype: DataType): string {
             return 'SIGNED'
         case 'float':
             return dtype.size === 64 ? 'DOUBLE' : 'FLOAT'
+        case 'decimal':
+            if (dtype.scale > MYSQL_MAX_DECIMAL_SCALE) {
+                throw new Error(
+                    `MySQL has no type for DECIMAL(${dtype.precision}, ${dtype.scale}): its scale is at most ${MYSQL_MAX_DECIMAL_SCALE}`,
+                )
+            }
+            return `DECIMAL(${dtype.precision}, ${dtype.scale})`
         case 'date':
             return 'DATE'
         case 'time':

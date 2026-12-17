@@ -54,6 +54,96 @@ export const FloatLiteral = defineVOp({
 })
 export type FloatLiteralOp = NodeOf<typeof FloatLiteral>
 
+/** What `lit(value, decimalDtype)` accepts: the digits as a string, or an integer. */
+export type IntoDecimalLiteralValue = string | bigint | number
+const DECIMAL_RE = /^([+-]?)(\d*)(?:\.(\d*))?$/
+
+/**
+ * The canonical text of a decimal: an optional `-`, the digits before the point with no
+ * leading zeros (but at least one digit), and, when `scale > 0`, a point and exactly `scale`
+ * digits, eg `-12.50` for scale 2. Zero has no sign.
+ *
+ * `value` is a string of digits with an optional sign and point, eg `'12.5'` or `'-.5'`, a
+ * `bigint`, or a safe integer `number`; a fractional `number` is refused, since most decimal
+ * fractions, eg 0.1, have no exact `number`. Throws if `value` has more digits after the point
+ * than `scale`, rather than rounding, or more before it than `precision - scale`.
+ */
+export function decimalLiteralValue(value: IntoDecimalLiteralValue, dtype: dt.DTDecimal): string {
+    let text: string
+    if (typeof value === 'bigint') {
+        text = value.toString()
+    } else if (typeof value === 'number') {
+        if (!Number.isSafeInteger(value)) {
+            throw new Error(
+                `A decimal literal from a number must be a safe integer, got ${value}; pass a string such as '${value}' for exact digits`,
+            )
+        }
+        text = String(value)
+    } else if (typeof value === 'string') {
+        text = value.trim()
+    } else {
+        throw new Error(`Cannot convert ${typeof value} '${value}' to decimal literal`)
+    }
+    const m = DECIMAL_RE.exec(text)
+    if (!m || (m[2] === '' && (m[3] ?? '') === '')) {
+        throw new Error(
+            `Invalid decimal: '${text}'. Expected digits with an optional sign and point, eg '-12.50'`,
+        )
+    }
+    const whole = m[2]!.replace(/^0+/, '')
+    const frac = (m[3] ?? '').replace(/0+$/, '')
+    if (frac.length > dtype.scale) {
+        throw new Error(`Decimal '${text}' has more than ${dtype.scale} digits after the point`)
+    }
+    if (whole.length > dtype.precision - dtype.scale) {
+        throw new Error(
+            `Decimal '${text}' does not fit DECIMAL(${dtype.precision}, ${dtype.scale}), which holds ${dtype.precision - dtype.scale} digits before the point`,
+        )
+    }
+    const isZero = whole === '' && frac === ''
+    const sign = m[1] === '-' && !isZero ? '-' : ''
+    const fixed = dtype.scale > 0 ? `.${frac.padEnd(dtype.scale, '0')}` : ''
+    return `${sign}${whole || '0'}${fixed}`
+}
+
+/** The narrowest decimal dtype that holds `value` exactly, eg DECIMAL(4, 2) for `'12.50'`. */
+export function decimalDtypeOf(value: IntoDecimalLiteralValue): dt.DTDecimal {
+    // Read the value with the widest scale that leaves room for its digits.
+    const text = typeof value === 'string' ? value.trim() : String(value)
+    const m = DECIMAL_RE.exec(text)
+    if (!m)
+        throw new Error(
+            `Invalid decimal: '${text}'. Expected digits with an optional sign and point, eg '-12.50'`,
+        )
+    const whole = Math.max(m[2]!.replace(/^0+/, '').length, 1)
+    const scale = (m[3] ?? '').length
+    if (whole + scale > dt.DECIMAL_MAX_PRECISION) {
+        throw new Error(`Decimal '${text}' has more than ${dt.DECIMAL_MAX_PRECISION} digits`)
+    }
+    const d = dt.DTDecimal(whole + scale, scale)
+    decimalLiteralValue(value, d)
+    return d
+}
+
+/**
+ * A decimal. `value` is its canonical text (see {@link decimalLiteralValue}), which keeps every
+ * digit and survives `JSON.stringify`, where a `number` would round and a `bigint` would not
+ * serialize.
+ */
+export const DecimalLiteral = defineVOp({
+    kind: 'decimal_literal',
+    args: arg.object({ value: arg.string(), dtype: arg.dtype('decimal') }),
+    dtype: a => {
+        const canonical = decimalLiteralValue(a.value, a.dtype)
+        if (canonical !== a.value) {
+            throw new Error(`Decimal literal '${a.value}' is not in canonical form '${canonical}'`)
+        }
+        return a.dtype
+    },
+    dshape: 'scalar',
+})
+export type DecimalLiteralOp = NodeOf<typeof DecimalLiteral>
+
 type IntoStringLiteralValue = string | boolean | number | null | Date
 function ensureStringLiteralValue(value: IntoStringLiteralValue): string {
     if (typeof value === 'string') {
@@ -335,21 +425,23 @@ export type LiteralValueCoercibleTo<DT extends DataType> = DT extends dt.DTInt
     ? IntoIntLiteralValue
     : DT extends dt.DTFloat
       ? IntoFloatLiteralValue
-      : DT extends dt.DTString
-        ? IntoStringLiteralValue
-        : DT extends dt.DTBoolean
-          ? IntoBooleanLiteralValue
-          : DT extends dt.DTTimestamp
-            ? IntoTimestampLiteralValue
-            : DT extends dt.DTDate
-              ? IntoDateLiteralValue
-              : DT extends dt.DTTime
-                ? IntoTimeLiteralValue
-                : DT extends dt.DTInterval
-                  ? IntervalParts
-                  : DT extends dt.DTUUID
-                    ? IntoUuidLiteralValue
-                    : never
+      : DT extends dt.DTDecimal
+        ? IntoDecimalLiteralValue
+        : DT extends dt.DTString
+          ? IntoStringLiteralValue
+          : DT extends dt.DTBoolean
+            ? IntoBooleanLiteralValue
+            : DT extends dt.DTTimestamp
+              ? IntoTimestampLiteralValue
+              : DT extends dt.DTDate
+                ? IntoDateLiteralValue
+                : DT extends dt.DTTime
+                  ? IntoTimeLiteralValue
+                  : DT extends dt.DTInterval
+                    ? IntervalParts
+                    : DT extends dt.DTUUID
+                      ? IntoUuidLiteralValue
+                      : never
 
 export type AcceptableJsVal<DT extends dt.IntoDtype | undefined = undefined> =
     DT extends dt.IntoDtype ? LiteralValueCoercibleTo<dt.InferDtype<DT>> : InferrableJsType
@@ -389,6 +481,11 @@ export function litOp<
         case 'float':
             return FloatLiteral.make({
                 value: ensureFloatLiteralValue(value as IntoFloatLiteralValue),
+                dtype: finalDtype,
+            }) as unknown as R
+        case 'decimal':
+            return DecimalLiteral.make({
+                value: decimalLiteralValue(value as IntoDecimalLiteralValue, finalDtype),
                 dtype: finalDtype,
             }) as unknown as R
         case 'timestamp':

@@ -21,6 +21,7 @@ export {
     Div,
     Sum,
     Mean,
+    Cast,
     Upper,
     Lower,
     Contains,
@@ -48,6 +49,7 @@ export {
 export {
     IntLiteral,
     FloatLiteral,
+    DecimalLiteral,
     StringLiteral,
     BooleanLiteral,
     NullLiteral,

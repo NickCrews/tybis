@@ -1038,3 +1038,32 @@ describe('PrqlCompiler sources', () => {
         )
     })
 })
+
+describe('PrqlCompiler — casts and decimals', () => {
+    const t = ty.table('t', { n: 'int64', s: 'string' })
+
+    it('a cast is `as` with PRQL’s int, float or text type', () => {
+        const q = t.select(r => ({
+            a: ty.cast(r.n, 'string'),
+            b: ty.cast(r.s, 'int32'),
+            c: ty.cast(r.n, 'float64'),
+        }))
+        expect(toPrql(q)).toMatchInlineSnapshot(`
+          "from t
+          select {
+            a = (n | as text),
+            b = (s | as int),
+            c = (n | as float)
+          }"
+        `)
+    })
+
+    it('PRQL has no decimal type: a type error, and an error at runtime', () => {
+        const d = ty.table('d', { price: ty.DTDecimal(10, 2) })
+        // @ts-expect-error PRQL has no decimal type
+        expect(() => toPrql(d)).toThrow(/prql cannot compile: .*dtype:decimal/)
+        const q = t.select(r => ({ a: ty.cast(r.n, ty.DTDecimal(10, 2)) }))
+        // @ts-expect-error PRQL has no decimal type
+        expect(() => toPrql(q)).toThrow(/dtype:decimal/)
+    })
+})

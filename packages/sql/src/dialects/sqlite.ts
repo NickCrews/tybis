@@ -1,4 +1,4 @@
-import { ops, type DataType, type IVOp } from '@tybis/core'
+import { ALL_TYPECODES, ops, type DataType, type IVOp, type Typecode } from '@tybis/core'
 import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { constantInterval, negateInterval } from '../interval.js'
 import { f, param, type Sql } from '../types.js'
@@ -40,7 +40,9 @@ function shift(operand: Sql, interval: IVOp, sign: 1 | -1, result: 'date' | 'tim
 
 /**
  * The SQLite storage class for a dtype. SQLite has no date, time or boolean types: it stores dates
- * and times as ISO 8601 TEXT, and booleans as the integers 1 and 0.
+ * and times as ISO 8601 TEXT, and booleans as the integers 1 and 0. It has no decimal type either:
+ * a `NUMERIC` column stores a REAL or an INTEGER, which would lose digits, so decimals are not
+ * among its dtypes.
  */
 function sqliteCompileDtype(dtype: DataType): string {
     switch (dtype.typecode) {
@@ -57,6 +59,7 @@ function sqliteCompileDtype(dtype: DataType): string {
         case 'uuid':
             return 'TEXT'
         case 'null':
+        case 'decimal':
         case 'custom':
             throw new Error(`SQLite has no type for the ${dtype.typecode} dtype`)
     }
@@ -105,4 +108,5 @@ export const sqliteSql = sqlDialect(
             shift(c.compile(op.args.operand), op.args.interval, -1, 'timestamp'),
         ),
     ],
+    ALL_TYPECODES.filter((tc): tc is Exclude<Typecode, 'decimal'> => tc !== 'decimal'),
 )
