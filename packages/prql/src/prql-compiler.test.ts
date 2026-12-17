@@ -317,10 +317,14 @@ describe('PrqlCompiler — comparison ops', () => {
         `)
     })
 
-    it('isIn([]) of no values', () => {
+    it('isIn([]) of no values, and of only nulls', () => {
         expect(toPrql(table.filter(r => r.f64a.isIn([])))).toMatchInlineSnapshot(`
           "from data
-          filter (f64a | in [])"
+          filter case [f64a == null => null, true => false]"
+        `)
+        expect(toPrql(table.filter(r => r.name.isIn(['a', null])))).toMatchInlineSnapshot(`
+          "from data
+          filter (name | in ["a"])"
         `)
     })
 

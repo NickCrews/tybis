@@ -345,13 +345,36 @@ describe('isIn([...values]) in every dialect', () => {
         `)
     })
 
-    it('compiles an empty list to FALSE', () => {
-        expect(sqlOf(t.filter(r => r.id.isIn([])))).toMatchInlineSnapshot(`
+    it('leaves null literals out of the list', () => {
+        expect(sqlOf(t.filter(r => r.id.isIn([1, null])))).toMatchInlineSnapshot(`
           {
-            "duckdbSql": "SELECT * FROM "users" WHERE FALSE",
-            "mysqlSql": "SELECT * FROM \`users\` WHERE FALSE",
-            "postgresSql": "SELECT * FROM "users" WHERE FALSE",
-            "sqliteSql": "SELECT * FROM "users" WHERE FALSE",
+            "duckdbSql": "SELECT * FROM "users" WHERE "id" IN (1)",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE \`id\` IN (1)",
+            "postgresSql": "SELECT * FROM "users" WHERE "id" IN (1)",
+            "sqliteSql": "SELECT * FROM "users" WHERE "id" IN (1)",
+          }
+        `)
+    })
+
+    it('compiles an empty list to null for a null operand, else FALSE', () => {
+        expect(sqlOf(t.filter(r => r.id.isIn([null])))).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "users" WHERE CASE WHEN "id" IS NULL THEN NULL ELSE FALSE END",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE CASE WHEN \`id\` IS NULL THEN NULL ELSE FALSE END",
+            "postgresSql": "SELECT * FROM "users" WHERE CASE WHEN "id" IS NULL THEN NULL ELSE FALSE END",
+            "sqliteSql": "SELECT * FROM "users" WHERE CASE WHEN "id" IS NULL THEN NULL ELSE FALSE END",
+          }
+        `)
+    })
+
+    it('compiles an empty list on a non-nullable operand to FALSE', () => {
+        const strict = ty.table('strict', { id: { typecode: 'int', size: 64, nullable: false } })
+        expect(sqlOf(strict.filter(r => r.id.isIn([])))).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "strict" WHERE FALSE",
+            "mysqlSql": "SELECT * FROM \`strict\` WHERE FALSE",
+            "postgresSql": "SELECT * FROM "strict" WHERE FALSE",
+            "sqliteSql": "SELECT * FROM "strict" WHERE FALSE",
           }
         `)
     })

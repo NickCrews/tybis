@@ -223,19 +223,30 @@ describe('isIn([...values]), run on SQLite', () => {
         expect(ids(items.filter(r => r.id.isIn([2, 3])))).toEqual([2, 3])
     })
 
-    it('keeps no rows for an empty list', () => {
+    /** The value of `e(row)` for each row, by id; SQLite returns booleans as 0 and 1. */
+    const values = (e: (r: (typeof items)['cols']) => ty.VExpr<any, any>) =>
+        db.run(items.derive(r => ({ e: e(r) })).sort({ id: 'asc' })).map(row => row.e)
+
+    it('is null for a null operand and false otherwise, for an empty list', () => {
         expect(ids(items.filter(r => r.id.isIn([])))).toEqual([])
-        expect(
-            db.run(items.derive(r => ({ e: r.tag.isIn([]) })).sort({ id: 'asc' })).map(r => r.e),
-        ).toEqual([0, 0, 0])
+        expect(values(r => r.tag.isIn([]))).toEqual([0, 0, null])
+    })
+
+    it('ignores nulls in the list', () => {
+        expect(values(r => r.tag.isIn(['a', null]))).toEqual([1, 0, null])
+        expect(values(r => r.tag.isIn([null]))).toEqual([0, 0, null])
+    })
+
+    it('follows SQL for a value that is null at runtime: no match gives null', () => {
+        expect(values(r => ty.lit('z').isIn([r.tag]))).toEqual([0, 0, null])
     })
 
     it('is null for a null operand, so .not() drops that row too', () => {
         expect(ids(items.filter(r => r.tag.isIn(['a']).not()))).toEqual([2])
     })
 
-    it('keeps every row, nulls included, for .not() of an empty list', () => {
-        expect(ids(items.filter(r => r.tag.isIn([]).not()))).toEqual([1, 2, 3])
+    it('keeps every non-null row for .not() of an empty list', () => {
+        expect(ids(items.filter(r => r.tag.isIn([]).not()))).toEqual([1, 2])
     })
 
     it('keeps nulls with .or(isNull())', () => {

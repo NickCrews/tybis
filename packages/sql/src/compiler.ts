@@ -389,15 +389,19 @@ export const ANSI_RULES = [
         ops.InSubquery,
         (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(op.args.relation)})`,
     ),
-    // `IN ()` is invalid in most dialects; with no values, in_values is false.
-    sqlKit.on(ops.InValues, (op, c) =>
-        op.args.values.length === 0
-            ? ['FALSE']
-            : f`${c.compile(op.args.operand)} IN (${joinSql(
-                  op.args.values.map(v => c.compile(v)),
-                  ', ',
-              )})`,
-    ),
+    sqlKit.on(ops.InValues, (op, c) => {
+        const operand = op.args.operand
+        const values = ops.inValuesCandidates(op)
+        if (values.length > 0) {
+            return f`${c.compile(operand)} IN (${joinSql(
+                values.map(v => c.compile(v)),
+                ', ',
+            )})`
+        }
+        // `IN ()` is invalid in most dialects, and SQLite's is false for a null operand.
+        if (!operand.dtype.nullable) return ['FALSE']
+        return f`CASE WHEN ${c.compile(operand)} IS NULL THEN NULL ELSE FALSE END`
+    }),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),
     sqlKit.on(ops.FloatLiteral, op => {

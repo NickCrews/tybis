@@ -154,12 +154,16 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Ge, infix('>=')),
     prqlKit.on(ops.Lt, infix('<')),
     prqlKit.on(ops.Le, infix('<=')),
-    // prqlc compiles `in []` to false, as in_values defines it.
-    prqlKit.on(
-        ops.InValues,
-        (op, c) =>
-            `(${c.compile(op.args.operand)} | in [${op.args.values.map(v => c.compile(v)).join(', ')}])`,
-    ),
+    prqlKit.on(ops.InValues, (op, c) => {
+        const operand = c.compile(op.args.operand)
+        const values = ops.inValuesCandidates(op)
+        if (values.length > 0) {
+            return `(${operand} | in [${values.map(v => c.compile(v)).join(', ')}])`
+        }
+        // prqlc compiles `in []` to false, which is wrong for a null operand.
+        if (!op.args.operand.dtype.nullable) return 'false'
+        return `case [${operand} == null => null, true => false]`
+    }),
     prqlKit.on(ops.IsNotNull, (op, c) => `${c.compile(op.args.operand)} != null`),
     prqlKit.on(ops.IsNull, (op, c) => `${c.compile(op.args.operand)} == null`),
 

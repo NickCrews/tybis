@@ -273,22 +273,30 @@ orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
 orders.filter(r => r.status.isIn(['shipped']).or(r.status.isNull())) // also keep nulls
 ```
 
-It compiles to SQL's `x IN (a, b)` and PRQL's `x | in [a, b]`, with SQL's null semantics:
+It compiles to SQL's `x IN (a, b)` and PRQL's `x | in [a, b]`. Nulls follow Polars rather than SQL: a null in
+the list matches nothing and is left out of the compiled list, and a null `x` gives null for any list.
 
-| `x`    | `x.isIn([1, 2])` | `x.isIn([])` | `x.isIn([]).not()` |
-| ------ | ---------------- | ------------ | ------------------ |
-| `1`    | true             | false        | true               |
-| `3`    | false            | false        | true               |
-| `null` | null             | false        | true               |
+| `x`    | `[1, 2]` | `[1, null]` | `[]`  | `[]`, then `.not()` |
+| ------ | -------- | ----------- | ----- | ------------------- |
+| `1`    | true     | true        | false | true                |
+| `2`    | false    | false       | false | true                |
+| `null` | null     | null        | null  | null                |
+
+Other libraries and the databases differ on nulls and empty lists:
+
+| Case                  | tybis | Polars | Ibis  | pandas | DuckDB, Postgres   | SQLite |
+| --------------------- | ----- | ------ | ----- | ------ | ------------------ | ------ |
+| `2` in `[1, null]`    | false | false  | null  | false  | null               | null   |
+| `null` in `[1, 2]`    | null  | null   | null  | false  | null               | null   |
+| `null` in `[]`        | null  | null   | false | false  | `IN ()` is invalid | false  |
+| `null` in `[1, null]` | null  | null   | null  | false  | null               | null   |
+
+So an empty list compiles to `CASE WHEN x IS NULL THEN NULL ELSE FALSE END`, or to `FALSE` when `x`'s dtype
+is not nullable.
 
 - A null `x` gives null, so both `isIn` and `isIn().not()` drop the row in a filter; add `.or(x.isNull())` to keep it.
-- An empty list is false for every row, nulls included, and compiles to `FALSE`, since `IN ()` is invalid in
-  most dialects. This matches Ibis and pandas; Polars gives null for a null `x`.
-- `values` cannot hold a JS `null` (a type error and a runtime error). In SQL, `x IN (1, NULL)` never
-  matches a null `x` and turns every non-match into null, which is never what a list of values means.
-  Polars ignores nulls in the list unless `nulls_equal=True`, and Ibis passes them to SQL; tybis asks for
-  `.or(x.isNull())` instead.
-- An expression in `values` that evaluates to null at runtime follows SQL's rule above.
+- An expression in `values` that is null at runtime, such as a nullable column, is passed to SQL as is: when
+  nothing matches, the result is null.
 - Each JS string, date, time, timestamp and uuid is a query parameter. A list of tens of thousands of them
   can pass a backend's limit on parameters (65,535 on Postgres and MySQL, 32,766 on SQLite by default);
   for a list that long, `semiJoin` a `memTable()` instead.

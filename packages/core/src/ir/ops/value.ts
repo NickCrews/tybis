@@ -449,12 +449,12 @@ const isNumeric = (d: DataType) => d.typecode === 'int' || d.typecode === 'float
 /**
  * Whether `operand` equals one of `values`; SQL's `x IN (a, b, c)`. The values may be any
  * value ops, usually literals. Each must have the operand's typecode, both must be numeric,
- * or the value must be a null.
+ * or the value must have the null dtype, such as a null literal.
  *
- * With SQL's semantics it is null, not false, when nothing matches and the operand or a
- * value is null. With no values it is false for every row, null operands included: SQL's
- * `IN ()` is invalid in most dialects, and a filter on a list that may be empty should keep
- * no rows rather than fail.
+ * Values of the null dtype are ignored, so `2 IN (1, null)` is false, not SQL's null. A null
+ * operand gives null, also when no values are left; otherwise, with no values, it is false.
+ * A value of another dtype that is null at runtime, such as a nullable column, follows SQL:
+ * when nothing matches, the result is null.
  */
 export const InValues = defineVOp({
     kind: 'in_values',
@@ -482,6 +482,11 @@ export const InValues = defineVOp({
     dshape: a => highestDataShape(a.operand.dshape, ...a.values.map(v => v.dshape)),
 })
 export type InValuesOp = NodeOf<typeof InValues>
+
+/** The values of an `in_values` that are not ignored: those not of the null dtype. */
+export function inValuesCandidates(op: InValuesOp): readonly IVOp[] {
+    return op.args.values.filter(v => v.dtype.typecode !== 'null')
+}
 
 // ---------------------------------------------------------------------------
 // The core value ops

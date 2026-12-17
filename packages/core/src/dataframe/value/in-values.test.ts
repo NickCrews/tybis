@@ -83,11 +83,27 @@ describe('isIn([...values])', () => {
         ])
     })
 
-    it('rejects a JS null, which IN never matches, statically and at runtime', () => {
-        // @ts-expect-error - no null in the list
-        expect(() => r.status.isIn(['a', null])).toThrow('values[1] is null')
-        // @ts-expect-error - no null in the list
-        expect(() => r.customer_id.isIn([null])).toThrow('values[0] is null')
+    it('keeps a JS null as a null literal, for any dtype', () => {
+        const e = r.status.isIn(['a', null])
+        expect(e.toOp().args['values']).toEqual([
+            ty.ops.StringLiteral.make({ value: 'a' }),
+            ty.ops.NullLiteral.make({}),
+        ])
+        expectTypeOf<ty.ReqOf<typeof e>>().toEqualTypeOf<
+            | 'col_ref'
+            | 'dtype:string'
+            | 'in_values'
+            | 'string_literal'
+            | 'null_literal'
+            | 'dtype:null'
+            | 'dtype:boolean'
+        >()
+        const n = r.customer_id.isIn([null])
+        expect(n.toOp().args['values']).toEqual([ty.ops.NullLiteral.make({})])
+        expectTypeOf(n.dshape()).toEqualTypeOf<'columnar'>()
+    })
+
+    it('rejects undefined, statically and at runtime', () => {
         // @ts-expect-error - no undefined in the list
         expect(() => r.status.isIn([undefined])).toThrow('values[0] is undefined')
     })
