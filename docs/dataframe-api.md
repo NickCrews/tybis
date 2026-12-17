@@ -264,17 +264,36 @@ orders.filter(r => r.amount.gt(50).and(r.is_paid.eq(true)))
 ### `.isIn([...values])`
 
 `expr.isIn(values)` is whether the value equals one of `values`: JS values, which become literals of the
-expression's dtype, or expressions of a comparable dtype. A value of an incomparable dtype is a type error.
+expression's dtype, or expressions of a comparable dtype, such as other columns or `.asScalar()` subqueries.
+A value of an incomparable dtype is a type error. `values` must be an array; spread a `Set` into one.
 
 ```typescript
 orders.filter(r => r.status.isIn(['shipped', 'delivered']))
 orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
+orders.filter(r => r.status.isIn(['shipped']).or(r.status.isNull())) // also keep nulls
 ```
 
-It compiles to SQL's `x IN (a, b)` and PRQL's `x | in [a, b]`, with SQL's null semantics: when nothing
-matches and the value or one of `values` is null, the result is null, so both of the filters above drop a row
-whose `status` is null. An empty list is false for every row and compiles to `FALSE`, since `IN ()` is
-invalid in most dialects. Intervals have no `isIn`; see [intervals.md](./intervals.md#equality-and-order).
+It compiles to SQL's `x IN (a, b)` and PRQL's `x | in [a, b]`, with SQL's null semantics:
+
+| `x`    | `x.isIn([1, 2])` | `x.isIn([])` | `x.isIn([]).not()` |
+| ------ | ---------------- | ------------ | ------------------ |
+| `1`    | true             | false        | true               |
+| `3`    | false            | false        | true               |
+| `null` | null             | false        | true               |
+
+- A null `x` gives null, so both `isIn` and `isIn().not()` drop the row in a filter; add `.or(x.isNull())` to keep it.
+- An empty list is false for every row, nulls included, and compiles to `FALSE`, since `IN ()` is invalid in
+  most dialects. This matches Ibis and pandas; Polars gives null for a null `x`.
+- `values` cannot hold a JS `null` (a type error and a runtime error). In SQL, `x IN (1, NULL)` never
+  matches a null `x` and turns every non-match into null, which is never what a list of values means.
+  Polars ignores nulls in the list unless `nulls_equal=True`, and Ibis passes them to SQL; tybis asks for
+  `.or(x.isNull())` instead.
+- An expression in `values` that evaluates to null at runtime follows SQL's rule above.
+- Each JS string, date, time, timestamp and uuid is a query parameter. A list of tens of thousands of them
+  can pass a backend's limit on parameters (65,535 on Postgres and MySQL, 32,766 on SQLite by default);
+  for a list that long, `semiJoin` a `memTable()` instead.
+- Intervals have no `isIn`; see [intervals.md](./intervals.md#equality-and-order).
+
 `.isIn(relation)` tests membership in a subquery instead; see [Subqueries](#subqueries-asscalar-and-isinrelation).
 
 ## `.sort(keys)`

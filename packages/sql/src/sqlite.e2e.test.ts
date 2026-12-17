@@ -233,6 +233,18 @@ describe('isIn([...values]), run on SQLite', () => {
     it('is null for a null operand, so .not() drops that row too', () => {
         expect(ids(items.filter(r => r.tag.isIn(['a']).not()))).toEqual([2])
     })
+
+    it('keeps every row, nulls included, for .not() of an empty list', () => {
+        expect(ids(items.filter(r => r.tag.isIn([]).not()))).toEqual([1, 2, 3])
+    })
+
+    it('keeps nulls with .or(isNull())', () => {
+        expect(ids(items.filter(r => r.tag.isIn(['a']).or(r.tag.isNull())))).toEqual([1, 3])
+    })
+
+    it('compares an int column with float values', () => {
+        expect(ids(items.filter(r => r.id.isIn([2.0, ty.lit(3.5)])))).toEqual([2])
+    })
 })
 
 describe('window functions, run on SQLite', () => {

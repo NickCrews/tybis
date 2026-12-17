@@ -265,12 +265,19 @@ type InSubqueryCheck<S extends Schema, DT extends DataType> =
         : { 'isIn() needs a relation with exactly one column': never }
 
 /**
- * What `isIn([...])` accepts in its list: what `.eq()` does. Intervals have no `isIn`, since
- * the backend's `IN` compares them with its own equality, not tybis's.
+ * What `isIn([...])` accepts in its list: what `.eq()` does, except `null`. Intervals have no
+ * `isIn`, since the backend's `IN` compares them with its own equality, not tybis's.
  */
 type InValuesItem<DT extends DataType> = DT extends dt.DTInterval
     ? never
-    : cmp.IntoValueComparableTo<DT>
+    : Exclude<cmp.IntoValueComparableTo<DT>, null>
+
+/** A short description of an unexpected argument, for an error message. */
+function describeArg(x: unknown): string {
+    if (x === null || x === undefined) return String(x)
+    if (typeof x !== 'object') return `${typeof x} ${JSON.stringify(x)}`
+    return x.constructor?.name ?? 'object'
+}
 
 // ---------------------------------------------------------------------------
 // Abstract Expression classes (public-facing API)
@@ -356,6 +363,9 @@ export class GenericVExpr<
      * value's dtype, or expressions of a comparable dtype. It compiles to SQL's
      * `x IN (a, b, c)`, so it is null, not false, when nothing matches and this value or one
      * of `values` is null. With no values it is false for every row.
+     *
+     * `values` cannot hold a JS `null`: SQL's `x IN (1, NULL)` never matches a null, and turns
+     * every non-match into null. To keep nulls, use `x.isIn([1]).or(x.isNull())`.
      * @example orders.filter(r => r.status.isIn(['shipped', 'delivered']))
      * @example orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
      */
@@ -375,10 +385,20 @@ export class GenericVExpr<
     isIn(arg: SubqueryLike | readonly InValuesItem<DT>[]): BooleanExpr {
         if (Array.isArray(arg)) {
             const target = this.dtype()
-            const values = (arg as readonly InValuesItem<DT>[]).map(v =>
-                cmp.coerceToComparable(target, v),
-            )
+            const values = (arg as readonly unknown[]).map((v, i) => {
+                if (v === null || v === undefined) {
+                    throw new Error(
+                        `isIn(): values[${i}] is ${v}; SQL's IN never matches a null, so use .or(x.isNull()) to keep nulls`,
+                    )
+                }
+                return cmp.coerceToComparable(target, v as InValuesItem<DT>)
+            })
             return wrap(ops.InValues.make({ operand: this.toOp(), values }))
+        }
+        if (typeof arg !== 'object' || arg === null || !('_op' in arg) || !('schema' in arg)) {
+            throw new Error(
+                `isIn() takes an array of values or a relation with one column, got ${describeArg(arg)}`,
+            )
         }
         const subquery = arg as SubqueryLike
         const sch = subquery.schema

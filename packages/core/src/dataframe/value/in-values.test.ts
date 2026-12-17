@@ -73,6 +73,36 @@ describe('isIn([...values])', () => {
         ).toThrow('in_values: cannot compare')
     })
 
+    it('accepts a readonly array and JS dates', () => {
+        const statuses = ['a', 'b'] as const
+        expect(r.status.isIn(statuses).toOp().kind).toBe('in_values')
+        const e = r.placed.isIn([new Date('2024-01-02T00:00:00Z'), '2024-01-03'])
+        expect(e.toOp().args['values']).toEqual([
+            ty.ops.DateLiteral.make({ value: '2024-01-02' }),
+            ty.ops.DateLiteral.make({ value: '2024-01-03' }),
+        ])
+    })
+
+    it('rejects a JS null, which IN never matches, statically and at runtime', () => {
+        // @ts-expect-error - no null in the list
+        expect(() => r.status.isIn(['a', null])).toThrow('values[1] is null')
+        // @ts-expect-error - no null in the list
+        expect(() => r.customer_id.isIn([null])).toThrow('values[0] is null')
+        // @ts-expect-error - no undefined in the list
+        expect(() => r.status.isIn([undefined])).toThrow('values[0] is undefined')
+    })
+
+    it('rejects an argument that is neither an array nor a relation', () => {
+        // @ts-expect-error - a Set is not an array
+        expect(() => r.status.isIn(new Set(['a']))).toThrow(
+            'isIn() takes an array of values or a relation with one column, got Set',
+        )
+        // @ts-expect-error - a bare value is not a list
+        expect(() => r.status.isIn('a')).toThrow('got string "a"')
+        // @ts-expect-error - undefined
+        expect(() => r.status.isIn(undefined)).toThrow('got undefined')
+    })
+
     it('negates with .not()', () => {
         const e = r.status.isIn(['a']).not()
         expect(e.toOp().kind).toBe('not')
