@@ -68,6 +68,40 @@ describe('lists on Postgres', () => {
     })
 })
 
+describe('filter, map and sort', () => {
+    const q = people.select(r => ({
+        f: r.tags.filter(t => t.startsWith('v')),
+        m: r.scores.map(s => s.mul(r.id)),
+        s: r.tags.sort('desc', { nulls: 'first' }),
+    }))
+
+    it('DuckDB: lambdas with list_filter and list_transform, and list_sort', () => {
+        expect(toSql(q, 'duckdb')).toEqual({
+            sql:
+                'SELECT list_filter("tags", lambda _tybis_e1: starts_with(_tybis_e1, $1)) AS "f", ' +
+                'list_transform("scores", lambda _tybis_e1: (_tybis_e1 * "id")) AS "m", ' +
+                `list_sort("tags", 'DESC', 'NULLS FIRST') AS "s" FROM "people"`,
+            params: ['v'],
+        })
+    })
+
+    it('Postgres: a subquery over the unnested array, in its order', () => {
+        expect(toSql(q, 'postgres').sql).toBe(
+            'SELECT CASE WHEN "tags" IS NULL THEN NULL ELSE ARRAY(SELECT _tybis_e1 FROM unnest("tags") WITH ORDINALITY AS _tybis_e1_t(_tybis_e1, _tybis_e1_i) WHERE starts_with(_tybis_e1, $1) ORDER BY _tybis_e1_i) END AS "f", ' +
+                'CAST(CASE WHEN "scores" IS NULL THEN NULL ELSE ARRAY(SELECT (_tybis_e1 * "id") FROM unnest("scores") WITH ORDINALITY AS _tybis_e1_t(_tybis_e1, _tybis_e1_i) ORDER BY _tybis_e1_i) END AS BIGINT[]) AS "m", ' +
+                'CASE WHEN "tags" IS NULL THEN NULL ELSE ARRAY(SELECT _tybis_sort FROM unnest("tags") WITH ORDINALITY AS _tybis_sort_t(_tybis_sort, _tybis_sort_i) ORDER BY _tybis_sort DESC NULLS FIRST) END AS "s" FROM "people"',
+        )
+    })
+
+    it('Postgres: throws for a list op on a window function, which it cannot unnest', () => {
+        const w = people.derive(r => ({ ids: r.id.collect().over({ groupBy: r.team }).sort() }))
+        expect(() => toSql(w, 'postgres')).toThrow(
+            'postgres cannot compile: list_sort of a window function',
+        )
+        expect(() => toSql(w, 'duckdb')).not.toThrow()
+    })
+})
+
 describe('dialects with no list type', () => {
     it('reject a list column, even when the result is not a list', () => {
         const q = people.select(r => ({ n: r.tags.length() }))

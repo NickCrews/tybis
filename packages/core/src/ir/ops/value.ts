@@ -591,7 +591,10 @@ export type ListValueOp = NodeOf<typeof ListValue>
 const LIST_UNARY = arg.object({ operand: arg.vop('list') })
 const LIST_BINARY = arg.object({ operand: arg.vop('list'), values: arg.vop('list') })
 
-/** The number of elements of a list, nulls included; null for a null list. */
+/**
+ * The number of elements of `operand`. Null elements count, so `[null]` has length 1; an empty
+ * list has length 0, and a null list has a null length.
+ */
 export const ListLength = unary('list_length', LIST_UNARY, dt.DTInt(64))
 export type ListLengthOp = NodeOf<typeof ListLength>
 
@@ -611,25 +614,118 @@ function listTest<const K extends string>(kind: K) {
     })
 }
 /**
- * Whether `operand` has an element equal to an element of `values`. Null elements match
- * nothing, so it is false when `values` is empty; it is null when either list is null.
+ * Whether some non-null element of `operand` equals some non-null element of `values`. Null
+ * elements never match, so `[1, null]` has any of `[null]` is false. False when either list
+ * is empty or has only nulls; null when either list is null. Duplicates make no difference.
  */
 export const ListHasAny = listTest('list_has_any')
 export type ListHasAnyOp = NodeOf<typeof ListHasAny>
 /**
- * Whether `operand` has an element equal to each element of `values`. Null elements of
- * `values` are ignored, so it is true when `values` is empty or only nulls; it is null when
- * either list is null.
+ * Whether each non-null element of `values` equals some element of `operand`. Null elements of
+ * `values` are ignored, so `values` of `[]` or `[null]` give true, even for an empty `operand`;
+ * null elements of `operand` match nothing. Null when either list is null. Duplicates make no
+ * difference: `[1]` has all of `[1, 1]`.
  */
 export const ListHasAll = listTest('list_has_all')
 export type ListHasAllOp = NodeOf<typeof ListHasAll>
 
 /**
- * The values of `operand` in each group, as a list, nulls included, in no particular order.
- * Null when there are no rows, as in a window or `agg()` over an empty relation.
+ * The values of `operand` in each group, as a list, in no particular order. Null values are
+ * kept, so a group whose values are all null gives a list of nulls, not null or `[]`. With no
+ * rows the result is null, not `[]`: `agg()` over an empty relation, or a window that holds no
+ * rows. Under a window with `sortBy`, each row gets the values of the rows up to its peers.
  */
 export const Collect = aggregate('collect', a => dt.DTList(a.operand.dtype))
 export type CollectOp = NodeOf<typeof Collect>
+
+/**
+ * The element of a list that a lambda of {@link ListFilter} or {@link ListMap} is evaluated
+ * for. `name` binds it to the lambda whose `element` arg is the same node; the dataframe API
+ * names it `e<n>`, where n is one more than the largest n of the lambdas nested inside, so a
+ * nested lambda never hides an outer one. It is a scalar: one value per element of each row.
+ */
+export const ListElement = defineVOp({
+    kind: 'list_element',
+    args: arg.object({ name: arg.string(), dtype: arg.dtype() }),
+    dtype: a => a.dtype,
+    dshape: 'scalar',
+})
+export type ListElementOp = NodeOf<typeof ListElement>
+
+/** The shared checks of a lambda: its element's dtype, and no aggregate or window in `body`. */
+function checkLambda(
+    kind: string,
+    a: { operand: IVOp<dt.DTList>; element: ListElementOp; body: IVOp },
+    ops: Parameters<typeof getOp>[0],
+): void {
+    const element = listOf(kind, a.operand.dtype).element
+    if (!dt.eq(element, a.element.dtype) || element.nullable !== a.element.dtype.nullable) {
+        throw new Error(
+            `${kind}: the element has dtype ${JSON.stringify(a.element.dtype)}, but the list's elements are ${JSON.stringify(element)}`,
+        )
+    }
+    if (someVOp(a.body, o => o.kind === 'window' || Boolean(getOp(ops, o.kind)?.meta.aggregate))) {
+        throw new Error(`${kind}: the lambda cannot contain an aggregate or a window function`)
+    }
+}
+
+/**
+ * The elements of `operand` for which `predicate` is true, in their order. An element for which
+ * it is false or null is dropped, as in a WHERE clause. An empty or no-match result is `[]`;
+ * a null list gives null.
+ */
+export const ListFilter = defineVOp({
+    kind: 'list_filter',
+    args: arg.object({
+        operand: arg.vop('list'),
+        element: arg.nodeOf(ListElement),
+        predicate: arg.vop('boolean'),
+    }),
+    dtype: (a, ops) => {
+        checkLambda('list_filter', { ...a, body: a.predicate }, ops)
+        return a.operand.dtype
+    },
+    dshape: a => highestDataShape(a.operand.dshape, a.predicate.dshape),
+})
+export type ListFilterOp = NodeOf<typeof ListFilter>
+
+/**
+ * `body` evaluated for each element of `operand`, in order: a list of the same length. Null
+ * elements are passed to `body` like any other. An empty list gives `[]`; a null list gives null.
+ */
+export const ListMap = defineVOp({
+    kind: 'list_map',
+    args: arg.object({
+        operand: arg.vop('list'),
+        element: arg.nodeOf(ListElement),
+        body: arg.vop(),
+    }),
+    dtype: (a, ops) => {
+        checkLambda('list_map', a, ops)
+        return dt.DTList(a.body.dtype)
+    },
+    dshape: a => highestDataShape(a.operand.dshape, a.body.dshape),
+})
+export type ListMapOp = NodeOf<typeof ListMap>
+
+/**
+ * The elements of `operand`, sorted, duplicates kept. Without `nulls`, null elements sort last
+ * in either direction, as for a sort key. An empty list gives `[]`; a null list gives null.
+ */
+export const ListSort = defineVOp({
+    kind: 'list_sort',
+    args: arg.object({
+        operand: arg.vop('list'),
+        direction: arg.literal('asc', 'desc'),
+        nulls: arg.optional(arg.literal('first', 'last')),
+    }),
+    dtype: a => {
+        assertOrderable(listOf('list_sort', a.operand.dtype).element, 'list_sort')
+        return a.operand.dtype
+    },
+    dshape: sameShape,
+})
+export type ListSortOp = NodeOf<typeof ListSort>
 
 // ---------------------------------------------------------------------------
 // The core value ops
@@ -698,6 +794,10 @@ export const CORE_VOPS = opSet(
     ListHasAny,
     ListHasAll,
     Collect,
+    ListElement,
+    ListFilter,
+    ListMap,
+    ListSort,
 )
 
 /** The kinds of the list ops, which only dialects with a list type compile. */
@@ -707,6 +807,10 @@ export const LIST_KINDS = [
     ListHasAny.kind,
     ListHasAll.kind,
     Collect.kind,
+    ListElement.kind,
+    ListFilter.kind,
+    ListMap.kind,
+    ListSort.kind,
 ] as const
 export type ListKind = (typeof LIST_KINDS)[number]
 

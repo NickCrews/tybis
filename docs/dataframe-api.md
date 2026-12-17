@@ -29,6 +29,7 @@ in a schema you can write the shorthand instead.
 | `interval`                                               | months, days and microseconds; see [intervals.md](./intervals.md)                 |
 | `null`                                                   |                                                                                   |
 | `custom`                                                 | an opaque backend type; object form only                                          |
+| `ty.DTList(element)`                                     | a list of `element`; JS value: an array; see [Lists](#lists)                      |
 
 Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
@@ -87,47 +88,26 @@ ty.cast(r.id, 'string')
 
 ## Lists
 
-A list column holds a variable-length list of values of one dtype, like Postgres's `T[]` and DuckDB's `LIST`.
-Its dtype is `ty.DTList(element)`, where `element` is a dtype or a shorthand, eg `ty.DTList('string')`.
+A list column holds a variable-length list of values of one dtype; its dtype is `ty.DTList(element)`.
 
 ```typescript
 const people = ty.table('people', { id: 'int64', team: 'string', tags: ty.DTList('string') })
 people.filter(r => r.tags.hasAny(['volunteer', 'donor']))
+people.derive(r => ({ vtags: r.tags.filter(t => t.startsWith('v')).sort() }))
 people.groupBy({ team: true }).agg(r => ({ ids: r.id.collect() }))
 ```
 
-| Expression                     | Result                                                                                |
-| ------------------------------ | ------------------------------------------------------------------------------------- |
-| `list.hasAny(values)`          | `boolean`: whether the list has an element equal to one of `values`                   |
-| `list.hasAll(values)`          | `boolean`: whether the list has an element equal to each of `values`                  |
-| `list.length()`                | `int64`: the number of elements, nulls included; 0 for an empty list                  |
-| `x.collect()`, `ty.collect(x)` | an aggregate: the values of `x` in each group as a list, nulls included, in any order |
-| `ty.list(values, element)`     | a list literal of JS values, eg `ty.list(['a', 'b'], 'string')`                       |
+| Expression                                   | Result                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| `list.hasAny(values)`, `list.hasAll(values)` | `boolean`; null elements never match                                   |
+| `list.length()`                              | `int64`; null elements count                                           |
+| `list.filter(x => p)`, `list.map(x => e)`    | a list, in the list's order; `filter` drops elements where `p` is null |
+| `list.sort(direction?, { nulls? })`          | a list; nulls last by default                                          |
+| `x.collect()`, `ty.collect(x)`               | an aggregate list of `x`, nulls kept, in no particular order           |
+| `ty.list(values, element)`                   | a list literal, eg `ty.list(['a', 'b'], 'string')`                     |
 
-`values` is an array of JS values, which become literals of the list's element dtype, or a list expression whose
-elements compare with the list's, eg a list of `int32` with a list of `float64`. Null elements match nothing: `hasAny`
-is false for no values, and `hasAll` ignores null values, so it is true for no values. Both are null when either
-list is null. `collect()` is null when there are no rows, as in `agg()` over an empty relation, and works under a
-window like any aggregate.
-
-Lists have no order, so `min()`, `max()` and sorting by a list are type errors, and `eq()` does not take a list.
-`memTable()` cannot hold a list column, and lists of intervals cannot be compared.
-
-Only DuckDB and Postgres have a list type. For SQLite, MySQL and PRQL, a relation that reads or makes a list,
-including a `table()` with a list column, is a type error, and throws `sqlite cannot compile: dtype:list` if the
-types were bypassed.
-
-| Op               | DuckDB                    | Postgres                          |
-| ---------------- | ------------------------- | --------------------------------- |
-| `hasAny(values)` | `list_has_any(x, values)` | `x && values`                     |
-| `hasAll(values)` | `list_has_all(x, values)` | `x @> array_remove(values, NULL)` |
-| `length()`       | `len(x)`                  | `cardinality(x)`                  |
-| `collect()`      | `array_agg(x)`            | `array_agg(x)`                    |
-| `ty.list(...)`   | `CAST(ARRAY[...] AS T[])` | `CAST(ARRAY[...] AS T[])`         |
-
-On Postgres a list of strings is `TEXT[]`: its array operators do not compare a `TEXT[]` with a `VARCHAR[]`, so a
-column compared with a list literal should be `TEXT[]`. Postgres has no arrays of arrays, so a list of lists throws,
-and `collect()` of a list column builds a 2-D array, which needs every list to have the same length.
+Only DuckDB and Postgres have lists; for other targets they are a type error. The full spec, with how each op
+handles null and empty lists, is in [lists.md](./lists.md).
 
 ## Sources
 

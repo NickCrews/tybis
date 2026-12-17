@@ -170,6 +170,12 @@ The nodes of a query form a directed acyclic graph. Relational ops come in three
 
 Value ops can hold a relation too: `scalar_subquery` and `in_subquery` hold one in `args.relation`.
 
+A value op can also hold a lambda: `list_filter` and `list_map` hold a `list_element` op in `args.element`
+and a body that reads it. The element is a plain node like a column reference, named `e1`, `e2`, ... by
+how deeply lambdas nest inside its lambda, so a tree's JSON does not depend on build order and an inner
+element never hides an outer one. A compiler binds the name, eg DuckDB's `lambda _tybis_e1: ...`; see
+[lists.md](./lists.md).
+
 A node can be reached along more than one path. In `t.join(t, ...)`, both sides are the same node.
 Code that rewrites or plans a query visits each node once, so sharing survives it: `rewrite()` in
 `ir/replace.ts`, which `replace()` and `canonicalIds()` use, rebuilds each node once, and the SQL planner writes a shared input as one CTE. `JSON.stringify` writes a shared node

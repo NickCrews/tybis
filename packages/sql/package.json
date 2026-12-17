@@ -33,6 +33,8 @@
     "@tybis/core": "workspace:*"
   },
   "devDependencies": {
+    "@duckdb/node-api": "2.0.1-r.1",
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "catalog:",
     "tsup": "catalog:",
     "typescript": "catalog:",

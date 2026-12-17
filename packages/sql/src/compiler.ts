@@ -563,7 +563,16 @@ const SHARED_LIST_RULES = [
         return f`CAST(ARRAY[${elements}] AS ${[c.options.compileDtype(op.dtype)]})`
     }),
     sqlKit.on(ops.Collect, (op, c) => f`array_agg(${c.compile(op.args.operand)})`),
+    sqlKit.on(ops.ListElement, op => [listElementSql(op.args.name)]),
 ] as const
+
+/**
+ * The SQL name of a list lambda's element, eg `_tybis_e1`. The prefix keeps it apart from the
+ * columns the lambda may read, which an element of the same name would hide.
+ */
+export function listElementSql(name: string): string {
+    return `_tybis_${name}`
+}
 
 /**
  * Build a SQL dialect compiler: the ANSI rules, the planner, the dialect's dtypes (every one

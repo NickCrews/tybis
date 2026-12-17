@@ -6,7 +6,14 @@ import {
     type ParquetOptions,
     type Schema,
 } from '@tybis/core'
-import { ANSI_SYNTAX, listRules, sqlDialect, sqlKit, sqlStringLiteral } from '../compiler.js'
+import {
+    ANSI_SYNTAX,
+    listElementSql,
+    listRules,
+    sqlDialect,
+    sqlKit,
+    sqlStringLiteral,
+} from '../compiler.js'
 import { f, param } from '../types.js'
 
 /** The DuckDB type for a dtype, eg for `CAST` or `read_csv(columns = ...)`. */
@@ -138,6 +145,20 @@ export const duckdbSql = sqlDialect(
                 (op, c) =>
                     f`list_has_all(${c.compile(op.args.operand)}, ${c.compile(op.args.values)})`,
             ),
+            sqlKit.on(ops.ListFilter, (op, c) => {
+                const name = listElementSql(op.args.element.args.name)
+                return f`list_filter(${c.compile(op.args.operand)}, lambda ${[name]}: ${c.compile(op.args.predicate)})`
+            }),
+            sqlKit.on(ops.ListMap, (op, c) => {
+                const name = listElementSql(op.args.element.args.name)
+                return f`list_transform(${c.compile(op.args.operand)}, lambda ${[name]}: ${c.compile(op.args.body)})`
+            }),
+            // The null order is always written: DuckDB's default depends on a setting.
+            sqlKit.on(ops.ListSort, (op, c) => {
+                const direction = op.args.direction === 'desc' ? 'DESC' : 'ASC'
+                const nulls = op.args.nulls === 'first' ? 'NULLS FIRST' : 'NULLS LAST'
+                return f`list_sort(${c.compile(op.args.operand)}, '${[direction]}', '${[nulls]}')`
+            }),
         ]),
     ],
 )

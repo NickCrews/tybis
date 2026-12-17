@@ -176,3 +176,93 @@ describe('memTable()', () => {
         ).toThrow("memTable() column 'tags' has a list dtype")
     })
 })
+
+describe('filter(), map() and sort()', () => {
+    it('filter() keeps the list dtype and binds the element as e1', () => {
+        const e = r.tags.filter(x => x.startsWith('v'))
+        expect(e.dtype()).toEqual(ty.DTList('string'))
+        const op = e.toOp()
+        expect(op.kind).toBe('list_filter')
+        expect(op.args['element']).toEqual(
+            ty.ops.ListElement.make({ name: 'e1', dtype: ty.dtype('string') }),
+        )
+        expectTypeOf<ty.ReqOf<typeof e>>().toEqualTypeOf<
+            | 'col_ref'
+            | 'dtype:list'
+            | 'dtype:string'
+            | 'list_filter'
+            | 'list_element'
+            | 'starts_with'
+            | 'string_literal'
+            | 'dtype:boolean'
+        >()
+    })
+
+    it('map() is a list of the dtype the lambda returns', () => {
+        const e = r.nums.map(x => x.isNull())
+        expect(e.dtype()).toEqual(ty.DTList('boolean'))
+        expectTypeOf(e.dtype()).toEqualTypeOf<ty.DTList<ty.DTBoolean>>()
+        expect(
+            ty
+                .list([1], 'int32')
+                .map(x => x.mul(r.n))
+                .dshape(),
+        ).toBe('columnar')
+        expect(
+            ty
+                .list([1], 'int32')
+                .map(x => x.isNull())
+                .dshape(),
+        ).toBe('scalar')
+    })
+
+    it('names a lambda one more than the lambdas inside it, so names never shadow', () => {
+        const e = r.nums.map(x => r.nums.filter(y => y.gt(x)).length())
+        const outer = e.toOp() as ty.NodeOf<typeof ty.ops.ListMap>
+        expect(outer.args.element.args.name).toBe('e2')
+        const inner = (outer.args.body.args['operand'] as ty.NodeOf<typeof ty.ops.ListFilter>).args
+        expect(inner.element.args.name).toBe('e1')
+        // The inner predicate reads both elements.
+        expect(JSON.stringify(inner.predicate)).toContain('"name":"e1"')
+        expect(JSON.stringify(inner.predicate)).toContain('"name":"e2"')
+    })
+
+    it('builds the same tree each time', () => {
+        const build = () => r.tags.filter(x => x.eq('a')).toOp()
+        expect(JSON.stringify(build())).toBe(JSON.stringify(build()))
+    })
+
+    it('rejects an aggregate or a window in a lambda', () => {
+        expect(() => r.nums.filter(_ => r.n.sum().gt(1))).toThrow(
+            'list_filter: the lambda cannot contain an aggregate or a window function',
+        )
+        expect(() => r.nums.map(_ => ty.rowNumber().over({ sortBy: r.n }))).toThrow(
+            'list_map: the lambda cannot contain an aggregate or a window function',
+        )
+    })
+
+    it('sort() takes a direction and a null order', () => {
+        const op = r.nums.sort('desc', { nulls: 'first' }).toOp()
+        expect(op.args).toMatchObject({ direction: 'desc', nulls: 'first' })
+        expect(r.nums.sort().toOp().args).toEqual({ operand: r.nums.toOp(), direction: 'asc' })
+    })
+
+    it('sort() needs elements with an order', () => {
+        const u = ty.table('u', { ls: ty.DTList(ty.DTList('int32')) })
+        // @ts-expect-error lists have no order, so a list of lists cannot be sorted
+        expect(() => u.cols.ls.sort()).toThrow('list_sort: lists have no order')
+    })
+
+    it('round-trips through parse()', () => {
+        const q = t.select(r => ({
+            x: r.nums.map(x =>
+                r.nums
+                    .filter(y => y.gt(x))
+                    .sort()
+                    .length(),
+            ),
+        }))
+        const json = JSON.parse(JSON.stringify(q._op))
+        expect(ty.parse(json, ty.CORE_OPS)).toEqual(q._op)
+    })
+})

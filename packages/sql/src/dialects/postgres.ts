@@ -1,6 +1,13 @@
-import { ops, type DataType } from '@tybis/core'
-import { ANSI_SYNTAX, ansiCompileDtype, listRules, sqlDialect, sqlKit } from '../compiler.js'
-import { f, param } from '../types.js'
+import { ops, someVOp, type DataType, type IVOp } from '@tybis/core'
+import {
+    ANSI_SYNTAX,
+    ansiCompileDtype,
+    listElementSql,
+    listRules,
+    sqlDialect,
+    sqlKit,
+} from '../compiler.js'
+import { f, param, type Sql } from '../types.js'
 import { noDistinctWindows } from './no-distinct-windows.js'
 
 /**
@@ -15,6 +22,40 @@ function postgresCompileDtype(dtype: DataType): string {
         throw new Error('postgres cannot compile: a list of lists. Postgres has no array of arrays')
     }
     return `${element.typecode === 'string' ? 'TEXT' : ansiCompileDtype(element)}[]`
+}
+
+/** The parts of the subquery of {@link arraySubquery}. */
+interface ArrayQuery {
+    select: Sql
+    where?: Sql
+    orderBy: Sql
+}
+
+/**
+ * An array built from the elements of `list` by a subquery over `unnest(list) WITH ORDINALITY`,
+ * or null for a null list. `query` gets the SQL names of the element and of its position, from
+ * 1. `ARRAY(...)` of a null list would be `{}`, so a null list is checked first.
+ */
+function arraySubquery(
+    kind: string,
+    operand: IVOp,
+    c: { compile(op: IVOp): Sql },
+    name: string,
+    query: (element: string, position: string) => ArrayQuery,
+): Sql {
+    if (someVOp(operand, o => o.kind === ops.Window.kind)) {
+        throw new Error(
+            `postgres cannot compile: ${kind} of a window function, which Postgres cannot unnest. Derive the window in an earlier .derive()`,
+        )
+    }
+    const list = c.compile(operand)
+    const element = listElementSql(name)
+    const position = `${element}_i`
+    const q = query(element, position)
+    const from = f`unnest(${list}) WITH ORDINALITY AS ${[`${element}_t(${element}, ${position})`]}`
+    const where = q.where ? f` WHERE ${q.where}` : []
+    const subquery = f`SELECT ${q.select} FROM ${from}${where} ORDER BY ${q.orderBy}`
+    return f`CASE WHEN ${list} IS NULL THEN NULL ELSE ARRAY(${subquery}) END`
 }
 
 /** Compiles to PostgreSQL. */
@@ -52,6 +93,34 @@ export const postgresSql = sqlDialect(
                 (op, c) =>
                     f`(${c.compile(op.args.operand)} @> array_remove(${c.compile(op.args.values)}, NULL))`,
             ),
+            sqlKit.on(ops.ListFilter, (op, c) =>
+                arraySubquery(
+                    'list_filter',
+                    op.args.operand,
+                    c,
+                    op.args.element.args.name,
+                    (e, i) => ({ select: [e], where: c.compile(op.args.predicate), orderBy: [i] }),
+                ),
+            ),
+            // Cast to the list's type: a literal in the body is an untyped parameter.
+            sqlKit.on(ops.ListMap, (op, c) => {
+                const array = arraySubquery(
+                    'list_map',
+                    op.args.operand,
+                    c,
+                    op.args.element.args.name,
+                    (_e, i) => ({ select: c.compile(op.args.body), orderBy: [i] }),
+                )
+                return f`CAST(${array} AS ${[c.options.compileDtype(op.dtype)]})`
+            }),
+            sqlKit.on(ops.ListSort, (op, c) => {
+                const direction = op.args.direction === 'desc' ? 'DESC' : 'ASC'
+                const nulls = op.args.nulls === 'first' ? 'NULLS FIRST' : 'NULLS LAST'
+                return arraySubquery('list_sort', op.args.operand, c, 'sort', e => ({
+                    select: [e],
+                    orderBy: [`${e} ${direction} ${nulls}`],
+                }))
+            }),
         ]),
     ],
 )

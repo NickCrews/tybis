@@ -23,6 +23,7 @@ export {
     SOURCE_ALIAS,
     ansiCompileDtype,
     listRules,
+    listElementSql,
     NO_LIST_TYPECODES,
     sqlStringLiteral,
     finalize,
