@@ -11,7 +11,7 @@ import {
     type InferSchema,
 } from '@tybis/core'
 import { defineCase, type Case } from '../case.js'
-import { customers, employees, events, nums, orders, people } from '../fixtures.js'
+import { customers, employees, events, nums, orders, people, repeats } from '../fixtures.js'
 
 const byOrder = { order_id: 'asc' } as const
 
@@ -105,6 +105,15 @@ const aggregateCases: Case<any>[] = [
             { active: true, n: 2 },
             { active: false, n: 2 },
             { active: null, n: 1 },
+        ],
+        ordered: false,
+    }),
+    defineCase({
+        id: 'relation/group/count-distinct',
+        query: repeats.groupBy({ g: true }).agg(r => ({ n: r.x.countDistinct(), rows: count() })),
+        expected: [
+            { g: 'a', n: 2, rows: 4 },
+            { g: 'b', n: 1, rows: 2 },
         ],
         ordered: false,
     }),

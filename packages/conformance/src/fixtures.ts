@@ -1,4 +1,4 @@
-import { memTable } from '@tybis/core'
+import { DTDecimal, memTable } from '@tybis/core'
 
 /**
  * The fixtures the core cases read. Each is a `memTable()`, so a case holds its own data.
@@ -170,4 +170,41 @@ export const spans = memTable(
         { id: 3, span: null },
     ],
     { id: 'int64', span: 'interval' },
+)
+
+/**
+ * Decimals with a negative, a zero and a null, and a 38-digit column whose values a JS number
+ * cannot hold. `qty` divides and multiplies `price`.
+ */
+export const prices = memTable(
+    [
+        { id: 1, price: '12.50', qty: 3, wide: '1234567890123456789012345678.0123456789' },
+        { id: 2, price: '-0.05', qty: 2, wide: '-0.0000000001' },
+        { id: 3, price: '0.00', qty: 4, wide: '0.0000000000' },
+        { id: 4, price: null, qty: 1, wide: null },
+    ],
+    { id: 'int64', price: DTDecimal(10, 2), qty: 'int64', wide: DTDecimal(38, 10) },
+)
+
+/** Values to cast: digits in a string, an int and a float, each with a negative and a null. */
+export const castable = memTable(
+    [
+        { id: 1, s: '42', n: 7, x: 2.5 },
+        { id: 2, s: '-3', n: -1, x: -0.25 },
+        { id: 3, s: null, n: null, x: null },
+    ],
+    { id: 'int64', s: 'string', n: 'int64', x: 'float64' },
+)
+
+/** Two groups with repeated values and nulls, for counting distinct values. */
+export const repeats = memTable(
+    [
+        { id: 1, g: 'a', x: 1 },
+        { id: 2, g: 'a', x: 1 },
+        { id: 3, g: 'a', x: 2 },
+        { id: 4, g: 'a', x: null },
+        { id: 5, g: 'b', x: 3 },
+        { id: 6, g: 'b', x: null },
+    ],
+    { id: 'int64', g: 'string', x: 'int64' },
 )

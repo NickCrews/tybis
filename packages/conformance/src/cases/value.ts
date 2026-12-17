@@ -1,6 +1,26 @@
-import { count, interval, lit, type Relation, type Schema } from '@tybis/core'
+import {
+    cast,
+    count,
+    countDistinct,
+    decimal,
+    DTDecimal,
+    interval,
+    lit,
+    type Relation,
+    type Schema,
+} from '@tybis/core'
 import type { Case } from '../case.js'
-import { calendar, ids, nothing, people, spans, words } from '../fixtures.js'
+import {
+    calendar,
+    castable,
+    ids,
+    nothing,
+    people,
+    prices,
+    repeats,
+    spans,
+    words,
+} from '../fixtures.js'
 
 /**
  * A value case: one expression evaluated on every row of `fixture`, which has an `id` column
@@ -315,8 +335,74 @@ const aggregateCases: Case[] = [
     aggCase('value/count-star/empty', nothing, () => count(), 0),
     aggCase('value/count/empty', nothing, r => r.x.count(), 0),
     aggCase('value/sum/empty', nothing, r => r.x.sum(), null),
+    aggCase('value/count-distinct', repeats, r => countDistinct(r.x), 3),
     aggCase('value/mean/empty', nothing, r => r.x.mean(), null),
     aggCase('value/max/empty', nothing, r => r.x.max(), null),
+]
+
+/** Decimals are exact: each value is its digits with the dtype's scale. */
+const decimalCases: Case[] = [
+    valueCase('value/col-ref/decimal', prices, r => r.price, ['12.50', '-0.05', '0.00', null]),
+    valueCase('value/col-ref/decimal-38-digits', prices, r => r.wide, [
+        '1234567890123456789012345678.0123456789',
+        '-0.0000000001',
+        '0.0000000000',
+        null,
+    ]),
+    valueCase('value/literal/decimal', prices, () => decimal('-12.50'), [
+        '-12.50',
+        '-12.50',
+        '-12.50',
+        '-12.50',
+    ]),
+    valueCase('value/add/decimal', prices, r => r.price.add(r.price), [
+        '25.00',
+        '-0.10',
+        '0.00',
+        null,
+    ]),
+    valueCase('value/mul/decimal-int', prices, r => r.price.mul(r.qty), [
+        '37.50',
+        '-0.10',
+        '0.00',
+        null,
+    ]),
+    valueCase('value/div/decimal-int', prices, r => r.price.div(r.qty), [
+        12.5 / 3,
+        -0.025,
+        0,
+        null,
+    ]),
+    valueCase('value/gt/decimal', prices, r => r.price.gt('9.99'), [true, false, false, null]),
+    aggCase('value/sum/decimal', prices, r => r.price.sum(), '12.45'),
+]
+
+/** `cast` between ints, floats, decimals and strings. */
+const castCases: Case[] = [
+    valueCase('value/cast/string-to-int', castable, r => cast(r.s, 'int64'), [42, -3, null]),
+    valueCase('value/cast/int-to-string', castable, r => cast(r.n, 'string'), ['7', '-1', null]),
+    valueCase('value/cast/int-to-float', castable, r => cast(r.n, 'float64'), [7, -1, null]),
+    valueCase('value/cast/float-to-string', castable, r => cast(r.x, 'string'), [
+        '2.5',
+        '-0.25',
+        null,
+    ]),
+    valueCase('value/cast/float-to-decimal', castable, r => cast(r.x, DTDecimal(12, 3)), [
+        '2.500',
+        '-0.250',
+        null,
+    ]),
+    valueCase('value/cast/string-to-decimal', castable, r => cast(r.s, DTDecimal(10, 2)), [
+        '42.00',
+        '-3.00',
+        null,
+    ]),
+    valueCase('value/cast/decimal-to-float', prices, r => cast(r.price, 'float64'), [
+        12.5,
+        -0.05,
+        0,
+        null,
+    ]),
 ]
 
 /** One expression over a small fixture per case: at least one per core value op. */
@@ -329,5 +415,7 @@ export const valueCases: readonly Case[] = [
     ...arithmeticCases,
     ...intervalCases,
     ...stringCases,
+    ...decimalCases,
+    ...castCases,
     ...aggregateCases,
 ]

@@ -7,6 +7,12 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 // No trailing zeros in the fraction, as TimeLiteral normalizes it.
 const TIME_RE = /^\d{2}:\d{2}:\d{2}(\.\d*[1-9])?$/
 
+/** A decimal's JS value: no leading zeros, no `-0`, and exactly `scale` digits after the point. */
+function decimalPattern(scale: number): RegExp {
+    const fraction = scale > 0 ? `\\.\\d{${scale}}` : ''
+    return new RegExp(`^(-(?=.*[1-9]))?(0|[1-9]\\d*)${fraction}$`)
+}
+
 /** Why `value` is not the JS type `JSTypeFromDtype` gives `dtype`, or undefined if it is. */
 export function checkJsType(value: unknown, dtype: DataType): string | undefined {
     if (value === null) return undefined
@@ -23,6 +29,10 @@ export function checkJsType(value: unknown, dtype: DataType): string | undefined
             return typeof value === 'boolean' ? undefined : bad('a boolean')
         case 'string':
             return typeof value === 'string' ? undefined : bad('a string')
+        case 'decimal':
+            return typeof value === 'string' && decimalPattern(dtype.scale).test(value)
+                ? undefined
+                : bad(`a string of digits with ${dtype.scale} after the point`)
         case 'interval':
             return isInterval(value) ? undefined : bad('{ months, days, micros } of safe integers')
         case 'uuid':

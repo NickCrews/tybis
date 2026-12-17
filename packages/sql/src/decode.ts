@@ -43,6 +43,9 @@ export type DateMidnight = 'utc' | 'local'
  * - time: an `HH:MM:SS[.f]` string, or a `bigint` of microseconds since midnight (DuckDB).
  *   Trailing zeros in the fraction are removed, as `TimeLiteral` does.
  * - timestamp: a `Date`, or an ISO 8601 string. A string with no offset is read as UTC.
+ * - decimal: a string or `bigint` of digits, written with exactly the dtype's scale, eg `'12.50'`
+ *   for DECIMAL(10, 2). Postgres's `numeric` arrives this way. A JS number is refused, since it
+ *   may already have lost digits.
  * - uuid: a string, lowercased.
  * - string: a string.
  * - interval: `{ months, days, micros }`, from DuckDB's object of the same parts, `pg`'s object
@@ -62,6 +65,8 @@ export function decodeCommon(
             return decodeInt(value)
         case 'float':
             return decodeFloat(value)
+        case 'decimal':
+            return decodeDecimal(value, dtype.scale)
         case 'boolean':
             return decodeBoolean(value)
         case 'string':
@@ -120,6 +125,28 @@ function decodeFloat(value: unknown): number {
         if (!Number.isNaN(n) || value === 'NaN') return n
     }
     throw new Error(`Expected a number, got ${describe(value)}`)
+}
+
+const DECIMAL_TEXT = /^([+-]?)(\d*)(?:\.(\d*))?$/
+
+/**
+ * `value`'s digits as a decimal's JS value: an optional `-`, the digits before the point without
+ * leading zeros, and exactly `scale` after it. Extra digits after the point must be zeros: a
+ * value is never rounded.
+ */
+function decodeDecimal(value: unknown, scale: number): string {
+    const text = typeof value === 'bigint' ? String(value) : value
+    const match = typeof text === 'string' ? DECIMAL_TEXT.exec(text) : null
+    if (match === null || (match[2] === '' && (match[3] ?? '') === '')) {
+        throw new Error(`Expected a decimal's digits as a string, got ${describe(value)}`)
+    }
+    const [, sign, whole, fraction = ''] = match
+    if (/[1-9]/.test(fraction.slice(scale))) {
+        throw new Error(`Decimal ${text} has more than ${scale} digits after the point`)
+    }
+    const digits = (whole!.replace(/^0+/, '') || '0') + (scale > 0 ? '.' : '')
+    const out = digits + fraction.slice(0, scale).padEnd(scale, '0')
+    return sign === '-' && /[1-9]/.test(out) ? `-${out}` : out
 }
 
 function decodeBoolean(value: unknown): boolean {

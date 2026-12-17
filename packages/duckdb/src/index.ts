@@ -19,7 +19,9 @@ export function decodeDuckdb(value: unknown, dtype: DataType): unknown {
 }
 
 /**
- * An adapter for a `DuckDBConnection` from `@duckdb/node-api`.
+ * An adapter for a `DuckDBConnection` from `@duckdb/node-api`. Its `getRowObjectsJS()` turns a
+ * DECIMAL into a JS number, which loses digits, so the adapter reads decimal columns from
+ * `getRowObjects()` instead, whose values print their exact digits.
  *
  * @example
  * ```ts
@@ -32,13 +34,25 @@ export function nodeApiAdapter(conn: {
     runAndReadAll(
         sql: string,
         values?: any[],
-    ): Promise<{ getRowObjectsJS(): Record<string, unknown>[] }>
+    ): Promise<{
+        getRowObjectsJS(): Record<string, unknown>[]
+        getRowObjects(): Record<string, unknown>[]
+    }>
 }): Adapter {
     return {
         name: 'node-api',
         async query(sql, params, schema) {
             const reader = await conn.runAndReadAll(sql, params)
-            return decodeRows(reader.getRowObjectsJS(), schema, decodeDuckdb)
+            const rows = reader.getRowObjectsJS()
+            const decimals = Object.keys(schema).filter(c => schema[c]!.typecode === 'decimal')
+            if (decimals.length > 0) {
+                const exact = reader.getRowObjects()
+                rows.forEach((row, i) => {
+                    for (const c of decimals)
+                        row[c] = exact[i]![c] == null ? null : String(exact[i]![c])
+                })
+            }
+            return decodeRows(rows, schema, decodeDuckdb)
         },
     }
 }
@@ -65,9 +79,9 @@ interface ArrowRows {
 }
 
 /**
- * The rows of `table` as plain objects. Arrow gives a decimal, which DuckDB returns for a
- * literal such as `1.5` and for `SUM` of a `BIGINT`, as its unscaled digits (`15`), so each
- * is divided by its column's scale here: to a `bigint` when the scale is 0, else a number.
+ * The rows of `table` as plain objects. apache-arrow gives a decimal, which DuckDB
+ * returns for a literal such as `1.5` and for `SUM` of a `BIGINT`, as its unscaled digits
+ * (`15`), so each is written here as its exact digits with the column's scale (`'1.5'`).
  */
 function arrowRows(table: ArrowRows): Record<string, unknown>[] {
     const scales = new Map<string, number>()
@@ -79,11 +93,19 @@ function arrowRows(table: ArrowRows): Record<string, unknown>[] {
         for (const [name, scale] of scales) {
             const v = out[name]
             if (v === null || v === undefined) continue
-            const digits = BigInt(String(v))
-            out[name] = scale === 0 ? digits : Number(digits) / 10 ** scale
+            out[name] = scaleDigits(String(v), scale)
         }
         return out
     })
+}
+
+/** `digits`, an integer's text such as `-1225`, with a point `scale` digits from the end. */
+function scaleDigits(digits: string, scale: number): string {
+    if (scale === 0 || digits.includes('.')) return digits
+    const negative = digits.startsWith('-')
+    const abs = (negative ? digits.slice(1) : digits).padStart(scale + 1, '0')
+    const text = `${abs.slice(0, -scale)}.${abs.slice(-scale)}`
+    return negative ? `-${text}` : text
 }
 
 /**
@@ -92,8 +114,8 @@ function arrowRows(table: ArrowRows): Record<string, unknown>[] {
  *
  * duckdb-wasm returns results as Apache Arrow tables, and apache-arrow cannot read DuckDB's
  * intervals: it gives `1 year 2 months 3 days` as `[1, 2]`. So the adapter casts each interval
- * column of a query's result to text, in SQL, and decodes the text. It also scales decimals,
- * which Arrow gives as unscaled digits.
+ * column of a query's result to text, in SQL, and decodes the text. It also writes each decimal
+ * with its scale, since Arrow gives one as unscaled digits.
  *
  * @example
  * ```ts

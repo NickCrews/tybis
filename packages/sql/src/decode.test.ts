@@ -1,11 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { dtype } from '@tybis/core'
+import { DTDecimal, dtype } from '@tybis/core'
 import { decodeCommon, decodeRows } from './decode.js'
 
 const decode = (value: unknown, into: Parameters<typeof dtype>[0]) =>
     decodeCommon(value, dtype(into))
 
 describe('decodeCommon', () => {
+    it('writes a decimal with exactly its scale, no leading zeros and no -0', () => {
+        const d = DTDecimal(10, 2)
+        expect(decodeCommon('12.5', d)).toBe('12.50')
+        expect(decodeCommon('-0.050', d)).toBe('-0.05')
+        expect(decodeCommon('007', d)).toBe('7.00')
+        expect(decodeCommon('-0.00', d)).toBe('0.00')
+        expect(decodeCommon('+.5', d)).toBe('0.50')
+        expect(decodeCommon(42n, DTDecimal(5, 0))).toBe('42')
+        expect(decodeCommon('1234567890123456789012345678.0123456789', DTDecimal(38, 10))).toBe(
+            '1234567890123456789012345678.0123456789',
+        )
+    })
+
+    it('refuses a decimal it would have to round, or one given as a JS number', () => {
+        expect(() => decodeCommon('1.005', DTDecimal(10, 2))).toThrow(/more than 2 digits/)
+        expect(() => decodeCommon(12.5, DTDecimal(10, 2))).toThrow(/digits as a string/)
+        expect(() => decodeCommon('.', DTDecimal(10, 2))).toThrow(/digits as a string/)
+    })
+
     it('reads ints from numbers, bigints and numeric strings', () => {
         expect([decode(1, 'int64'), decode(2n, 'int64'), decode('-3', 'int64')]).toEqual([1, 2, -3])
     })
