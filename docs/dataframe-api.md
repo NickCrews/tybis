@@ -287,6 +287,49 @@ orders.filter(r => r.amount.gt(100))
 orders.filter(r => r.amount.gt(50).and(r.is_paid.eq(true)))
 ```
 
+### `.isIn([...values])`
+
+`expr.isIn(values)` is whether the value equals one of `values`: JS values, which become literals of the
+expression's dtype, or expressions of a comparable dtype, such as other columns or `.asScalar()` subqueries.
+A value of an incomparable dtype is a type error. `values` must be an array; spread a `Set` into one.
+
+```typescript
+orders.filter(r => r.status.isIn(['shipped', 'delivered']))
+orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
+orders.filter(r => r.status.isIn(['shipped']).or(r.status.isNull())) // also keep nulls
+```
+
+It compiles to SQL's `x IN (a, b)` and PRQL's `x | in [a, b]`. Nulls follow Polars rather than SQL: a null in
+the list matches nothing and is left out of the compiled list, and a null `x` gives null for any list.
+
+| `x`    | `[1, 2]` | `[1, null]` | `[]`  | `[]`, then `.not()` |
+| ------ | -------- | ----------- | ----- | ------------------- |
+| `1`    | true     | true        | false | true                |
+| `2`    | false    | false       | false | true                |
+| `null` | null     | null        | null  | null                |
+
+Other libraries and the databases differ on nulls and empty lists:
+
+| Case                  | tybis | Polars | Ibis  | pandas | DuckDB, Postgres   | SQLite |
+| --------------------- | ----- | ------ | ----- | ------ | ------------------ | ------ |
+| `2` in `[1, null]`    | false | false  | null  | false  | null               | null   |
+| `null` in `[1, 2]`    | null  | null   | null  | false  | null               | null   |
+| `null` in `[]`        | null  | null   | false | false  | `IN ()` is invalid | false  |
+| `null` in `[1, null]` | null  | null   | null  | false  | null               | null   |
+
+So an empty list compiles to `CASE WHEN x IS NULL THEN NULL ELSE FALSE END`, or to `FALSE` when `x`'s dtype
+is not nullable.
+
+- A null `x` gives null, so both `isIn` and `isIn().not()` drop the row in a filter; add `.or(x.isNull())` to keep it.
+- An expression in `values` that is null at runtime, such as a nullable column, is passed to SQL as is: when
+  nothing matches, the result is null.
+- Each JS string, date, time, timestamp and uuid is a query parameter. A list of tens of thousands of them
+  can pass a backend's limit on parameters (65,535 on Postgres and MySQL, 32,766 on SQLite by default);
+  for a list that long, `semiJoin` a `memTable()` instead.
+- Intervals have no `isIn`; see [intervals.md](./intervals.md#equality-and-order).
+
+`.isIn(relation)` tests membership in a subquery instead; see [Subqueries](#subqueries-asscalar-and-isinrelation).
+
 ## `.sort(keys)`
 
 The plain-object form maps column names to `'asc'`, `'desc'`, or `{ dir, nulls }`; key order is sort priority.

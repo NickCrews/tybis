@@ -392,6 +392,19 @@ export const ANSI_RULES = [
         ops.InSubquery,
         (op, c) => f`${c.compile(op.args.operand)} IN (${c.compile(op.args.relation)})`,
     ),
+    sqlKit.on(ops.InValues, (op, c) => {
+        const operand = op.args.operand
+        const values = ops.inValuesCandidates(op)
+        if (values.length > 0) {
+            return f`${c.compile(operand)} IN (${joinSql(
+                values.map(v => c.compile(v)),
+                ', ',
+            )})`
+        }
+        // `IN ()` is invalid in most dialects, and SQLite's is false for a null operand.
+        if (!operand.dtype.nullable) return ['FALSE']
+        return f`CASE WHEN ${c.compile(operand)} IS NULL THEN NULL ELSE FALSE END`
+    }),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),
     // The digits are checked by the op, so they are written inline: a parameter would reach

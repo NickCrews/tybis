@@ -362,6 +362,58 @@ describe('temporal_to_string() — per-dialect functions', () => {
     })
 })
 
+describe('isIn([...values]) in every dialect', () => {
+    const dialects = { duckdbSql, postgresSql, mysqlSql, sqliteSql }
+    const sqlOf = (q: ty.Relation<any, any>) =>
+        Object.fromEntries(Object.entries(dialects).map(([k, d]) => [k, q.compile(d).sql]))
+
+    it('compiles to IN (...)', () => {
+        const q = t.filter(r => r.name.isIn(['ann', 'bo']).and(r.id.isIn([1, 2])))
+        expect(sqlOf(q)).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "users" WHERE ("name" IN ($1, $2)) AND ("id" IN (1, 2))",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE (\`name\` IN (?, ?)) AND (\`id\` IN (1, 2))",
+            "postgresSql": "SELECT * FROM "users" WHERE ("name" IN ($1, $2)) AND ("id" IN (1, 2))",
+            "sqliteSql": "SELECT * FROM "users" WHERE ("name" IN (?, ?)) AND ("id" IN (1, 2))",
+          }
+        `)
+    })
+
+    it('leaves null literals out of the list', () => {
+        expect(sqlOf(t.filter(r => r.id.isIn([1, null])))).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "users" WHERE "id" IN (1)",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE \`id\` IN (1)",
+            "postgresSql": "SELECT * FROM "users" WHERE "id" IN (1)",
+            "sqliteSql": "SELECT * FROM "users" WHERE "id" IN (1)",
+          }
+        `)
+    })
+
+    it('compiles an empty list to null for a null operand, else FALSE', () => {
+        expect(sqlOf(t.filter(r => r.id.isIn([null])))).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "users" WHERE CASE WHEN "id" IS NULL THEN NULL ELSE FALSE END",
+            "mysqlSql": "SELECT * FROM \`users\` WHERE CASE WHEN \`id\` IS NULL THEN NULL ELSE FALSE END",
+            "postgresSql": "SELECT * FROM "users" WHERE CASE WHEN "id" IS NULL THEN NULL ELSE FALSE END",
+            "sqliteSql": "SELECT * FROM "users" WHERE CASE WHEN "id" IS NULL THEN NULL ELSE FALSE END",
+          }
+        `)
+    })
+
+    it('compiles an empty list on a non-nullable operand to FALSE', () => {
+        const strict = ty.table('strict', { id: { typecode: 'int', size: 64, nullable: false } })
+        expect(sqlOf(strict.filter(r => r.id.isIn([])))).toMatchInlineSnapshot(`
+          {
+            "duckdbSql": "SELECT * FROM "strict" WHERE FALSE",
+            "mysqlSql": "SELECT * FROM \`strict\` WHERE FALSE",
+            "postgresSql": "SELECT * FROM "strict" WHERE FALSE",
+            "sqliteSql": "SELECT * FROM "strict" WHERE FALSE",
+          }
+        `)
+    })
+})
+
 describe('Table paths', () => {
     const sch = { id: 'int32' } as const
     it('quotes each part and joins with dots', () => {

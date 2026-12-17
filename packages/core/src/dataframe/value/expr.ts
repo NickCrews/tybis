@@ -26,6 +26,7 @@ import {
     intervalFieldsOf,
     intervalValueOf,
     litOp,
+    NullLiteral,
     type IntervalFieldsOf,
     type IntervalParts,
     type IntoDecimalLiteralValue,
@@ -271,6 +272,21 @@ type InSubqueryCheck<S extends Schema, DT extends DataType> =
             : { 'isIn(): the subquery column is not comparable to this value': never }
         : { 'isIn() needs a relation with exactly one column': never }
 
+/**
+ * What `isIn([...])` accepts in its list: what `.eq()` does, and `null`. Intervals have no
+ * `isIn`, since the backend's `IN` compares them with its own equality, not tybis's.
+ */
+type InValuesItem<DT extends DataType> = DT extends dt.DTInterval
+    ? never
+    : cmp.IntoValueComparableTo<DT> | null
+
+/** A short description of an unexpected argument, for an error message. */
+function describeArg(x: unknown): string {
+    if (x === null || x === undefined) return String(x)
+    if (typeof x !== 'object') return `${typeof x} ${JSON.stringify(x)}`
+    return x.constructor?.name ?? 'object'
+}
+
 // ---------------------------------------------------------------------------
 // Abstract Expression classes (public-facing API)
 // ---------------------------------------------------------------------------
@@ -357,6 +373,27 @@ export class GenericVExpr<
         return aggregate(ops.Max.make({ operand: this.toOp() }))
     }
     /**
+     * Whether this value equals one of `values`: JS values, which become literals of this
+     * value's dtype, or expressions of a comparable dtype. It compiles to SQL's
+     * `x IN (a, b, c)`.
+     *
+     * A null in `values` matches nothing and is left out, so `2` in `[1, null]` is false. When
+     * this value is null the result is null, for any list. An expression in `values` that is
+     * null at runtime follows SQL: when nothing matches, the result is null. To keep rows where
+     * this value is null, use `x.isIn([1]).or(x.isNull())`.
+     * @example orders.filter(r => r.status.isIn(['shipped', 'delivered']))
+     * @example orders.filter(r => r.status.isIn(['shipped', 'delivered']).not())
+     */
+    isIn<const V extends readonly InValuesItem<DT>[]>(
+        values: V,
+    ): Bool<
+        Shape2<DS, Exclude<V[number], null>>,
+        | R
+        | 'in_values'
+        | ArgReq<Exclude<V[number], null>, DT>
+        | (null extends V[number] ? 'null_literal' | 'dtype:null' : never)
+    >
+    /**
      * Whether this value equals a value of `subquery`, a relation with one column of a
      * comparable dtype. It compiles to SQL's `IN (subquery)`, so it is null, not false, when
      * nothing matches and the subquery holds a null, and `.not()` of it then drops the row;
@@ -365,7 +402,23 @@ export class GenericVExpr<
      */
     isIn<Sub extends SubqueryLike>(
         subquery: Sub & InSubqueryCheck<Sub['schema'], DT>,
-    ): Bool<DS, R | 'in_subquery' | ReqOf<Sub>> {
+    ): Bool<DS, R | 'in_subquery' | ReqOf<Sub>>
+    isIn(arg: SubqueryLike | readonly InValuesItem<DT>[]): BooleanExpr {
+        if (Array.isArray(arg)) {
+            const target = this.dtype()
+            const values = (arg as readonly unknown[]).map((v, i) => {
+                if (v === null) return NullLiteral.make({})
+                if (v === undefined) throw new Error(`isIn(): values[${i}] is undefined`)
+                return cmp.coerceToComparable(target, v as cmp.IntoValueComparableTo<DT>)
+            })
+            return wrap(ops.InValues.make({ operand: this.toOp(), values }))
+        }
+        if (typeof arg !== 'object' || arg === null || !('_op' in arg) || !('schema' in arg)) {
+            throw new Error(
+                `isIn() takes an array of values or a relation with one column, got ${describeArg(arg)}`,
+            )
+        }
+        const subquery = arg as SubqueryLike
         const sch = subquery.schema
         const names = Object.keys(sch)
         if (names.length !== 1) {

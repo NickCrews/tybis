@@ -219,5 +219,9 @@ describe('interval comparison', () => {
     it('has no isIn(), whose backend equality differs', () => {
         const sub = t.select({ i: true })
         expect(() => r.i.isIn(sub)).toThrow('in_subquery: intervals are not supported')
+        // @ts-expect-error - isIn([...]) takes no intervals
+        expect(() => r.i.isIn([ty.interval({ days: 1 })])).toThrow(
+            'in_values: intervals are not supported',
+        )
     })
 })

@@ -35,6 +35,12 @@ const queries = {
             .isIn(vips)
             .or(r.amount.gt(orders.agg(o => ({ avg: o.amount.mean() })).asScalar())),
     ),
+    inValues: orders.filter(r =>
+        r.note
+            .isIn(['a', 'b'])
+            .and(r.amount.isIn([r.customer_id, 1.5]))
+            .or(r.id.isIn([])),
+    ),
 }
 
 describe('parse() of queries built with the dataframe API', () => {
