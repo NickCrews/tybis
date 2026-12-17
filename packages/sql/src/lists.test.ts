@@ -87,10 +87,23 @@ describe('filter, map and sort', () => {
 
     it('Postgres: a subquery over the unnested array, in its order', () => {
         expect(toSql(q, 'postgres').sql).toBe(
-            'SELECT CASE WHEN "tags" IS NULL THEN NULL ELSE ARRAY(SELECT _tybis_e1 FROM unnest("tags") WITH ORDINALITY AS _tybis_e1_t(_tybis_e1, _tybis_e1_i) WHERE starts_with(_tybis_e1, $1) ORDER BY _tybis_e1_i) END AS "f", ' +
-                'CAST(CASE WHEN "scores" IS NULL THEN NULL ELSE ARRAY(SELECT (_tybis_e1 * "id") FROM unnest("scores") WITH ORDINALITY AS _tybis_e1_t(_tybis_e1, _tybis_e1_i) ORDER BY _tybis_e1_i) END AS BIGINT[]) AS "m", ' +
-                'CASE WHEN "tags" IS NULL THEN NULL ELSE ARRAY(SELECT _tybis_sort FROM unnest("tags") WITH ORDINALITY AS _tybis_sort_t(_tybis_sort, _tybis_sort_i) ORDER BY _tybis_sort DESC NULLS FIRST) END AS "s" FROM "people"',
+            'SELECT (SELECT CASE WHEN _tybis_e1_l IS NULL THEN NULL ELSE ARRAY(SELECT _tybis_e1 FROM unnest(_tybis_e1_l) WITH ORDINALITY AS _tybis_e1_t(_tybis_e1, _tybis_e1_i) WHERE starts_with(_tybis_e1, $1) ORDER BY _tybis_e1_i) END FROM (SELECT "tags" AS _tybis_e1_l) AS _tybis_e1_s) AS "f", ' +
+                'CAST((SELECT CASE WHEN _tybis_e1_l IS NULL THEN NULL ELSE ARRAY(SELECT (_tybis_e1 * "id") FROM unnest(_tybis_e1_l) WITH ORDINALITY AS _tybis_e1_t(_tybis_e1, _tybis_e1_i) ORDER BY _tybis_e1_i) END FROM (SELECT "scores" AS _tybis_e1_l) AS _tybis_e1_s) AS BIGINT[]) AS "m", ' +
+                '(SELECT CASE WHEN _tybis_sort_l IS NULL THEN NULL ELSE ARRAY(SELECT _tybis_sort FROM unnest(_tybis_sort_l) WITH ORDINALITY AS _tybis_sort_t(_tybis_sort, _tybis_sort_i) ORDER BY _tybis_sort DESC NULLS FIRST) END FROM (SELECT "tags" AS _tybis_sort_l) AS _tybis_sort_s) AS "s" FROM "people"',
         )
+    })
+
+    it('Postgres: writes each op of a chain once, so the SQL grows linearly', () => {
+        const chain = people.select(r => ({
+            x: r.tags
+                .filter(t => t.startsWith('v'))
+                .map(t => t.upper())
+                .sort(),
+        }))
+        const { sql, params } = toSql(chain, 'postgres')
+        expect(sql.match(/unnest\(/g)).toHaveLength(3)
+        expect(sql.match(/"tags"/g)).toHaveLength(1)
+        expect(params).toEqual(['v'])
     })
 
     it('Postgres: throws for a list op on a window function, which it cannot unnest', () => {

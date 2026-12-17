@@ -136,8 +136,11 @@ On Postgres:
 
 - `@>` is false when its right side holds a null, so `hasAll` removes the nulls first.
 - `filter`, `map` and `sort` unnest the array `WITH ORDINALITY` to keep its order, and check for a null list first,
-  since `ARRAY(...)` of a null list would be `{}`. A lambda's element is named `_tybis_e1`, `_tybis_e2`, ..., so
-  it does not hide a column the lambda reads.
+  since `ARRAY(...)` of a null list would be `{}`. The list is selected once in a derived table that both read,
+  `(SELECT CASE WHEN l IS NULL THEN NULL ELSE ARRAY(... unnest(l) ...) END FROM (SELECT <list> AS l) AS s)`, so a
+  chain such as `filter(...).map(...).sort()` writes each op once. Each op is a subquery per row, so on long lists
+  they are slower than DuckDB's built-in list functions. A lambda's element is named `_tybis_e1`, `_tybis_e2`, ...,
+  so it does not hide a column the lambda reads.
 - A window function cannot be unnested, so `filter`, `map` and `sort` of one, eg
   `r.id.collect().over(...).sort()`, throw when compiled for Postgres; the same query builds, and compiles and
   runs on DuckDB. Derive the window in an earlier `.derive()` and sort that column. A lowering

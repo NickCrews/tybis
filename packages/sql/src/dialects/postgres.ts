@@ -32,9 +32,15 @@ interface ArrayQuery {
 }
 
 /**
- * An array built from the elements of `list` by a subquery over `unnest(list) WITH ORDINALITY`,
- * or null for a null list. `query` gets the SQL names of the element and of its position, from
- * 1. `ARRAY(...)` of a null list would be `{}`, so a null list is checked first.
+ * An array built from the elements of `operand` by a subquery over its `unnest(...) WITH
+ * ORDINALITY`, or null for a null list. `query` gets the SQL names of the element and of its
+ * position, from 1. `ARRAY(...)` of a null list would be `{}`, so a null list is checked first.
+ *
+ * The list is read twice, by the null check and by `unnest`, so it is selected once in a derived
+ * table and both read that column:
+ * `(SELECT CASE WHEN l IS NULL THEN NULL ELSE ARRAY(... unnest(l) ...) END FROM (SELECT <operand> AS l) AS s)`.
+ * Writing `<operand>` in both places would double the SQL at each op of a chain such as
+ * `filter(...).map(...).sort()`, and might evaluate it twice.
  */
 function arraySubquery(
     kind: string,
@@ -53,14 +59,15 @@ function arraySubquery(
             `postgres cannot compile: ${kind} of a window function, which Postgres cannot unnest. Derive the window in an earlier .derive()`,
         )
     }
-    const list = c.compile(operand)
     const element = listElementSql(name)
+    const list = `${element}_l`
     const position = `${element}_i`
     const q = query(element, position)
-    const from = f`unnest(${list}) WITH ORDINALITY AS ${[`${element}_t(${element}, ${position})`]}`
+    const from = `unnest(${list}) WITH ORDINALITY AS ${element}_t(${element}, ${position})`
     const where = q.where ? f` WHERE ${q.where}` : []
-    const subquery = f`SELECT ${q.select} FROM ${from}${where} ORDER BY ${q.orderBy}`
-    return f`CASE WHEN ${list} IS NULL THEN NULL ELSE ARRAY(${subquery}) END`
+    const array = f`ARRAY(SELECT ${q.select} FROM ${[from]}${where} ORDER BY ${q.orderBy})`
+    const input = f`(SELECT ${c.compile(operand)} AS ${[list]}) AS ${[`${element}_s`]}`
+    return f`(SELECT CASE WHEN ${[list]} IS NULL THEN NULL ELSE ${array} END FROM ${input})`
 }
 
 /** Compiles to PostgreSQL. */

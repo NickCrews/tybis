@@ -156,6 +156,20 @@ describe('lists on DuckDB and Postgres', () => {
         expect((await outByName(q))['unsorted']).toEqual([false, true, false, false])
     })
 
+    it('a chain of filter, map and sort', async () => {
+        const q = cases.select(r => ({
+            name: r.name,
+            out: r.l
+                .filter(x => x.isNull().or(x.gt(1)))
+                .map(x => x.mul(ty.lit(10, 'int32')))
+                .sort('desc'),
+        }))
+        const out = await outByName(q)
+        expect(out['unsorted']).toEqual([30, 30, null])
+        expect(out['l empty']).toEqual([])
+        expect(out['l null']).toBe(null)
+    })
+
     it('a lambda reads the row and an outer lambda', async () => {
         // For each element x of l, how many elements of v are greater than x.
         const q = cases.select(r => ({
