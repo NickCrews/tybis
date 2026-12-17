@@ -6,9 +6,11 @@ import {
     type Ctx,
     type IVOp,
     type IROp,
+    type DataType,
     type KindsOf,
     type NodeOf,
     type SupportedOf,
+    type Typecode,
     someVOp,
 } from '@tybis/core'
 import { RawSql } from '@tybis/sql/ops'
@@ -114,8 +116,25 @@ const timestampShift = (sym: '+' | '-') => (op: Shift, c: PrqlCtx) =>
     `(${c.compile(op.args.operand)} ${sym} ${c.compile(op.args.interval)})`
 
 /**
- * The PRQL rules. PRQL has no scalar or `IN` subqueries, semi and anti joins, or interval
- * equality that compares months, days and time apart, so there are no rules for them.
+ * The PRQL type for a `cast` target. PRQL has one int and one float type, whatever the size,
+ * and no decimal type.
+ */
+function prqlType(to: DataType): string {
+    switch (to.typecode) {
+        case 'int':
+            return 'int'
+        case 'float':
+            return 'float'
+        case 'string':
+            return 'text'
+        default:
+            throw new Error(`prql cannot compile: a cast to ${to.typecode}`)
+    }
+}
+
+/**
+ * The PRQL rules. PRQL has no scalar or `IN` subqueries, semi and anti joins, interval
+ * equality that compares months, days and time apart, or decimals, so there are no rules for them.
  */
 export const PRQL_RULES = [
     prqlKit.on(ops.ColRef, op =>
@@ -171,6 +190,7 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Sub, infix('-')),
     prqlKit.on(ops.Mul, infix('*')),
     prqlKit.on(ops.Div, infix('/')),
+    prqlKit.on(ops.Cast, (op, c) => `(${c.compile(op.args.operand)} | as ${prqlType(op.args.to)})`),
 
     prqlKit.on(ops.Upper, prefix('upper')),
     prqlKit.on(ops.Lower, prefix('lower')),
@@ -209,6 +229,7 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Max, prefix('max')),
     prqlKit.on(ops.CountStar, () => 'count this'),
     prqlKit.on(ops.Count, prefix('count')),
+    prqlKit.on(ops.CountDistinct, prefix('count_distinct')),
     prqlKit.on(RawSql, op => `s"${op.args.rawSql}"`),
     prqlKit.on(ops.SortKey, (op, c) => {
         if (op.args.nulls !== undefined) {
@@ -302,7 +323,7 @@ export const PRQL_RULES = [
 ] as const
 
 /** The core value ops PRQL cannot express, which therefore have no rule. */
-type Inexpressible = 'scalar_subquery' | 'in_subquery'
+type Inexpressible = 'scalar_subquery' | 'in_subquery' | 'decimal_literal'
 /** Compile error here if any other core value op has no rule. */
 const _exhaustive: [
     Exclude<BuiltinVOp['kind'], KindsOf<typeof PRQL_RULES> | Inexpressible>,
@@ -315,7 +336,8 @@ void _exhaustive
 export const prqlCompiler = prqlKit.compiler({
     name: 'prql',
     options: {},
-    dtypes: ALL_TYPECODES,
+    // PRQL has no decimal type.
+    dtypes: ALL_TYPECODES.filter((tc): tc is Exclude<Typecode, 'decimal'> => tc !== 'decimal'),
     rules: PRQL_RULES,
 })
 

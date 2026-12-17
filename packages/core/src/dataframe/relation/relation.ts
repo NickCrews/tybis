@@ -112,15 +112,27 @@ type SelectInput<S extends Schema, D> = {
     [K in keyof D]: K extends keyof S ? IVExpr<any, any> | boolean : IVExpr<any, any>
 }
 
-type SelectSchema<S extends Schema, D> = Prettify<{
-    [K in keyof D as D[K] extends false ? never : K]: D[K] extends IVExpr<infer T, any>
-        ? T
-        : D[K] extends boolean
-          ? K extends keyof S
-              ? S[K]
-              : never
-          : never
-}>
+/**
+ * The schema of a select-style mapping: the dtype of each expression, and the dtype in `S` of
+ * each kept column.
+ */
+// Kept columns come from `Pick<S, ...>`, not `K extends keyof S ? S[K] : never`, so that
+// TypeScript can verify that `Relation` is covariant in `S`.
+type SelectSchema<S extends Schema, D> = Prettify<
+    {
+        [K in keyof D as D[K] extends IVExpr<any, any> ? K : never]: D[K] extends IVExpr<
+            infer T,
+            any
+        >
+            ? T
+            : never
+    } & Pick<S, KeptKeys<D> & keyof S>
+>
+
+/** The keys of a select-style mapping that keep an existing column: those set to `true`. */
+type KeptKeys<D> = {
+    [K in keyof D]: D[K] extends false ? never : D[K] extends boolean ? K : never
+}[keyof D]
 
 /** The `dtype:*` tokens of every column of `S`. */
 export type SchemaReq<S extends Schema> = { [K in keyof S]: DtReq<S[K]> }[keyof S]
@@ -135,11 +147,11 @@ type SortKeyInput = SortExpr<string> | IVExpr<any, any>
 /** The tokens of the keys a sort callback returns. */
 type SortKeysReq<K> = K extends readonly (infer E)[] ? ReqOf<E> : ReqOf<K>
 
-/** `S` when it has exactly one column; otherwise a schema whose only key names the problem. */
-type OneColumn<S extends Schema> =
+/** `unknown` when `S` has exactly one column; otherwise a type whose only key names the problem. */
+type OneColumnCheck<S extends Schema> =
     IsOneColumn<S> extends true
-        ? S
-        : { 'asScalar() needs a relation with exactly one column': DataType }
+        ? unknown
+        : { 'asScalar() needs a relation with exactly one column': never }
 
 /** The dtype of a one-column relation used as a value: nullable, since there may be no row. */
 type ScalarDtype<S extends Schema> =
@@ -189,7 +201,17 @@ type SortKeysObject<S extends Schema> = {
 // Relation class
 // ---------------------------------------------------------------------------
 
-export class Relation<S extends Schema = Schema, R extends string = string> {
+// `Relation` is covariant in `S` and `R` (`out`), so TypeScript relates two relations by
+// comparing their type arguments, not every member, eg when one is passed to a parameter
+// of type `Relation<Schema, string>`. TypeScript checks the annotation, and cannot prove
+// covariance through a conditional type of `S` or `R`, so the members that need one (the
+// joins, `asScalar` and `compile`) read the schema or the tokens from their `this`.
+
+/**
+ * A query that produces rows with schema `S`, and needs a compiler that supports the
+ * requirement tokens `R` (see {@link ReqOf}).
+ */
+export class Relation<out S extends Schema = Schema, out R extends string = string> {
     declare readonly [REQ]?: R
     /**
      * A flat namespace of every column in the relation as a property.
@@ -468,17 +490,19 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * @example employees.join(employees, (e, m) => e.manager_id.eq(m.id), { how: 'left', suffix: '_manager' })
      */
     join<
+        L extends Schema,
         RS extends Schema,
         RR extends string,
-        On extends JoinOn<S, RS>,
+        On extends JoinOn<L, RS>,
         How extends PairJoinHow = 'inner',
         Suffix extends string = '_right',
     >(
-        right: Relation<RS, RR> & NoSuffixClash<S, RS, KeysOf<On>, Suffix>,
+        this: Relation<L, R>,
+        right: Relation<RS, RR> & NoSuffixClash<L, RS, KeysOf<On>, Suffix>,
         on: On,
         opts?: { how?: How; suffix?: Suffix },
     ): Relation<
-        JoinSchema<S, RS, How, KeysOf<On>, Suffix>,
+        JoinSchema<L, RS, How, KeysOf<On>, Suffix>,
         R | RR | 'join' | 'col_ref' | OnReq<On> | KeyMergeReq<How, On>
     > {
         return this._join(right, opts?.how ?? 'inner', on, opts?.suffix ?? '_right') as any
@@ -488,10 +512,16 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * Pair every left row with every right row. Column names are resolved as in {@link Relation.join}.
      * @example sizes.crossJoin(colors)
      */
-    crossJoin<RS extends Schema, RR extends string, Suffix extends string = '_right'>(
-        right: Relation<RS, RR> & NoSuffixClash<S, RS, never, Suffix>,
+    crossJoin<
+        L extends Schema,
+        RS extends Schema,
+        RR extends string,
+        Suffix extends string = '_right',
+    >(
+        this: Relation<L, R>,
+        right: Relation<RS, RR> & NoSuffixClash<L, RS, never, Suffix>,
         opts?: { suffix?: Suffix },
-    ): Relation<JoinSchema<S, RS, 'cross', never, Suffix>, R | RR | 'join' | 'col_ref'> {
+    ): Relation<JoinSchema<L, RS, 'cross', never, Suffix>, R | RR | 'join' | 'col_ref'> {
         return this._join(right, 'cross', undefined, opts?.suffix ?? '_right') as any
     }
 
@@ -500,10 +530,11 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * relation are kept. `on` is as in {@link Relation.join}.
      * @example customers.semiJoin(orders, (c, o) => c.id.eq(o.customer_id))
      */
-    semiJoin<RS extends Schema, RR extends string, On extends JoinOn<S, RS>>(
+    semiJoin<L extends Schema, RS extends Schema, RR extends string, On extends JoinOn<L, RS>>(
+        this: Relation<L, R>,
         right: Relation<RS, RR>,
         on: On,
-    ): Relation<S, R | RR | 'semi_join' | OnReq<On>> {
+    ): Relation<L, R | RR | 'semi_join' | OnReq<On>> {
         return new Relation(SemiJoin.make(this._exists(right, on)))
     }
 
@@ -512,10 +543,11 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * A row whose key is null matches nothing, so it is kept. `on` is as in {@link Relation.join}.
      * @example customers.antiJoin(orders, (c, o) => c.id.eq(o.customer_id))
      */
-    antiJoin<RS extends Schema, RR extends string, On extends JoinOn<S, RS>>(
+    antiJoin<L extends Schema, RS extends Schema, RR extends string, On extends JoinOn<L, RS>>(
+        this: Relation<L, R>,
         right: Relation<RS, RR>,
         on: On,
-    ): Relation<S, R | RR | 'anti_join' | OnReq<On>> {
+    ): Relation<L, R | RR | 'anti_join' | OnReq<On>> {
         return new Relation(AntiJoin.make(this._exists(right, on)))
     }
 
@@ -566,9 +598,9 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * orders.filter(r => r.amount.gt(avg))
      * ```
      */
-    asScalar(
-        this: Relation<OneColumn<S>, R>,
-    ): VExpr<ScalarDtype<S>, 'scalar', R | 'scalar_subquery' | DtReq<ScalarDtype<S>>> {
+    asScalar<L extends Schema>(
+        this: Relation<L, R> & OneColumnCheck<L>,
+    ): VExpr<ScalarDtype<L>, 'scalar', R | 'scalar_subquery' | DtReq<ScalarDtype<L>>> {
         const names = Object.keys(this.schema)
         if (names.length !== 1) {
             throw new Error(
@@ -587,8 +619,8 @@ export class Relation<S extends Schema = Schema, R extends string = string> {
      * Compile with `compiler`. A type error if the relation needs a token the compiler does
      * not support, eg an op or data type it lacks.
      */
-    compile<C extends Compiler<string, string, any, any, any>>(
-        this: Relation<S, R> & SupportCheck<R, C>,
+    compile<C extends Compiler<string, string, any, any, any>, Self extends Relation<any, any>>(
+        this: Self & SupportCheck<ReqOf<Self>, C>,
         compiler: C,
     ): ResultOf<C> {
         return compile(this._op, compiler)

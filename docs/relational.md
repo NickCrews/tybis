@@ -200,8 +200,8 @@ which DuckDB, SQLite and Postgres accept. Parameters keep their order.
 
 ### Where the window spec lives
 
-On the expression: `aggregate.over({ groupBy, sortBy })`. Aggregate methods (`count`, `sum`, `mean`,
-`min`, `max`) return an `AggregateExpr<DT>`, which is a `VExpr<DT, 'scalar'>` with an `over()` method.
+On the expression: `aggregate.over({ groupBy, sortBy })`. Aggregate methods (`count`, `countDistinct`,
+`sum`, `mean`, `min`, `max`) return an `AggregateExpr<DT>`, which is a `VExpr<DT, 'scalar'>` with an `over()` method.
 An expression built from an aggregate is a plain `VExpr`, so `r.amount.sum().add(1).over()` and
 `r.amount.add(1).over()` are type errors (`Property 'over' does not exist on type 'NumericExpr<...>'`).
 
@@ -279,6 +279,8 @@ PRQL's default differs (a sorted window covers the whole group), so the PRQL com
 **SQL.** `<func> OVER (PARTITION BY ... ORDER BY ...)`. Level boundaries: a filter after a derive that
 computes a window starts a new level (otherwise the WHERE would shrink the window's rows); a window
 derived after `take()` starts a new level (the window must see only the taken rows).
+`countDistinct()` under a window compiles to `COUNT(DISTINCT x) OVER (...)` on DuckDB; Postgres, MySQL and
+SQLite do not allow `DISTINCT` in a window function, so their compilers throw.
 
 **PRQL.** Each windowed derivation is its own step,
 `group {<group>} (sort {<sort>} | window range:..0 (derive {name = <func>}))`, with `group`, `sort`
@@ -292,11 +294,16 @@ final result by that key; an earlier `sort()` in the pipeline is lost.
 
 ## Type-level costs
 
-- **Variance of `Relation`.** Code that takes any relation (`toSql(relation: Relation<Schema, R>)`) relies
-  on `Relation<X>` being assignable to `Relation<Schema>`. A method with a non-generic parameter typed by
-  `S` breaks that, so `on` is a type parameter (`On extends JoinOn<S, R>`). A method whose return type
-  reduces to `never` for `S = any` breaks it too: `asScalar()`'s dtype falls back to `DataType`. Every new
-  method on `Relation` has to be written with this in mind.
+- **Variance of `Relation`.** `Relation` is declared covariant in its schema and its requirement tokens
+  (`Relation<out S, out R>`), so `Relation<X, 'from'>` is assignable to `Relation<Schema, string>`, and
+  TypeScript checks that by comparing type arguments rather than every member. Without the annotation it
+  measured `S` and `R` as invariant and compared the whole class structurally on every such call, which
+  dominated the typecheck of code that passes relations to helpers (`toSql`, `toPrql`, test helpers).
+  TypeScript verifies the annotation and cannot prove covariance through a conditional type of `S` or
+  `R`, so a method that needs one reads the schema or tokens from its `this`: the joins take
+  `this: Relation<L, R>` and use `L`, `asScalar()` checks `this: Relation<L, R> & OneColumnCheck<L>`, and
+  `compile()` checks `this: Self & SupportCheck<ReqOf<Self>, C>`. A new method that breaks this makes the
+  annotation a compile error.
 - **Generic mapped schemas are not provably a `Schema`.** `JoinSchema` ends in
   `T extends Schema ? T : never` to restate the constraint.
 - **Hover readability.** Chained outer joins show nested `Nullable<Nullable<DTFloat<64>>>` in hovers rather

@@ -69,7 +69,7 @@ describe('CORE_OPS', () => {
     })
 
     it('knows the aggregate and ranking kinds in the type and at runtime', () => {
-        type Aggregates = 'count_star' | 'count' | 'min' | 'max' | 'sum' | 'mean'
+        type Aggregates = 'count_star' | 'count' | 'count_distinct' | 'min' | 'max' | 'sum' | 'mean'
         type Rankings = 'row_number' | 'rank' | 'dense_rank'
         expectTypeOf<
             KindsWithMeta<typeof CORE_OPS, { aggregate: true }>
@@ -77,7 +77,15 @@ describe('CORE_OPS', () => {
         expectTypeOf<KindsWithMeta<typeof CORE_OPS, { ranking: true }>>().toEqualTypeOf<Rankings>()
 
         const aggregates = CORE_OPS.kinds.filter(k => getOp(CORE_OPS, k)?.meta.aggregate)
-        expect(aggregates.sort()).toEqual(['count', 'count_star', 'max', 'mean', 'min', 'sum'])
+        expect(aggregates.sort()).toEqual([
+            'count',
+            'count_distinct',
+            'count_star',
+            'max',
+            'mean',
+            'min',
+            'sum',
+        ])
     })
 })
 

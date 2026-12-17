@@ -22,6 +22,8 @@ export function duckdbTypeName(dtype: DataType): string {
             if (dtype.size === 32) return 'FLOAT'
             if (dtype.size === 64) return 'DOUBLE'
             throw new Error(`DuckDB has no float${dtype.size} type`)
+        case 'decimal':
+            return `DECIMAL(${dtype.precision}, ${dtype.scale})`
         case 'date':
             return 'DATE'
         case 'time':
