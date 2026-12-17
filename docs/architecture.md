@@ -272,8 +272,8 @@ Source: [`packages/sql/src`](../packages/sql/src).
 - `sqlPlanner` is a lowering that turns the relational DAG into `sql_select` nodes, one per SELECT level.
   From the root, it follows `source` back through single-input ops to a leaf or a join, and merges that
   run into as few levels as SQL allows. An op starts a new level when SQL cannot express it in the current
-  one: a filter after a group, a window after a limit, and so on. A join's inputs are planned the same
-  way, and a node reached twice is planned once.
+  one: a filter after a group, a window after a limit, and so on. A join's inputs, and the relation of each
+  subquery, are planned the same way, and a node reached twice is planned once.
 - A level's `input` arg says where it reads its rows from, as one of four kinds, and the emitter has one
   implementation of the same interface for each: the levels it reads, and its FROM clause.
     - `leaf`: a source op, which the dialect's rule for its kind emits. `ANSI_RULES` cover `from` (a quoted
@@ -308,6 +308,52 @@ is a type error. A `mem_table` becomes a relation literal, `from [{...}, ...]`. 
 `parquet_file` call DuckDB's `read_csv` and `read_parquet` in an s-string, since PRQL's own functions take
 no schema, so the PRQL emitted for them runs only on DuckDB.
 
+## Engines
+
+Source: [`packages/core/src/ir/engine.ts`](../packages/core/src/ir/engine.ts) and
+[`packages/sql/src/engine.ts`](../packages/sql/src/engine.ts).
+
+An **engine** evaluates a query and returns its rows. `execute(query, engine)` calls `engine.run` and does
+no I/O itself. Like a compiler, an engine declares the requirement tokens it supports, so a query it cannot
+run is a type error in `execute`, and `engine.supports(query)` checks a query whose tokens are `string` at
+runtime. Every engine returns rows of `RowOf<S>`: each value is the JS type `JSTypeFromDtype` gives its
+dtype, whatever the database, so a query's result is the same type on every engine.
+
+`Engine` does not require a compiler or a database client. An in-memory engine could evaluate the tree
+directly, and a remote one could send the IR to a server. One way to build an engine is `sqlEngine`
+in `@tybis/sql`: a dialect compiler plus an **adapter**, which wraps one client library (the driver, such as
+`pg`), sends SQL and params, and decodes each column by its dtype. Anyone can implement `Adapter` for
+another client. `loadTable(path, memTable)` creates a table
+with the dialect's `compileDtype` types and fills it from a memTable.
+
+tybis never constructs or depends on a client. `@tybis/sqlite`, `@tybis/duckdb` and `@tybis/postgres` each
+export adapters that take a structural type naming only the client methods they call, a decoder that
+accepts every raw form those clients return, and an engine function (`postgresEngine(pgliteAdapter(db))`).
+The clients are devDependencies, for the packages' own tests. Clients disagree on raw values: `pg` returns
+a `date` as a `Date` at local midnight and PGlite at midnight UTC, 64-bit ints come as `bigint` or strings,
+and SQLite has no boolean, date or time types, so decoding goes by the column's dtype. A decoder throws on
+an integer beyond 2^53 rather than returning it rounded.
+
+### Conformance suites
+
+Source: [`packages/conformance`](../packages/conformance).
+
+A **case** is a query and the rows it must return, written by hand in TypeScript with the dataframe API.
+Its data comes from **fixtures**, which are memTables, so a case holds everything it needs and serializes
+whole: the package build writes every core case as IR to `dist/cases.json`, for implementations not
+written in TypeScript. There are two suites:
+
+- The **compiler suite** takes a compiler alone. It checks that a compiler can compile every query it
+  claims to support, that compiling is repeatable and leaves the tree unchanged, that each lowering leaves
+  only kinds the compiler handles, and, for SQL, that placeholders match params.
+- The **engine suite** takes an engine alone, runs each case, and compares the rows. It is what defines
+  what a tybis query means. An engine with `loadTable` also runs each case in table mode, with each
+  fixture loaded as a table and read with `from`.
+
+Each case passes, fails, is unsupported (the implementation does not claim it), or is an expected failure,
+listed with a reason in the implementation's `xfail`. A listed case that passes is reported as failed.
+A test fails when a core op kind or typecode is used by no case.
+
 ## Extending
 
 |                  | core compiler                                        | 3rd-party compiler             |
@@ -328,7 +374,8 @@ tokens; [`u3-ecosystem.test.ts`](../packages/experiments/implementations/00-curr
 - **A public accessor for a relation's node.** `Relation` exposes it only as the internal `_op`.
 - **Free-function builders for relational ops**, so relational ops can be extended like value ops.
 - **`.pipe(fn)`** to use 3rd-party functions inside a method chain.
-- **Execution**: a backend as a compiler plus a client, `execute(relation, backend): Promise<rows>`.
+- **MySQL as an engine.**
+- **Other result formats** than rows, such as columns, Arrow, or streamed batches.
 
 ## Open questions
 

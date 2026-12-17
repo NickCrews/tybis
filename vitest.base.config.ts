@@ -20,6 +20,14 @@ export default {
             { find: /^@tybis\/sql$/, replacement: source('sql/src/index.ts') },
             { find: /^@tybis\/sql\/ops$/, replacement: source('sql/src/ops.ts') },
             { find: /^@tybis\/prql$/, replacement: source('prql/src/index.ts') },
+            { find: /^@tybis\/sqlite$/, replacement: source('sqlite/src/index.ts') },
+            { find: /^@tybis\/duckdb$/, replacement: source('duckdb/src/index.ts') },
+            { find: /^@tybis\/postgres$/, replacement: source('postgres/src/index.ts') },
+            { find: /^@tybis\/conformance$/, replacement: source('conformance/src/index.ts') },
+            {
+                find: /^@tybis\/conformance\/vitest$/,
+                replacement: source('conformance/src/vitest.ts'),
+            },
         ],
     },
 }

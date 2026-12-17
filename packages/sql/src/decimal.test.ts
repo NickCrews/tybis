@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as ty from '@tybis/core'
 import { toSql } from './index.js'
-import { sqliteDb } from './test-utils/sqlite.js'
 
 const t = ty.table('t', {
     price: ty.DTDecimal(10, 2),
@@ -84,17 +83,5 @@ describe('cast()', () => {
         expect(sql(q, 'mysql')).toBe(
             'SELECT CAST(`n` AS CHAR) AS `a`, CAST(`s` AS SIGNED) AS `b`, CAST(`x` AS DECIMAL(12, 3)) AS `c` FROM `u`',
         )
-    })
-
-    it('runs on SQLite between ints, floats and strings', () => {
-        const db = sqliteDb({ u: [{ n: 7, s: '42', x: 2.5 }] })
-        const q = u.select(r => ({
-            // The test database binds every JS number as a REAL, so cast an INTEGER instead of n.
-            a: ty.cast(ty.cast(r.s, 'int64'), 'string'),
-            b: ty.cast(r.s, 'int64'),
-            c: ty.cast(r.x, 'string'),
-            d: ty.cast(r.n, 'float64'),
-        }))
-        expect(db.run(q)).toEqual([{ a: '42', b: 42, c: '2.5', d: 7 }])
     })
 })

@@ -63,7 +63,6 @@ export function finalize(sql: Sql, syntax: SqlSyntax): CompiledQuery {
  */
 export const sqlKit = ruleKit<Sql, SqlSyntax, CompiledQuery>(finalize)
 
-/** ANSI quoting with `$n` placeholders. */
 /** The standard SQL type for a dtype. */
 export function ansiCompileDtype(dtype: DataType): string {
     switch (dtype.typecode) {
@@ -83,7 +82,9 @@ export function ansiCompileDtype(dtype: DataType): string {
         case 'time':
             return 'TIME'
         case 'timestamp':
-            return 'TIMESTAMP'
+            // The timestamp dtype is an instant, so a value such as '2024-03-10T10:30:00Z'
+            // keeps its offset instead of being read as a wall-clock time.
+            return 'TIMESTAMP WITH TIME ZONE'
         case 'interval':
             return 'INTERVAL'
         case 'uuid':
@@ -94,6 +95,7 @@ export function ansiCompileDtype(dtype: DataType): string {
     }
 }
 
+/** ANSI quoting with `$n` placeholders. */
 export const ANSI_SYNTAX: SqlSyntax = {
     placeholder: n => `$${n}`,
     quoteIdent: name => `"${name.replace(/"/g, '""')}"`,

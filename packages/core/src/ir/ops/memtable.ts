@@ -3,6 +3,7 @@ import {
     type DataType,
     type InferDtypeFromJs,
     type InferrableJsType,
+    type IntervalValue,
     type JSTypeFromDtype,
 } from '../datatype.js'
 import { defineROp, type IVOp, type ROpDef, type ROpNode } from '../ir.js'
@@ -150,9 +151,13 @@ function argsFromJs(data: MemTableData['data'], sch: IntoSchema | undefined): Me
                 const value = columnArrays[name]![i]
                 const dtype = finalSchema[name]!
                 checkCellValue(value, dtype, `memTable() row ${i}, column '${name}'`)
-                return value === null
-                    ? NullLiteral.make({})
-                    : (litOp(value as never, dtype) as IVOp)
+                if (value === null) return NullLiteral.make({})
+                if (dtype.typecode === 'interval') {
+                    // litOp takes interval parts, which name the micros `microseconds`.
+                    const { months, days, micros } = value as IntervalValue
+                    return litOp({ months, days, microseconds: micros }, dtype) as IVOp
+                }
+                return litOp(value as never, dtype) as IVOp
             }),
         )
     }
@@ -265,10 +270,18 @@ function checkCellValue(value: unknown, dtype: DataType, where: string): void {
         case 'null':
             return fail('null')
         case 'string':
-        case 'interval':
         case 'uuid':
             if (typeof value !== 'string') fail('a string')
             return
+        case 'interval': {
+            const v = value as Partial<Record<string, unknown>>
+            const ok =
+                typeof value === 'object' &&
+                Object.keys(v).sort().join() === 'days,micros,months' &&
+                Object.values(v).every(n => Number.isInteger(n))
+            if (!ok) fail('{ months, days, micros } of integers')
+            return
+        }
         case 'boolean':
             if (typeof value !== 'boolean') fail('a boolean')
             return

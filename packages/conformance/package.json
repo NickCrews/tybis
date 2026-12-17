@@ -1,0 +1,53 @@
+{
+  "name": "@tybis/conformance",
+  "version": "0.1.0",
+  "description": "Conformance suites that check compilers and engines against tybis's semantics",
+  "keywords": [
+    "conformance",
+    "tybis"
+  ],
+  "license": "MIT",
+  "author": "",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "import": "./dist/vitest.js",
+      "require": "./dist/vitest.cjs"
+    },
+    "./cases.json": "./dist/cases.json"
+  },
+  "scripts": {
+    "build": "tsup && tsx scripts/write-cases-json.ts",
+    "test": "vitest --run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tybis/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@tybis/prql": "workspace:*",
+    "@tybis/sql": "workspace:*",
+    "@types/node": "catalog:",
+    "tsup": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "vitest": ">=1"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}

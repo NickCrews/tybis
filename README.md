@@ -191,21 +191,25 @@ You can embed its output in your own statements, eg `` `CREATE TABLE big AS ${to
 
 ## Repository layout
 
-| Package                                        | npm name      | Contents                                                    |
-| ---------------------------------------------- | ------------- | ----------------------------------------------------------- |
-| [`packages/core`](packages/core)               | `@tybis/core` | ops, expressions, relations, data types, compiler machinery |
-| [`packages/sql`](packages/sql)                 | `@tybis/sql`  | SQL dialect compilers and `toSql`                           |
-| [`packages/prql`](packages/prql)               | `@tybis/prql` | the PRQL compiler and `toPrql`                              |
-| [`packages/examples`](packages/examples)       | (private)     | runnable examples with their expected PRQL and SQL          |
-| [`packages/playground`](packages/playground)   | (private)     | the web playground                                          |
-| [`packages/experiments`](packages/experiments) | (private)     | side-by-side prototypes of op-compilation designs           |
+| Package                                        | npm name             | Contents                                                                 |
+| ---------------------------------------------- | -------------------- | ------------------------------------------------------------------------ |
+| [`packages/core`](packages/core)               | `@tybis/core`        | ops, expressions, relations, data types, compiler machinery, `execute`   |
+| [`packages/sql`](packages/sql)                 | `@tybis/sql`         | SQL dialect compilers, `toSql`, and `sqlEngine`                          |
+| [`packages/prql`](packages/prql)               | `@tybis/prql`        | the PRQL compiler and `toPrql`                                           |
+| [`packages/sqlite`](packages/sqlite)           | `@tybis/sqlite`      | run queries on SQLite: `node:sqlite`, better-sqlite3, bun:sqlite, libsql |
+| [`packages/duckdb`](packages/duckdb)           | `@tybis/duckdb`      | run queries on DuckDB: `@duckdb/node-api`, duckdb-wasm                   |
+| [`packages/postgres`](packages/postgres)       | `@tybis/postgres`    | run queries on Postgres: PGlite, `pg`, postgres.js, Neon                 |
+| [`packages/conformance`](packages/conformance) | `@tybis/conformance` | fixtures, cases and harnesses that check compilers and engines           |
+| [`packages/examples`](packages/examples)       | (private)            | runnable examples with their expected PRQL and SQL                       |
+| [`packages/playground`](packages/playground)   | (private)            | the web playground                                                       |
+| [`packages/experiments`](packages/experiments) | (private)            | side-by-side prototypes of op-compilation designs                        |
 
 To build, test, and add examples, see [`docs/development.md`](docs/development.md).
 
 Design documents are in [`docs`](docs):
 
 - [`dataframe-api.md`](docs/dataframe-api.md): reference for the dataframe API
-- [`architecture.md`](docs/architecture.md): the IR, requirement tokens, and compilers
+- [`architecture.md`](docs/architecture.md): the IR, requirement tokens, compilers, engines and conformance suites
 - [`relational.md`](docs/relational.md): design of joins, subqueries and window functions
 - [`requirements.md`](docs/requirements.md): requirements for the op-compilation system
 - [`research/op-compilation-experiments.md`](docs/research/op-compilation-experiments.md): what the experiments measured

@@ -18,6 +18,7 @@ export type {
     PairJoinHow,
     SuffixClash,
 } from './dataframe/relation/join.js'
+export { execute } from './dataframe/execute.js'
 // The IR, data types and compilers (src/ir). Nothing in it depends on the dataframe API.
 export {
     type TablePath,
@@ -30,6 +31,7 @@ export {
     type BackendOptionValue,
     unboundRelation,
 } from './ir/ops/relation.js'
+export { type Engine, type RowOf } from './ir/engine.js'
 export { schema, schemaEquals, describeSchema, type Schema, type InferSchema } from './ir/schema.js'
 export { replaceROps, canonicalizeIds, rewrite } from './ir/replace.js'
 export {
@@ -43,6 +45,7 @@ export {
 export {
     supports,
     compile,
+    rootNode,
     extend,
     ruleKit,
     type AnyOpDef,

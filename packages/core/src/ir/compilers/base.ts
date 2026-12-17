@@ -1,6 +1,7 @@
 export {
     supports,
     compile,
+    rootNode,
     extend,
     ruleKit,
     type AnyOpDef,
