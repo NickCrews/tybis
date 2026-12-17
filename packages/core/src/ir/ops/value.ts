@@ -38,7 +38,6 @@ function binary<const K extends string, A extends Binary>(
 function aggregate<const K extends string>(kind: K, dtype: FromArgs<DataType, Unary>) {
     return defineVOp({ kind, args: UNARY, dtype, dshape: 'scalar', meta: { aggregate: true } })
 }
-const highest = (a: Binary) => dt.highestDataType(a.left.dtype, a.right.dtype)
 
 // ---------------------------------------------------------------------------
 // Column reference
@@ -85,6 +84,20 @@ export type CountStarOp = NodeOf<typeof CountStar>
 /** Counts the non-null values of `operand`, like SQL's COUNT(x). */
 export const Count = aggregate('count', dt.DTInt(64))
 export type CountOp = NodeOf<typeof Count>
+
+/**
+ * Counts the distinct non-null values of `operand`, like SQL's COUNT(DISTINCT x).
+ *
+ * Intervals are rejected: Postgres and DuckDB find 1 month and 30 days the same value under
+ * DISTINCT, while `eq` finds them different (see `Eq`).
+ */
+export const CountDistinct = aggregate('count_distinct', a => {
+    if (a.operand.dtype.typecode === 'interval') {
+        throw new Error('count_distinct: intervals have no distinctness that agrees with eq')
+    }
+    return dt.DTInt(64)
+})
+export type CountDistinctOp = NodeOf<typeof CountDistinct>
 
 // ---------------------------------------------------------------------------
 // Comparison ops
@@ -160,19 +173,56 @@ export type LogicalOrOp = NodeOf<typeof LogicalOr>
 // Arithmetic ops
 // ---------------------------------------------------------------------------
 
-export const Add = binary('add', BINARY, highest)
+/**
+ * `left + right`. Its dtype is the highest of the two; a decimal sum has one more digit than
+ * either, see `arithmeticDataType`.
+ */
+export const Add = binary('add', BINARY, a =>
+    dt.arithmeticDataType('add', a.left.dtype, a.right.dtype),
+)
 export type AddOp = NodeOf<typeof Add>
-export const Sub = binary('sub', BINARY, highest)
+/** `left - right`, with the dtype of {@link Add}. */
+export const Sub = binary('sub', BINARY, a =>
+    dt.arithmeticDataType('sub', a.left.dtype, a.right.dtype),
+)
 export type SubOp = NodeOf<typeof Sub>
-export const Mul = binary('mul', BINARY, highest)
+/** `left * right`. A decimal product's scale is the sum of the scales, see `arithmeticDataType`. */
+export const Mul = binary('mul', BINARY, a =>
+    dt.arithmeticDataType('mul', a.left.dtype, a.right.dtype),
+)
 export type MulOp = NodeOf<typeof Mul>
-/** `left / right`. Ints divide to a float64, never truncating. */
+/** `left / right`. Ints and decimals divide to a float64, never truncating. */
 export const Div = binary('div', BINARY, a => dt.quotientDataType(a.left.dtype, a.right.dtype))
 export type DivOp = NodeOf<typeof Div>
-export const Sum = aggregate('sum', a => a.operand.dtype)
+/** The sum of `operand`. A decimal sum has the most digits, see `sumDataType`. */
+export const Sum = aggregate('sum', a => dt.sumDataType(a.operand.dtype))
 export type SumOp = NodeOf<typeof Sum>
 export const Mean = aggregate('mean', dt.DTFloat(64))
 export type MeanOp = NodeOf<typeof Mean>
+
+// ---------------------------------------------------------------------------
+// Casts
+// ---------------------------------------------------------------------------
+
+/**
+ * `operand` converted to the dtype `to`, like SQL's `CAST(operand AS to)`. Ints, floats,
+ * decimals and strings convert to each other; any dtype converts to itself. How a value that
+ * does not fit is rounded, or whether it is an error, is up to the backend.
+ */
+export const Cast = defineVOp({
+    kind: 'cast',
+    args: arg.object({ operand: arg.vop(), to: arg.dtype() }),
+    dtype: a => {
+        if (!dt.isCastable(a.operand.dtype, a.to)) {
+            throw new Error(
+                `cast: cannot cast ${a.operand.dtype.typecode} to ${a.to.typecode}; casts are between int, float, decimal and string`,
+            )
+        }
+        return a.to
+    },
+    dshape: sameShape,
+})
+export type CastOp = NodeOf<typeof Cast>
 
 // ---------------------------------------------------------------------------
 // String ops
@@ -496,6 +546,7 @@ export function inValuesCandidates(op: InValuesOp): readonly IVOp[] {
 export const CORE_VOPS = opSet(
     litOps.IntLiteral,
     litOps.FloatLiteral,
+    litOps.DecimalLiteral,
     litOps.StringLiteral,
     litOps.BooleanLiteral,
     litOps.NullLiteral,
@@ -509,6 +560,7 @@ export const CORE_VOPS = opSet(
     IsNull,
     CountStar,
     Count,
+    CountDistinct,
     Eq,
     Gt,
     Ge,
@@ -525,6 +577,7 @@ export const CORE_VOPS = opSet(
     Div,
     Sum,
     Mean,
+    Cast,
     Upper,
     Lower,
     Contains,

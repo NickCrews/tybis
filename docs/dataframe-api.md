@@ -17,17 +17,18 @@ import * as ty from '@tybis/core'
 Modeled on the Apache Arrow types. Each is an object such as `{ typecode: 'int', size: 32, nullable: true }`;
 in a schema you can write the shorthand instead.
 
-| Shorthand                                                | Notes                                                             |
-| -------------------------------------------------------- | ----------------------------------------------------------------- |
-| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                   |
-| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                   |
-| `string`, `boolean`, `uuid`                              |                                                                   |
-| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                           |
-| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone   |
-| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`      |
-| `interval`                                               | months, days and microseconds; see [intervals.md](./intervals.md) |
-| `null`                                                   |                                                                   |
-| `custom`                                                 | an opaque backend type; object form only                          |
+| Shorthand                                                | Notes                                                                             |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `int8`, `int16`, `int32`, `int64` (`int` = 64)           |                                                                                   |
+| `float8`, `float16`, `float32`, `float64` (`float` = 64) |                                                                                   |
+| `decimal`                                                | DECIMAL(18, 3); `ty.DTDecimal(p, s)` for others; see [decimals.md](./decimals.md) |
+| `string`, `boolean`, `uuid`                              |                                                                                   |
+| `date`                                                   | JS value: ISO 8601 string, `YYYY-MM-DD`                                           |
+| `time`                                                   | JS value: ISO 8601 string, `HH:MM:SS[.fffffffff]`, no time zone                   |
+| `timestamp`                                              | an instant, not a wall-clock date and time; JS value: `Date`                      |
+| `interval`                                               | months, days and microseconds; see [intervals.md](./intervals.md)                 |
+| `null`                                                   |                                                                                   |
+| `custom`                                                 | an opaque backend type; object form only                                          |
 
 Shorthands are nullable. For a non-null column use the object form, eg `{ typecode: 'int', size: 64, nullable: false }`.
 Ops propagate nullability, and an outer join makes the columns of its outer side nullable.
@@ -58,6 +59,31 @@ orders.derive(r => ({
 
 Intervals have no order, and 1 month is not 30 days. The full spec, including how each backend runs intervals, is
 in [intervals.md](./intervals.md).
+
+## Decimals
+
+A decimal is an exact number of `precision` digits, `scale` of them after the point. Its JS value is a string of
+digits, eg `'12.50'`, so no digit is lost.
+
+```typescript
+const orders = ty.table('orders', { price: ty.DTDecimal(10, 2), qty: 'int32' })
+ty.decimal('12.50') // DECIMAL(4, 2)
+orders.derive(r => ({ total: r.price.mul(r.qty) })) // DECIMAL(20, 2)
+```
+
+Sums and products of decimals and ints are decimals with room for their digits, as in DuckDB; with a float the
+result is the float, and `div` gives a `float64`. SQLite and PRQL have no decimal type. The full spec is in
+[decimals.md](./decimals.md).
+
+## Casts
+
+`ty.cast(expr, dtype)` converts a number or a string to an int, float, decimal or string, like SQL's `CAST`:
+
+```typescript
+ty.cast(r.price, 'float64')
+ty.cast(r.amount_text, ty.DTDecimal(10, 2))
+ty.cast(r.id, 'string')
+```
 
 ## Sources
 
@@ -250,7 +276,7 @@ orders.derive({ year_offset: ty.lit(2000) })
 orders.derive(r => ({ amount_usd: r.amount.div(100) }))
 ```
 
-`div()` never truncates: dividing two ints gives a `float64`, on every dialect.
+`div()` never truncates: dividing two ints or decimals gives a `float64`, on every dialect.
 
 ## `.filter(r => condition)`
 
@@ -340,9 +366,17 @@ orders.agg(r => ({ order_count: ty.count(), revenue: r.amount.sum() }))
 
 ## Aggregate functions
 
-`count`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `SUM`, `AVG`, `MIN` and `MAX`.
+`count`, `countDistinct`, `sum`, `mean`, `min` and `max`, like SQL's `COUNT`, `COUNT(DISTINCT ...)`,
+`SUM`, `AVG`, `MIN` and `MAX`.
 Each is both a function and a method: `ty.sum(r.amount)` is `r.amount.sum()`.
-`ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`.
+`ty.count()` counts rows (`COUNT(*)`); `ty.count(expr)` counts the non-null values of `expr`;
+`ty.countDistinct(expr)` counts its distinct non-null values and returns an int64.
+
+```typescript
+orders.groupBy({ region: true }).agg(r => ({ customers: r.customer_id.countDistinct() }))
+```
+
+`countDistinct` rejects intervals: SQL's `DISTINCT` finds 1 month and 30 days equal, while `eq` does not.
 
 An aggregate is allowed only in `agg()`, unless it has a window (`.over()`, below).
 

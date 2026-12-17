@@ -2,6 +2,7 @@ import { ops, type DataType, type IVOp } from '@tybis/core'
 import { sqlDialect, sqlKit } from '../compiler.js'
 import { constantInterval, negateInterval } from '../interval.js'
 import { f, param, type Sql } from '../types.js'
+import { noDistinctWindows } from './no-distinct-windows.js'
 import { noIntervalValues } from './no-intervals.js'
 
 /**
@@ -24,6 +25,9 @@ function shift(operand: Sql, interval: IVOp, sign: 1 | -1): Sql {
     return out
 }
 
+/** The most digits after the point a MySQL `DECIMAL` holds. */
+const MYSQL_MAX_DECIMAL_SCALE = 30
+
 /**
  * The MySQL type for a dtype in `CAST`, which takes fewer type names than a column declaration:
  * eg `SIGNED`, not `BIGINT`.
@@ -39,6 +43,13 @@ function mysqlCompileDtype(dtype: DataType): string {
             return 'SIGNED'
         case 'float':
             return dtype.size === 64 ? 'DOUBLE' : 'FLOAT'
+        case 'decimal':
+            if (dtype.scale > MYSQL_MAX_DECIMAL_SCALE) {
+                throw new Error(
+                    `MySQL has no type for DECIMAL(${dtype.precision}, ${dtype.scale}): its scale is at most ${MYSQL_MAX_DECIMAL_SCALE}`,
+                )
+            }
+            return `DECIMAL(${dtype.precision}, ${dtype.scale})`
         case 'date':
             return 'DATE'
         case 'time':
@@ -94,6 +105,7 @@ export const mysqlSql = sqlDialect(
             (op, c) => f`DATE_FORMAT(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
         ),
         ...noIntervalValues('mysql'),
+        ...noDistinctWindows('mysql'),
         sqlKit.on(ops.DateAdd, (op, c) => shift(c.compile(op.args.operand), op.args.interval, 1)),
         sqlKit.on(ops.DateSub, (op, c) => shift(c.compile(op.args.operand), op.args.interval, -1)),
         sqlKit.on(ops.TimestampAdd, (op, c) =>

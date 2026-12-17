@@ -1,6 +1,7 @@
 import { ops } from '@tybis/core'
 import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { f, param } from '../types.js'
+import { noDistinctWindows } from './no-distinct-windows.js'
 
 /** Compiles to PostgreSQL. */
 export const postgresSql = sqlDialect('postgres', ANSI_SYNTAX, [
@@ -20,4 +21,5 @@ export const postgresSql = sqlDialect('postgres', ANSI_SYNTAX, [
         ops.TemporalToString,
         (op, c) => f`to_char(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
     ),
+    ...noDistinctWindows('postgres'),
 ])

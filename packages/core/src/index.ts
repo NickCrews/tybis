@@ -91,7 +91,7 @@ export {
     type FromArgs,
 } from './ir/ir.js'
 export { type BuiltinVOp } from './ir/ops/value.js'
-export { type IntervalParts } from './ir/ops/lit.js'
+export { type IntervalParts, type IntoDecimalLiteralValue } from './ir/ops/lit.js'
 export { CORE_OPS, CORE_VOPS, CORE_ROPS, CORE_SOURCE_ROPS, type BuiltinOp } from './ir/ops/core.js'
 export {
     opSet,
@@ -117,6 +117,7 @@ export {
 } from './ir/args.js'
 export {
     count,
+    countDistinct,
     sum,
     mean,
     min,
@@ -124,6 +125,8 @@ export {
     col,
     lit,
     interval,
+    decimal,
+    cast,
     vOpToVExpr,
     type IVExpr,
     type VExpr,
@@ -131,6 +134,7 @@ export {
     rowNumber,
     rank,
     denseRank,
+    type CastTarget,
     type AggregateExpr,
     type Windowable,
     type WindowSpec,
@@ -142,6 +146,8 @@ export {
     ALL_TYPECODES,
     dtype,
     DTCustom,
+    DTDecimal,
+    DECIMAL_MAX_PRECISION,
     type DataType,
     type DTNull,
     type DTString,

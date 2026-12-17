@@ -258,6 +258,35 @@ describe('isIn([...values]), run on SQLite', () => {
     })
 })
 
+describe('countDistinct(), run on SQLite', () => {
+    const v = ty.table('v', { g: 'string', x: 'int64' })
+    const db = sqliteDb({
+        v: [
+            { g: 'a', x: 1 },
+            { g: 'a', x: 1 },
+            { g: 'a', x: 2 },
+            { g: 'a', x: null },
+            { g: 'b', x: 3 },
+            { g: 'b', x: null },
+        ],
+    })
+
+    it('counts distinct non-null values per group', () => {
+        const q = v
+            .groupBy({ g: true })
+            .agg(r => ({ n: r.x.countDistinct(), rows: ty.count() }))
+            .sort({ g: 'asc' })
+        expect(db.run(q)).toEqual([
+            { g: 'a', n: 2, rows: 4 },
+            { g: 'b', n: 1, rows: 2 },
+        ])
+    })
+
+    it('counts distinct non-null values over the whole relation', () => {
+        expect(db.run(v.agg(r => ({ n: ty.countDistinct(r.x) })))).toEqual([{ n: 3 }])
+    })
+})
+
 describe('window functions, run on SQLite', () => {
     const events = ty.table('events', { id: 'int64', customer_id: 'int64', amount: 'float64' })
     const db = sqliteDb({

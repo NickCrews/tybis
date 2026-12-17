@@ -2,6 +2,7 @@ import {
     ALL_TYPECODES,
     dtype,
     ops,
+    type Typecode,
     ruleKit,
     type AnyOpDef,
     type BuiltinVOp,
@@ -75,6 +76,8 @@ export function ansiCompileDtype(dtype: DataType): string {
             return { 8: 'SMALLINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' }[dtype.size]
         case 'float':
             return dtype.size === 64 ? 'DOUBLE PRECISION' : 'REAL'
+        case 'decimal':
+            return `NUMERIC(${dtype.precision}, ${dtype.scale})`
         case 'date':
             return 'DATE'
         case 'time':
@@ -404,6 +407,11 @@ export const ANSI_RULES = [
     }),
 
     sqlKit.on(ops.IntLiteral, op => [String(op.args.value)]),
+    // The digits are checked by the op, so they are written inline: a parameter would reach
+    // the database as a string or a float.
+    sqlKit.on(ops.DecimalLiteral, (op, c) => [
+        `CAST(${op.args.value} AS ${c.options.compileDtype(op.args.dtype)})`,
+    ]),
     sqlKit.on(ops.FloatLiteral, op => {
         const v = op.args.value
         if (Number.isNaN(v)) return [`'NaN'`]
@@ -423,6 +431,7 @@ export const ANSI_RULES = [
     sqlKit.on(ops.IsNotNull, (op, c) => f`${c.compile(op.args.operand)} IS NOT NULL`),
     sqlKit.on(ops.CountStar, () => ['COUNT(*)']),
     sqlKit.on(ops.Count, (op, c) => f`COUNT(${c.compile(op.args.operand)})`),
+    sqlKit.on(ops.CountDistinct, (op, c) => f`COUNT(DISTINCT ${c.compile(op.args.operand)})`),
     sqlKit.on(RawSql, op => [op.args.rawSql]),
 
     sqlKit.on(ops.Eq, (op, c) => infix(c, op, '=')),
@@ -451,16 +460,22 @@ export const ANSI_RULES = [
     sqlKit.on(ops.Add, (op, c) => paren(infix(c, op, '+'))),
     sqlKit.on(ops.Sub, (op, c) => paren(infix(c, op, '-'))),
     sqlKit.on(ops.Mul, (op, c) => paren(infix(c, op, '*'))),
-    // Most dialects truncate int / int, so the left operand is cast to a float first.
+    // Most dialects truncate int / int, and Postgres and MySQL give a decimal for a decimal
+    // quotient, so the left operand is cast to a float first unless either is one already.
     sqlKit.on(ops.Div, (op, c) => {
         const { left, right } = op.args
-        if (left.dtype.typecode !== 'int' || right.dtype.typecode !== 'int') {
+        if (left.dtype.typecode === 'float' || right.dtype.typecode === 'float') {
             return paren(infix(c, op, '/'))
         }
         const float = c.options.compileDtype(dtype('float64'))
         return f`(CAST(${c.compile(left)} AS ${[float]}) / ${c.compile(right)})`
     }),
     sqlKit.on(ops.Sum, (op, c) => f`SUM(${c.compile(op.args.operand)})`),
+    sqlKit.on(
+        ops.Cast,
+        (op, c) =>
+            f`CAST(${c.compile(op.args.operand)} AS ${[c.options.compileDtype(op.args.to)]})`,
+    ),
     sqlKit.on(ops.Mean, (op, c) => f`AVG(${c.compile(op.args.operand)})`),
 
     sqlKit.on(ops.Upper, (op, c) => f`UPPER(${c.compile(op.args.operand)})`),
@@ -517,15 +532,24 @@ const _exhaustive: [Exclude<CoreVOpKind, KindsOf<typeof ANSI_RULES>>] extends [n
     : Exclude<CoreVOpKind, KindsOf<typeof ANSI_RULES>> = true
 void _exhaustive
 
-/** Build a SQL dialect compiler: the ANSI rules, the planner, every dtype, and the dialect's overrides. */
+/**
+ * Build a SQL dialect compiler: the ANSI rules, the planner, the dialect's overrides, and the
+ * dtypes it supports, every dtype unless given.
+ */
 export function sqlDialect<
     const Name extends string,
     const Rs extends readonly Rule<AnyOpDef, Sql, SqlSyntax>[],
->(name: Name, syntax: SqlSyntax, rules: Rs) {
+    const TC extends Typecode = (typeof ALL_TYPECODES)[number],
+>(
+    name: Name,
+    syntax: SqlSyntax,
+    rules: Rs,
+    dtypes: readonly TC[] = ALL_TYPECODES as readonly Typecode[] as readonly TC[],
+) {
     return sqlKit.compiler({
         name,
         options: syntax,
-        dtypes: ALL_TYPECODES,
+        dtypes,
         rules: [...ANSI_RULES, ...rules],
         lowerings: [sqlPlanner],
     })

@@ -36,6 +36,42 @@ export function DTFloat<S extends 8 | 16 | 32 | 64 = 8 | 16 | 32 | 64>(
 ): DTFloat<S> {
     return { typecode: 'float', size, nullable: opts?.nullable ?? true }
 }
+/** The most digits a decimal holds: DuckDB's limit, and what a 128-bit integer stores exactly. */
+export const DECIMAL_MAX_PRECISION = 38
+
+/**
+ * An exact number of `precision` digits, `scale` of them after the decimal point, like SQL's
+ * `DECIMAL(p, s)` and `NUMERIC(p, s)`: `DTDecimal(5, 2)` holds -999.99 to 999.99. `precision` is
+ * 1 to {@link DECIMAL_MAX_PRECISION}, and `scale` is 0 to `precision`.
+ */
+export interface DTDecimal<P extends number = number, S extends number = number> {
+    typecode: 'decimal'
+    precision: P
+    scale: S
+    nullable: boolean
+}
+export function DTDecimal<P extends number, S extends number>(
+    precision: P,
+    scale: S,
+    opts?: { nullable?: boolean },
+): DTDecimal<P, S> {
+    if (!isDecimalPrecisionAndScale(precision, scale)) {
+        throw new Error(
+            `Invalid decimal precision and scale (${precision}, ${scale}): precision must be an integer from 1 to ${DECIMAL_MAX_PRECISION}, and scale an integer from 0 to precision`,
+        )
+    }
+    return { typecode: 'decimal', precision, scale, nullable: opts?.nullable ?? true }
+}
+function isDecimalPrecisionAndScale(precision: unknown, scale: unknown): boolean {
+    return (
+        Number.isInteger(precision) &&
+        Number.isInteger(scale) &&
+        (precision as number) >= 1 &&
+        (precision as number) <= DECIMAL_MAX_PRECISION &&
+        (scale as number) >= 0 &&
+        (scale as number) <= (precision as number)
+    )
+}
 export interface DTBoolean {
     typecode: 'boolean'
     nullable: boolean
@@ -142,13 +178,14 @@ export function DTCustom(meta: unknown, opts?: { nullable?: boolean }): DTCustom
     return { typecode: 'custom', meta, nullable: opts?.nullable ?? true }
 }
 
-export type NumericDataType = DTInt | DTFloat
+export type NumericDataType = DTInt | DTFloat | DTDecimal
 
 export type DataType =
     | DTNull
     | DTString
     | DTInt
     | DTFloat
+    | DTDecimal
     | DTBoolean
     | DTDate
     | DTTime
@@ -166,6 +203,7 @@ export const ALL_TYPECODES = [
     'string',
     'int',
     'float',
+    'decimal',
     'boolean',
     'date',
     'time',
@@ -219,6 +257,8 @@ export function isValidDataType(datatype: any): datatype is DataType {
                 datatype.size === 32 ||
                 datatype.size === 64
             )
+        case 'decimal':
+            return isDecimalPrecisionAndScale(datatype.precision, datatype.scale)
         case 'custom':
             return 'meta' in datatype
         default: {
@@ -244,6 +284,8 @@ interface ShorthandDtypes {
     float16: DTFloat<16>
     float32: DTFloat<32>
     float64: DTFloat<64>
+    /** DuckDB's default for a bare `DECIMAL`. */
+    decimal: DTDecimal<18, 3>
     boolean: DTBoolean
     date: DTDate
     time: DTTime
@@ -283,6 +325,13 @@ function dtypeFromShorthand<T extends DTypeShorthands>(typecode: T): InferDtypeF
         case 'float64':
             return { typecode: 'float', size: 64, nullable: true } as InferDtypeFromShorthand<T>
 
+        case 'decimal':
+            return {
+                typecode: 'decimal',
+                precision: 18,
+                scale: 3,
+                nullable: true,
+            } as InferDtypeFromShorthand<T>
         case 'null':
             return { typecode: 'null', nullable: true } as InferDtypeFromShorthand<T>
         case 'string':
@@ -316,27 +365,29 @@ export type JSTypeFromDtype<DT extends DataType> = DT extends { nullable: false 
 
 type NonNullableJSTypeFromDtype<DT extends DataType> = DT extends DTString
     ? string
-    : DT extends DTInt
-      ? number
-      : DT extends DTFloat
+    : DT extends DTDecimal
+      ? string // the digits, eg `-12.50`
+      : DT extends DTInt
         ? number
-        : DT extends DTBoolean
-          ? boolean
-          : DT extends DTDate
-            ? string // ISO 8601 `YYYY-MM-DD`
-            : DT extends DTTime
-              ? string // ISO 8601 `HH:MM:SS[.fffffffff]`, no timezone
-              : DT extends DTTimestamp
-                ? Date
-                : DT extends DTInterval
-                  ? IntervalValue
-                  : DT extends DTUUID
-                    ? string
-                    : DT extends DTNull
-                      ? null
-                      : DT extends DTCustom
-                        ? unknown
-                        : never
+        : DT extends DTFloat
+          ? number
+          : DT extends DTBoolean
+            ? boolean
+            : DT extends DTDate
+              ? string // ISO 8601 `YYYY-MM-DD`
+              : DT extends DTTime
+                ? string // ISO 8601 `HH:MM:SS[.fffffffff]`, no timezone
+                : DT extends DTTimestamp
+                  ? Date
+                  : DT extends DTInterval
+                    ? IntervalValue
+                    : DT extends DTUUID
+                      ? string
+                      : DT extends DTNull
+                        ? null
+                        : DT extends DTCustom
+                          ? unknown
+                          : never
 
 export type InferrableJsType = string | number | boolean | Date | null
 
@@ -406,62 +457,117 @@ export type HighestDataType<DTs extends DataType[]> = DTs extends []
           ? DTFloat<16>
           : AnyIs<DTs, { typecode: 'float'; size: 8 }> extends true
             ? DTFloat<8>
-            : AnyIs<DTs, { typecode: 'int'; size: 64 }> extends true
-              ? DTInt<64>
-              : AnyIs<DTs, { typecode: 'int'; size: 32 }> extends true
-                ? DTInt<32>
-                : AnyIs<DTs, { typecode: 'int'; size: 16 }> extends true
-                  ? DTInt<16>
-                  : AnyIs<DTs, { typecode: 'int'; size: 8 }> extends true
-                    ? DTInt<8>
-                    : never
+            : AnyIs<DTs, { typecode: 'decimal' }> extends true
+              ? DTDecimal
+              : AnyIs<DTs, { typecode: 'int'; size: 64 }> extends true
+                ? DTInt<64>
+                : AnyIs<DTs, { typecode: 'int'; size: 32 }> extends true
+                  ? DTInt<32>
+                  : AnyIs<DTs, { typecode: 'int'; size: 16 }> extends true
+                    ? DTInt<16>
+                    : AnyIs<DTs, { typecode: 'int'; size: 8 }> extends true
+                      ? DTInt<8>
+                      : never
 
+/**
+ * The dtype that each of `dtypes` converts to, eg for `a + b`: a float if any is a float (the
+ * widest), else a decimal if any is a decimal, else the widest int. For decimals, see
+ * {@link commonDecimal}.
+ */
 export function highestDataType<First extends DataType, Rest extends DataType[]>(
     dtype1: First,
     ...rest: Rest
 ): HighestDataType<[First, ...Rest]> {
-    if (rest.length === 0) {
-        if (isValidDataType(dtype1)) {
-            return dtype1 as HighestDataType<[First, ...Rest]>
-        } else {
-            throw new Error(`Invalid DataType: ${dtype1}`)
-        }
+    type Out = HighestDataType<[First, ...Rest]>
+    const all: DataType[] = [dtype1, ...rest]
+    for (const d of all) {
+        if (!isValidDataType(d)) throw new Error(`Invalid DataType: ${JSON.stringify(d)}`)
     }
-    const nonNumeric = [dtype1, ...rest].filter(
-        dt => dt.typecode !== 'int' && dt.typecode !== 'float',
-    )
+    if (rest.length === 0) return dtype1 as unknown as Out
+    const nonNumeric = all.filter(d => !isNumeric(d))
     if (nonNumeric.length > 0) {
         throw new Error(
-            `Cannot determine highest type for non-numeric types: ${nonNumeric.map(dt => JSON.stringify(dt)).join(', ')}`,
+            `Cannot determine highest type for non-numeric types: ${nonNumeric.map(d => JSON.stringify(d)).join(', ')}`,
         )
     }
-    const floats = [dtype1, ...rest].filter(dt => dt.typecode === 'float') as Extract<
-        DataType,
-        { typecode: 'float' }
-    >[]
-    const ints = [dtype1, ...rest].filter(dt => dt.typecode === 'int') as Extract<
-        DataType,
-        { typecode: 'int' }
-    >[]
-    const highestFloatSize = floats.reduce((max, dt) => Math.max(max, dt.size), 0)
-    const highestIntSize = ints.reduce((max, dt) => Math.max(max, dt.size), 0)
-    const floatsPresent = floats.length > 0
-    const intsPresent = ints.length > 0
-
-    if (floatsPresent) {
-        return DTFloat(highestFloatSize as 8 | 16 | 32 | 64) as HighestDataType<[First, ...Rest]>
+    const floats = all.filter(d => d.typecode === 'float')
+    if (floats.length > 0) {
+        return DTFloat(Math.max(...floats.map(d => d.size)) as 8 | 16 | 32 | 64) as Out
     }
-    if (intsPresent) {
-        return DTInt(highestIntSize as 8 | 16 | 32 | 64) as HighestDataType<[First, ...Rest]>
+    if (all.some(d => d.typecode === 'decimal')) {
+        return (all as (DTInt | DTDecimal)[]).map(asDecimal).reduce(commonDecimal) as Out
     }
-
-    throw new Error(`Cannot determine highest type for non-numeric types`)
+    const ints = all as DTInt[]
+    return DTInt(Math.max(...ints.map(d => d.size)) as 8 | 16 | 32 | 64) as Out
 }
 
-/** The dtype of `a / b`: the highest of the two, except that dividing ints gives a float64. */
+function isNumeric(d: DataType): d is NumericDataType {
+    return d.typecode === 'int' || d.typecode === 'float' || d.typecode === 'decimal'
+}
+
+/**
+ * The decimal that holds every value of an int or decimal dtype. An int has as many digits
+ * as its largest value: 3 for int8, 5 for int16, 10 for int32 and 19 for int64, as in DuckDB.
+ */
+export function asDecimal(d: DTInt | DTDecimal): DTDecimal {
+    if (d.typecode === 'decimal') return d
+    return DTDecimal({ 8: 3, 16: 5, 32: 10, 64: 19 }[d.size], 0)
+}
+
+/**
+ * The decimal that both `a` and `b` convert to, as in DuckDB: the larger scale, and room for
+ * the larger number of digits before the point, at most {@link DECIMAL_MAX_PRECISION} digits
+ * in all.
+ */
+export function commonDecimal(a: DTDecimal, b: DTDecimal): DTDecimal {
+    const scale = Math.max(a.scale, b.scale)
+    const whole = Math.max(a.precision - a.scale, b.precision - b.scale)
+    return DTDecimal(Math.min(whole + scale, DECIMAL_MAX_PRECISION), scale)
+}
+
+/**
+ * The dtype of `a + b`, `a - b` or `a * b`: {@link highestDataType}, except that a decimal
+ * result has room for the result's digits, as in DuckDB:
+ * - `add` and `sub`: the larger scale, and one more digit than {@link commonDecimal}.
+ * - `mul`: the sum of the scales and the sum of the precisions.
+ *
+ * The precision is at most {@link DECIMAL_MAX_PRECISION}; a value that needs more is an error
+ * when the query runs. A `mul` whose scales add up to more than that is an error here.
+ */
+export function arithmeticDataType<A extends DataType, B extends DataType>(
+    kind: 'add' | 'sub' | 'mul',
+    a: A,
+    b: B,
+): HighestDataType<[A, B]> {
+    const highest: DataType = highestDataType(a, b)
+    if (highest.typecode !== 'decimal') return highest as HighestDataType<[A, B]>
+    const x = asDecimal(a as unknown as DTInt | DTDecimal)
+    const y = asDecimal(b as unknown as DTInt | DTDecimal)
+    let precision: number
+    let scale: number
+    if (kind === 'mul') {
+        scale = x.scale + y.scale
+        if (scale > DECIMAL_MAX_PRECISION) {
+            throw new Error(
+                `mul: the product of decimals with scales ${x.scale} and ${y.scale} needs scale ${scale}, more than ${DECIMAL_MAX_PRECISION}`,
+            )
+        }
+        precision = x.precision + y.precision
+    } else {
+        scale = Math.max(x.scale, y.scale)
+        precision = Math.max(x.precision - x.scale, y.precision - y.scale) + scale + 1
+    }
+    return DTDecimal(Math.min(precision, DECIMAL_MAX_PRECISION), scale) as HighestDataType<[A, B]>
+}
+
+/**
+ * The dtype of `a / b`: the highest of the two, except that dividing ints or decimals gives a
+ * float64. A decimal quotient such as 1/3 has no exact value, and the backends disagree on its
+ * scale, so it is a float as in DuckDB.
+ */
 export type QuotientDataType<DTs extends DataType[]> = [HighestDataType<DTs>] extends [never]
     ? never
-    : HighestDataType<DTs> extends DTInt
+    : HighestDataType<DTs> extends DTInt | DTDecimal
       ? DTFloat<64>
       : HighestDataType<DTs>
 
@@ -470,7 +576,25 @@ export function quotientDataType<A extends DataType, B extends DataType>(
     b: B,
 ): QuotientDataType<[A, B]> {
     const highest: DataType = highestDataType(a, b)
-    return (highest.typecode === 'int' ? DTFloat(64) : highest) as QuotientDataType<[A, B]>
+    return (highest.typecode === 'float' ? highest : DTFloat(64)) as QuotientDataType<[A, B]>
+}
+
+/**
+ * The dtype of `sum(x)`: that of `x`, except that a decimal sum has the most digits, as in
+ * DuckDB, since a sum of many values has more digits than any one of them.
+ */
+export type SumDataType<DT extends DataType> = DT extends DTDecimal ? DTDecimal : DT
+
+export function sumDataType<DT extends DataType>(d: DT): SumDataType<DT> {
+    if (d.typecode !== 'decimal') return d as SumDataType<DT>
+    return DTDecimal(DECIMAL_MAX_PRECISION, d.scale) as SumDataType<DT>
+}
+
+/** Whether a value of dtype `from` can be cast to `to`: between ints, floats, decimals and strings. */
+export function isCastable(from: DataType, to: DataType): boolean {
+    if (from.typecode === to.typecode) return true
+    const castable = (d: DataType) => isNumeric(d) || d.typecode === 'string'
+    return castable(from) && castable(to)
 }
 
 export function eq(a: DataType, b: DataType): boolean {
@@ -485,6 +609,9 @@ export function eq(a: DataType, b: DataType): boolean {
     }
     if (a.typecode === 'interval' && b.typecode === 'interval') {
         return a.fields === b.fields
+    }
+    if (a.typecode === 'decimal' && b.typecode === 'decimal') {
+        return a.precision === b.precision && a.scale === b.scale
     }
     return true
 }

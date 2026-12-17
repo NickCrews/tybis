@@ -151,6 +151,27 @@ describe('standalone aggregate functions', () => {
         expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
     })
 
+    it('countDistinct(expr) matches the countDistinct() method and returns int64', () => {
+        const e = ty.countDistinct(table.cols.name)
+        expect(e.toOp()).toEqual(table.cols.name.countDistinct().toOp())
+        expect(e.toOp().kind).toBe('count_distinct')
+        expect(e.dtype()).toEqual({ typecode: 'int', size: 64, nullable: true })
+        expect(e.dshape()).toBe('scalar')
+        expectTypeOf(e.dtype()).toEqualTypeOf<dt.DTInt<64>>()
+        expectTypeOf(e.dshape()).toEqualTypeOf<'scalar'>()
+        expectTypeOf<ty.ReqOf<typeof e>>().toEqualTypeOf<
+            'count_distinct' | 'col_ref' | 'dtype:string' | 'dtype:int'
+        >()
+    })
+
+    it('countDistinct() rejects intervals', () => {
+        const t = ty.table('t', { i: 'interval' })
+        // @ts-expect-error - intervals have no distinctness that agrees with eq
+        expect(() => t.cols.i.countDistinct()).toThrow('intervals')
+        // @ts-expect-error - intervals have no distinctness that agrees with eq
+        expect(() => ty.countDistinct(t.cols.i)).toThrow('intervals')
+    })
+
     it('sum() and mean() reject non-numeric expressions', () => {
         // @ts-expect-error - string is not numeric
         ty.sum(table.cols.name)

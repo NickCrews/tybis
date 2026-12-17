@@ -32,8 +32,9 @@ export function isComparable<DT1 extends dt.DataType, DT2 extends dt.DataType>(
     if (dtypeA.typecode === dtypeB.typecode) {
         return true as IsComparable<DT1, DT2>
     }
-    const aIsNumeric = dtypeA.typecode === 'int' || dtypeA.typecode === 'float'
-    const bIsNumeric = dtypeB.typecode === 'int' || dtypeB.typecode === 'float'
+    const numeric = ['int', 'float', 'decimal']
+    const aIsNumeric = numeric.includes(dtypeA.typecode)
+    const bIsNumeric = numeric.includes(dtypeB.typecode)
     if (aIsNumeric && bIsNumeric) {
         return true as IsComparable<DT1, DT2>
     }

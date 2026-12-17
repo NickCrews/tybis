@@ -5,6 +5,7 @@ export {
     IsNull,
     CountStar,
     Count,
+    CountDistinct,
     Eq,
     Gt,
     Ge,
@@ -21,6 +22,7 @@ export {
     Div,
     Sum,
     Mean,
+    Cast,
     Upper,
     Lower,
     Contains,
@@ -50,6 +52,7 @@ export {
 export {
     IntLiteral,
     FloatLiteral,
+    DecimalLiteral,
     StringLiteral,
     BooleanLiteral,
     NullLiteral,
