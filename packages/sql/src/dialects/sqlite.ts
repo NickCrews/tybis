@@ -2,6 +2,7 @@ import { ALL_TYPECODES, ops, type DataType, type IVOp, type Typecode } from '@ty
 import { ANSI_SYNTAX, sqlDialect, sqlKit } from '../compiler.js'
 import { constantInterval, negateInterval } from '../interval.js'
 import { f, param, type Sql } from '../types.js'
+import { noDistinctWindows } from './no-distinct-windows.js'
 import { noIntervalValues } from './no-intervals.js'
 
 /** A signed SQLite modifier, eg `'+3 months'`. */
@@ -95,6 +96,7 @@ export const sqliteSql = sqlDialect(
             (op, c) => f`strftime(${[param(op.args.format)]}, ${c.compile(op.args.operand)})`,
         ),
         ...noIntervalValues('sqlite'),
+        ...noDistinctWindows('sqlite'),
         sqlKit.on(ops.DateAdd, (op, c) =>
             shift(c.compile(op.args.operand), op.args.interval, 1, 'date'),
         ),

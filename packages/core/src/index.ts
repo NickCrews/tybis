@@ -117,6 +117,7 @@ export {
 } from './ir/args.js'
 export {
     count,
+    countDistinct,
     sum,
     mean,
     min,

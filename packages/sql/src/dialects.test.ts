@@ -80,6 +80,40 @@ describe('div() of two ints divides as floats', () => {
     })
 })
 
+describe('countDistinct()', () => {
+    it('compiles to COUNT(DISTINCT x) in a group-by on every dialect', () => {
+        const q = t.groupBy({ name: true }).agg(r => ({ n: r.bio.countDistinct() }))
+        for (const dialect of [duckdbSql, postgresSql, mysqlSql, sqliteSql]) {
+            expect(q.compile(dialect).sql).toContain('COUNT(DISTINCT ')
+        }
+    })
+
+    it('compiles under a window on DuckDB', () => {
+        const q = t.derive(r => ({ n: r.bio.countDistinct().over({ groupBy: r.name }) }))
+        expect(q.compile(duckdbSql).sql).toMatchInlineSnapshot(
+            `"SELECT *, COUNT(DISTINCT "bio") OVER (PARTITION BY "name") AS "n" FROM "users""`,
+        )
+    })
+
+    it('throws under a window on Postgres, MySQL and SQLite, which reject DISTINCT there', () => {
+        const q = t.derive(r => ({ n: r.bio.countDistinct().over({ groupBy: r.name }) }))
+        expect(() => q.compile(postgresSql)).toThrow(
+            'postgres cannot compile: countDistinct() under a window',
+        )
+        expect(() => q.compile(mysqlSql)).toThrow(
+            'mysql cannot compile: countDistinct() under a window',
+        )
+        expect(() => q.compile(sqliteSql)).toThrow(
+            'sqlite cannot compile: countDistinct() under a window',
+        )
+    })
+
+    it('leaves other aggregates under a window alone', () => {
+        const q = t.derive(r => ({ n: r.bio.count().over({ groupBy: r.name }) }))
+        expect(q.compile(postgresSql).sql).toContain('COUNT("bio") OVER (PARTITION BY "name")')
+    })
+})
+
 describe('contains() — per-dialect functions', () => {
     const q = t.filter(r => r.bio.contains('hello'))
     it('DuckDB → contains()', () => {

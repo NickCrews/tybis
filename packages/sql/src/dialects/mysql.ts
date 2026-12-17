@@ -2,6 +2,7 @@ import { ops, type DataType, type IVOp } from '@tybis/core'
 import { sqlDialect, sqlKit } from '../compiler.js'
 import { constantInterval, negateInterval } from '../interval.js'
 import { f, param, type Sql } from '../types.js'
+import { noDistinctWindows } from './no-distinct-windows.js'
 import { noIntervalValues } from './no-intervals.js'
 
 /**
@@ -104,6 +105,7 @@ export const mysqlSql = sqlDialect(
             (op, c) => f`DATE_FORMAT(${c.compile(op.args.operand)}, ${[param(op.args.format)]})`,
         ),
         ...noIntervalValues('mysql'),
+        ...noDistinctWindows('mysql'),
         sqlKit.on(ops.DateAdd, (op, c) => shift(c.compile(op.args.operand), op.args.interval, 1)),
         sqlKit.on(ops.DateSub, (op, c) => shift(c.compile(op.args.operand), op.args.interval, -1)),
         sqlKit.on(ops.TimestampAdd, (op, c) =>

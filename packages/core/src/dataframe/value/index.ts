@@ -14,6 +14,7 @@ export {
     SortExpr,
     col,
     count,
+    countDistinct,
     sum,
     mean,
     min,

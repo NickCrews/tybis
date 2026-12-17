@@ -229,6 +229,7 @@ export const PRQL_RULES = [
     prqlKit.on(ops.Max, prefix('max')),
     prqlKit.on(ops.CountStar, () => 'count this'),
     prqlKit.on(ops.Count, prefix('count')),
+    prqlKit.on(ops.CountDistinct, prefix('count_distinct')),
     prqlKit.on(RawSql, op => `s"${op.args.rawSql}"`),
     prqlKit.on(ops.SortKey, (op, c) => {
         if (op.args.nulls !== undefined) {
