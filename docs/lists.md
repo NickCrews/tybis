@@ -139,7 +139,9 @@ On Postgres:
   since `ARRAY(...)` of a null list would be `{}`. A lambda's element is named `_tybis_e1`, `_tybis_e2`, ..., so
   it does not hide a column the lambda reads.
 - A window function cannot be unnested, so `filter`, `map` and `sort` of one, eg
-  `r.id.collect().over(...).sort()`, throw. Derive the window in an earlier `.derive()` and sort that column.
+  `r.id.collect().over(...).sort()`, throw when compiled for Postgres; the same query builds, and compiles and
+  runs on DuckDB. Derive the window in an earlier `.derive()` and sort that column. A lowering
+  for Postgres could do that rewrite itself; none does yet.
 - A list of strings is `TEXT[]`: Postgres's array operators do not compare a `TEXT[]` with a `VARCHAR[]`, so a column
   compared with a list literal should be `TEXT[]`.
 - Postgres has no arrays of arrays, so a list of lists throws, and `collect()` of a list column builds a 2-D array,

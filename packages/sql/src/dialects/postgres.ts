@@ -43,6 +43,11 @@ function arraySubquery(
     name: string,
     query: (element: string, position: string) => ArrayQuery,
 ): Sql {
+    // Postgres allows no window function in a FROM clause, as `unnest(...)` would put it.
+    // This rule cannot fix that on its own, since it emits one expression, so it throws, when
+    // compiling for Postgres; building the op and compiling it for DuckDB work. A lowering
+    // could fix it instead: move the window into a `derive` before the one that uses it, so
+    // the list op reads a column of the level below, as a user can do by hand today.
     if (someVOp(operand, o => o.kind === ops.Window.kind)) {
         throw new Error(
             `postgres cannot compile: ${kind} of a window function, which Postgres cannot unnest. Derive the window in an earlier .derive()`,
